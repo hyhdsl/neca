@@ -60,6 +60,8 @@ Login uses the password, then TOTP, Passkey or a recovery code. A full Web sessi
 
 In Settings → Security you can re-authenticate, manage the single TOTP with a custom name and stable UUID, register/rename/list/remove Passkeys with per-credential UUIDs, manage recovery codes in a separate tab, and change the second-factor policy. Settings re-authentication uses the password plus any one of Passkey, TOTP, or a recovery code. Adding, replacing or removing an authenticator prompts whether to regenerate recovery codes; existing codes are kept by default. Removing TOTP does not remove recovery codes.
 
+Before changing to a TOTP or Passkey policy, verify the corresponding factor on the Policy page: enter a current TOTP code, or complete a Passkey assertion. Policy changes are rejected until that proof succeeds.
+
 ## CLI
 
 After root/helper access and re-authentication:

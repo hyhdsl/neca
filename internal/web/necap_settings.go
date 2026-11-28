@@ -37,6 +37,11 @@ type necapReauthPending struct {
 	Expires      time.Time
 }
 
+type necapPolicyProof struct {
+	Methods map[string]bool
+	Expires time.Time
+}
+
 type necapFactorStatus struct {
 	Policy        string `json:"policy"`
 	TOTP          bool   `json:"totp"`
@@ -154,6 +159,47 @@ func (s *Server) takeNeCapRecoveryFlash(r *http.Request) []string {
 	return append([]string(nil), flash.Codes...)
 }
 
+func (s *Server) necapPolicyProof(r *http.Request) map[string]bool {
+	sessionID, ok := s.necapSessionID(r)
+	if !ok {
+		return nil
+	}
+	s.pendingMu.Lock()
+	proof, exists := s.necapPolicyProofs[sessionID]
+	if exists && s.now().After(proof.Expires) {
+		delete(s.necapPolicyProofs, sessionID)
+		exists = false
+	}
+	s.pendingMu.Unlock()
+	if !exists {
+		return nil
+	}
+	result := make(map[string]bool, len(proof.Methods))
+	for method := range proof.Methods {
+		result[method] = true
+	}
+	return result
+}
+
+func (s *Server) markNeCapPolicyProof(r *http.Request, method string) {
+	if method != "totp" && method != "passkey" {
+		return
+	}
+	sessionID, ok := s.necapSessionID(r)
+	if !ok {
+		return
+	}
+	s.pendingMu.Lock()
+	proof := s.necapPolicyProofs[sessionID]
+	if proof.Methods == nil {
+		proof.Methods = map[string]bool{}
+	}
+	proof.Methods[method] = true
+	proof.Expires = s.now().Add(5 * time.Minute)
+	s.necapPolicyProofs[sessionID] = proof
+	s.pendingMu.Unlock()
+}
+
 func (s *Server) redirectNeCapRecoveryPrompt(w http.ResponseWriter, r *http.Request, from string) {
 	if from != "passkey" && from != "totp" {
 		from = "totp"
@@ -212,6 +258,11 @@ func (s *Server) handleNeCapSecurityTab(w http.ResponseWriter, r *http.Request, 
 	if tab == "recovery" {
 		data.NeCapRecoveryCodes = s.takeNeCapRecoveryFlash(r)
 		data.NeCapRecoveryPrompt = r.URL.Query().Get("changed") == "1" && status.RecoveryCodes > 0
+	}
+	if tab == "policy" {
+		proofs := s.necapPolicyProof(r)
+		data.NeCapTOTPVerified = proofs["totp"]
+		data.NeCapPasskeyVerified = proofs["passkey"]
 	}
 	s.pendingMu.Lock()
 	if setup, exists := s.necapSetups[admin.UserID]; exists && s.now().Before(setup.Expires) {
@@ -527,6 +578,21 @@ func (s *Server) handleNeCapPasskeyRename(w http.ResponseWriter, r *http.Request
 	s.redirectNeCapSecurity(w, r, "passkey")
 }
 
+func (s *Server) renderNeCapTOTPError(w http.ResponseWriter, r *http.Request, message string) {
+	data := pageData{
+		TitleKey: "web.settings.security_title", Nav: "settings-security",
+		Web: &s.cfg.Web, SettingsEnabled: true, NeCapEnabled: true, NeCapAdmin: true,
+		NeCapTab: "totp", NeCapError: message,
+		ReadOnly: s.readOnly(), Writable: s.writable(r.Context()), HelperAvailable: s.helperAvailable(r),
+	}
+	if admin, ok := s.necapAdminForRequest(r); ok {
+		if status, err := s.necapFactorStatus(r.Context(), admin.Token, admin.UserID); err == nil {
+			data.NeCapStatus = &status
+		}
+	}
+	s.renderStatus(w, r, http.StatusBadRequest, "settings_security_necap", data)
+}
+
 func (s *Server) handleNeCapTOTPBegin(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil || !s.validCSRF(r) {
 		s.renderNeCapSecurityError(w, r, "CSRF token 无效")
@@ -535,6 +601,10 @@ func (s *Server) handleNeCapTOTPBegin(w http.ResponseWriter, r *http.Request) {
 	admin, ok := s.necapAdminForRequest(r)
 	if !ok {
 		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
+		return
+	}
+	if status, err := s.necapFactorStatus(r.Context(), admin.Token, admin.UserID); err == nil && status.TOTP && r.FormValue("confirm_replace") != "1" {
+		s.renderNeCapTOTPError(w, r, "重新注册 TOTP 前必须确认旧验证器会立即失效")
 		return
 	}
 	enrollment, err := s.necapTOTPBegin(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(r.FormValue("label")))
@@ -610,6 +680,91 @@ func (s *Server) handleNeCapTOTPDelete(w http.ResponseWriter, r *http.Request) {
 	s.redirectNeCapRecoveryPrompt(w, r, "totp")
 }
 
+func (s *Server) renderNeCapPolicyError(w http.ResponseWriter, r *http.Request, message string) {
+	data := pageData{
+		TitleKey: "web.settings.security_title", Nav: "settings-security",
+		Web: &s.cfg.Web, SettingsEnabled: true, NeCapEnabled: true, NeCapAdmin: true,
+		NeCapTab: "policy", NeCapError: message,
+		ReadOnly: s.readOnly(), Writable: s.writable(r.Context()), HelperAvailable: s.helperAvailable(r),
+	}
+	if admin, ok := s.necapAdminForRequest(r); ok {
+		if status, err := s.necapFactorStatus(r.Context(), admin.Token, admin.UserID); err == nil {
+			data.NeCapStatus = &status
+			proofs := s.necapPolicyProof(r)
+			data.NeCapTOTPVerified = proofs["totp"]
+			data.NeCapPasskeyVerified = proofs["passkey"]
+		}
+	}
+	s.renderStatus(w, r, http.StatusBadRequest, "settings_security_necap", data)
+}
+
+func (s *Server) handleNeCapPolicyVerifyTOTP(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil || !s.validCSRF(r) {
+		s.renderNeCapPolicyError(w, r, "CSRF token 无效")
+		return
+	}
+	admin, ok := s.necapAdminForRequest(r)
+	if !ok {
+		s.redirectNeCapSecurity(w, r, "policy")
+		return
+	}
+	code := strings.TrimSpace(r.FormValue("code"))
+	if code == "" {
+		s.renderNeCapPolicyError(w, r, "请输入当前 TOTP 验证码")
+		return
+	}
+	if err := s.necapTOTPVerify(r.Context(), admin.Token, admin.UserID, code); err != nil {
+		s.renderNeCapPolicyError(w, r, "TOTP 验证失败；请确认验证器时间正确")
+		return
+	}
+	s.markNeCapPolicyProof(r, "totp")
+	s.redirectNeCapSecurity(w, r, "policy")
+}
+
+func (s *Server) handleNeCapPolicyVerifyPasskeyBegin(w http.ResponseWriter, r *http.Request) {
+	if !s.validCSRF(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "csrf"})
+		return
+	}
+	admin, ok := s.necapAdminForRequest(r)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "reauth_required"})
+		return
+	}
+	response, err := s.necapPasskeyVerifyBegin(r.Context(), admin.Token, admin.UserID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "passkey_verify_begin_failed"})
+		return
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (s *Server) handleNeCapPolicyVerifyPasskeyFinish(w http.ResponseWriter, r *http.Request) {
+	if !s.validCSRF(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "csrf"})
+		return
+	}
+	admin, ok := s.necapAdminForRequest(r)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "reauth_required"})
+		return
+	}
+	var request struct {
+		ChallengeID string          `json:"challengeId"`
+		Response    json.RawMessage `json:"response"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&request); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+		return
+	}
+	if err := s.necapPasskeyVerifyFinish(r.Context(), admin.Token, admin.UserID, request.ChallengeID, request.Response); err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_passkey"})
+		return
+	}
+	s.markNeCapPolicyProof(r, "passkey")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": "/settings/security/policy"})
+}
+
 func (s *Server) handleNeCapPolicy(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil || !s.validCSRF(r) {
 		s.renderNeCapSecurityError(w, r, "CSRF token 无效")
@@ -621,11 +776,34 @@ func (s *Server) handleNeCapPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mode := strings.TrimSpace(r.FormValue("mode"))
+	proofs := s.necapPolicyProof(r)
+	switch mode {
+	case "totp":
+		if !proofs["totp"] {
+			s.renderNeCapPolicyError(w, r, "启用 TOTP 策略前必须验证当前 TOTP 验证码")
+			return
+		}
+	case "passkey":
+		if !proofs["passkey"] {
+			s.renderNeCapPolicyError(w, r, "启用 Passkey 策略前必须完成一次 Passkey 验证")
+			return
+		}
+	case "any":
+		if !proofs["totp"] && !proofs["passkey"] {
+			s.renderNeCapPolicyError(w, r, "启用任一第二因素策略前必须验证 TOTP 或 Passkey")
+			return
+		}
+	}
 	if err := s.necapCall(r.Context(), "/v1/factors/policy", map[string]any{"token": admin.Token, "userId": admin.UserID, "mode": mode}, nil); err != nil {
-		s.renderNeCapSecurityError(w, r, "策略更新失败；请先注册对应因素")
+		s.renderNeCapPolicyError(w, r, "策略更新失败；请先注册并验证对应因素")
 		return
 	}
-	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
+	if sessionID, ok := s.necapSessionID(r); ok {
+		s.pendingMu.Lock()
+		delete(s.necapPolicyProofs, sessionID)
+		s.pendingMu.Unlock()
+	}
+	s.redirectNeCapSecurity(w, r, "policy")
 }
 
 func (s *Server) handleNeCapRecoveryRegenerate(w http.ResponseWriter, r *http.Request) {

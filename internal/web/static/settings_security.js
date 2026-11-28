@@ -52,6 +52,19 @@
       closeDialog(close);
       return;
     }
+    var rename = event.target.closest("[data-rename-open]");
+    if (rename) {
+      event.preventDefault();
+      var dialog = document.getElementById(rename.dataset.renameOpen);
+      if (!dialog) { return; }
+      var idField = dialog.querySelector('input[name="id"]');
+      var labelField = dialog.querySelector('input[name="label"]');
+      if (idField) { idField.value = rename.dataset.id || ""; }
+      if (labelField) { labelField.value = rename.dataset.label || ""; }
+      openDialog(rename.dataset.renameOpen);
+      if (labelField) { labelField.focus(); }
+      return;
+    }
     var copy = event.target.closest("[data-copy-target]");
     if (copy) {
       event.preventDefault();

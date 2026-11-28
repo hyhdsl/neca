@@ -61,7 +61,7 @@ func (s *Store) PutPasskey(ctx context.Context, record PasskeyRecord) error {
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO passkey_credentials(id, public_id, rp_id, user_id, credential_json, label, created_at, last_used_at)
 VALUES(?,?,?,?,?,?,?,?)
-ON CONFLICT(id) DO UPDATE SET public_id=excluded.public_id, credential_json=excluded.credential_json, label=excluded.label`,
+ON CONFLICT(id) DO UPDATE SET credential_json=excluded.credential_json, label=passkey_credentials.label, public_id=passkey_credentials.public_id`,
 		record.ID, record.PublicID, record.RPID, record.UserID, record.CredentialJSON, record.Label, s.now().UTC().Format(time.RFC3339Nano), nullableTime(record.LastUsedAt))
 	if err != nil {
 		return fmt.Errorf("保存 Passkey: %w", err)

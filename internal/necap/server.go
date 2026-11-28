@@ -39,8 +39,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/factors/passkeys", s.handlePasskeyList)
 	mux.HandleFunc("POST /v1/factors/passkey/begin", s.handlePasskeyEnrollBegin)
 	mux.HandleFunc("POST /v1/factors/passkey/finish", s.handlePasskeyEnrollFinish)
+	mux.HandleFunc("POST /v1/factors/totp/verify", s.handleTOTPVerify)
 	mux.HandleFunc("POST /v1/factors/totp/rename", s.handleTOTPRename)
 	mux.HandleFunc("POST /v1/factors/totp/delete", s.handleTOTPDelete)
+	mux.HandleFunc("POST /v1/factors/passkey/verify/begin", s.handlePasskeyVerifyBegin)
+	mux.HandleFunc("POST /v1/factors/passkey/verify/finish", s.handlePasskeyVerifyFinish)
 	mux.HandleFunc("POST /v1/factors/passkey/rename", s.handlePasskeyRename)
 	mux.HandleFunc("POST /v1/factors/passkey/delete", s.handlePasskeyDelete)
 	mux.HandleFunc("POST /v1/factors/recovery/regenerate", s.handleRecoveryRegenerate)
@@ -227,6 +230,43 @@ func (s *Server) handlePasskeyEnrollFinish(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"recoveryCodes": codes})
+}
+
+func (s *Server) handleTOTPVerify(w http.ResponseWriter, r *http.Request) {
+	var req managementRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := s.auth.VerifyTOTPWithManagement(r.Context(), req.Token, req.UserID, req.Code); err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handlePasskeyVerifyBegin(w http.ResponseWriter, r *http.Request) {
+	var req managementRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	options, challengeID, err := s.auth.BeginPasskeyVerification(r.Context(), req.Token, req.UserID)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"challengeId": challengeID, "options": options})
+}
+
+func (s *Server) handlePasskeyVerifyFinish(w http.ResponseWriter, r *http.Request) {
+	var req managementRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := s.auth.FinishPasskeyVerification(r.Context(), req.Token, req.UserID, req.ChallengeID, req.Response); err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleTOTPRename(w http.ResponseWriter, r *http.Request) {

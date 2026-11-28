@@ -60,6 +60,8 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml   --profile web --profile w
 
 在「設定 → 安全性」可以重新驗證、管理唯一一個 TOTP（自訂名稱與穩定 UUID）、註冊/重新命名/列出/刪除 Passkey（每條有獨立 UUID）、在獨立分頁管理恢復碼，以及修改策略。設定再驗證使用密碼，再從 Passkey、TOTP、恢復碼中任選一種完成。新增、替換或刪除驗證器後會詢問是否重新產生恢復碼，預設保留；刪除 TOTP 不會刪除恢復碼。
 
+切換 TOTP/Passkey 策略前，需在策略頁先用對應因素完成一次驗證：TOTP 輸入目前驗證碼，Passkey 執行一次瀏覽器斷言；未驗證時策略切換會被拒絕。
+
 ## CLI
 
 在 root/helper 可用且完成再驗證後：

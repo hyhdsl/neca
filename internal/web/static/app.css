@@ -288,6 +288,12 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .passkey-register-actions { align-items: center; }
 .passkey-register-actions input { width: 180px; min-height: 0; }
 .reauth-actions { justify-content: flex-start; }
+.proof-panel { border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 16px 0 22px; background: var(--surface-2); }
+.proof-panel h4 { margin: 0 0 8px; }
+.proof-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 12px 0; }
+.proof-form .setting-field { flex: 1 1 220px; }
+.proof-form .button { flex: 0 0 auto; }
+.proof-panel .status { align-self: center; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
 }

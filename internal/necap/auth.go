@@ -348,6 +348,34 @@ func (s *AuthService) SetPolicyWithManagement(ctx context.Context, token, userID
 	return s.store.SetPolicy(ctx, userID, mode)
 }
 
+func (s *AuthService) VerifyTOTPWithManagement(ctx context.Context, token, userID, code string) error {
+	if err := s.RequireManagement(token, userID); err != nil {
+		return err
+	}
+	ok, err := s.store.VerifyTOTP(ctx, userID, strings.TrimSpace(code), s.now())
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrInvalidFactor
+	}
+	return nil
+}
+
+func (s *AuthService) BeginPasskeyVerification(ctx context.Context, token, userID string) (any, string, error) {
+	if err := s.RequireManagement(token, userID); err != nil {
+		return nil, "", err
+	}
+	return s.webauthn.BeginLogin(ctx, userID)
+}
+
+func (s *AuthService) FinishPasskeyVerification(ctx context.Context, token, userID, challengeID string, body []byte) error {
+	if err := s.RequireManagement(token, userID); err != nil {
+		return err
+	}
+	return s.webauthn.FinishLogin(ctx, userID, challengeID, body)
+}
+
 // BeginTOTPEnrollment 生成待确认 secret；明文 secret 不写数据库。
 func (s *AuthService) BeginTOTPEnrollment(ctx context.Context, token, userID, label string) (*TOTPEnrollment, error) {
 	if err := s.RequireManagement(token, userID); err != nil {

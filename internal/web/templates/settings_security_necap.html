@@ -69,17 +69,18 @@
   <dialog id="totp-add-dialog" class="confirm-dialog">
     <h3>{{.T "web.settings.necap_totp_add_title"}}</h3>
     <p class="muted">{{.T "web.settings.necap_totp_add_desc"}}</p>
-    {{if .NeCapStatus}}{{if .NeCapStatus.TOTP}}
-    <div class="alert danger">
-      <strong>{{.T "web.settings.necap_totp_replace_warning_title"}}</strong>
-      <p>{{.T "web.settings.necap_totp_replace_warning"}}</p>
-    </div>
-    <label class="check"><input type="checkbox" name="confirm_replace" value="1" required> {{.T "web.settings.necap_totp_replace_confirm"}}</label>
-    {{end}}{{end}}
     <form method="post" action="/settings/security/totp/begin" class="settings-form">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="tab" value="totp">
-      <label class="setting-field">{{.T "web.settings.necap_totp_label"}}
+      {{if .NeCapStatus}}{{if .NeCapStatus.TOTP}}
+      <div class="alert danger">
+        <strong>{{.T "web.settings.necap_totp_replace_warning_title"}}：{{.NeCapStatus.TOTPLabel}}</strong>
+        <p>{{.T "web.settings.necap_totp_replace_warning"}}</p>
+        <p class="small">{{.T "web.settings.necap_totp_replace_name_hint"}}</p>
+      </div>
+      <label class="check"><input type="checkbox" name="confirm_replace" value="1" required> {{.T "web.settings.necap_totp_replace_confirm"}}</label>
+      {{end}}{{end}}
+      <label class="setting-field">{{if .NeCapStatus}}{{if .NeCapStatus.TOTP}}{{.T "web.settings.necap_totp_new_label"}}{{else}}{{.T "web.settings.necap_totp_label"}}{{end}}{{else}}{{.T "web.settings.necap_totp_label"}}{{end}}
         <input type="text" name="label" value="TOTP" maxlength="64" required>
       </label>
       <div class="dialog-actions">
@@ -229,21 +230,23 @@
   <div class="proof-panel">
     <h4>{{.T "web.settings.necap_policy_verify_title"}}</h4>
     <p class="muted small">{{.T "web.settings.necap_policy_verify_desc"}}</p>
+    <p class="muted small">{{.T "web.settings.necap_policy_any_requires_both"}}</p>
     {{if .NeCapStatus.TOTP}}
-    <form method="post" action="/settings/security/policy/verify/totp" class="settings-form proof-form">
+    <form method="post" action="/settings/security/policy/verify/totp" class="settings-form proof-form" id="policy-totp-form" data-verifying="{{.T "web.settings.necap_verifying"}}" data-verified="{{.T "web.settings.necap_verified"}}" data-retry="{{.T "web.settings.necap_reverify"}}">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="tab" value="policy">
       <label class="setting-field">{{.T "web.settings.necap_policy_verify_totp"}}
-        <input type="text" name="code" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" required>
+        <input type="text" name="code" id="policy-totp-code" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" required>
       </label>
-      <button type="submit" class="button secondary">{{.T "web.settings.necap_policy_verify_totp_button"}}</button>
-      {{if .NeCapTOTPVerified}}<span class="status ok">{{.T "web.settings.necap_verified"}}</span>{{end}}
+      <button type="submit" class="button secondary" id="policy-totp-submit" {{if .NeCapTOTPVerified}}disabled{{end}}>{{if .NeCapTOTPVerified}}{{.T "web.settings.necap_verified"}}{{else}}{{.T "web.settings.necap_policy_verify_totp_button"}}{{end}}</button>
+      <span class="status ok" id="policy-totp-status" role="status" {{if not .NeCapTOTPVerified}}hidden{{end}}>{{.T "web.settings.necap_verified"}}</span>
+      <span class="muted small" id="policy-totp-error" role="alert"></span>
     </form>
     {{end}}
     {{if gt .NeCapStatus.Passkeys 0}}
     <div class="proof-form">
-      <button type="button" class="button secondary" id="policy-passkey-verify" data-csrf="{{.CSRF}}" data-begin="/settings/security/policy/verify/passkey/begin" data-finish="/settings/security/policy/verify/passkey/finish">{{.T "web.settings.necap_policy_verify_passkey"}}</button>
-      {{if .NeCapPasskeyVerified}}<span class="status ok">{{.T "web.settings.necap_verified"}}</span>{{end}}
+      <button type="button" class="button secondary" id="policy-passkey-verify" data-csrf="{{.CSRF}}" data-begin="/settings/security/policy/verify/passkey/begin" data-finish="/settings/security/policy/verify/passkey/finish" data-verifying="{{.T "web.settings.necap_verifying"}}" data-verified="{{.T "web.settings.necap_verified"}}" data-retry="{{.T "web.settings.necap_reverify"}}" {{if .NeCapPasskeyVerified}}disabled{{end}}>{{if .NeCapPasskeyVerified}}{{.T "web.settings.necap_verified"}}{{else}}{{.T "web.settings.necap_policy_verify_passkey"}}{{end}}</button>
+      <span class="status ok" id="policy-passkey-status" role="status" {{if not .NeCapPasskeyVerified}}hidden{{end}}>{{.T "web.settings.necap_verified"}}</span>
       <span class="muted small" id="policy-passkey-error" role="alert"></span>
     </div>
     {{end}}
@@ -256,12 +259,12 @@
         <option value="password" {{if eq .NeCapStatus.Policy "password"}}selected{{end}}>{{.T "web.settings.necap_policy_password"}}</option>
         <option value="totp" {{if eq .NeCapStatus.Policy "totp"}}selected{{end}} {{if not .NeCapStatus.TOTP}}disabled{{end}}>{{.T "web.settings.necap_policy_totp"}}</option>
         <option value="passkey" {{if eq .NeCapStatus.Policy "passkey"}}selected{{end}} {{if eq .NeCapStatus.Passkeys 0}}disabled{{end}}>{{.T "web.settings.necap_policy_passkey"}}</option>
-        <option value="any" {{if eq .NeCapStatus.Policy "any"}}selected{{end}} {{if and (not .NeCapStatus.TOTP) (eq .NeCapStatus.Passkeys 0)}}disabled{{end}}>{{.T "web.settings.necap_policy_any"}}</option>
+        <option value="any" {{if eq .NeCapStatus.Policy "any"}}selected{{end}} {{if or (not .NeCapStatus.TOTP) (eq .NeCapStatus.Passkeys 0)}}disabled{{end}}>{{.T "web.settings.necap_policy_any"}}</option>
       </select>
     </label>
     <button type="submit" class="button primary">{{.T "web.settings.necap_policy_save"}}</button>
   </form>
-  <script src="/static/passkey_verify.js?v={{.Version}}" defer></script>
+  <script src="/static/policy_verify.js?v={{.Version}}" defer></script>
   {{end}}
   {{end}}
 

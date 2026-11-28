@@ -698,26 +698,58 @@ func (s *Server) renderNeCapPolicyError(w http.ResponseWriter, r *http.Request, 
 	s.renderStatus(w, r, http.StatusBadRequest, "settings_security_necap", data)
 }
 
+func necapWantsJSON(r *http.Request) bool {
+	return r.Header.Get("X-Requested-With") == "fetch"
+}
+
+func (s *Server) writeNeCapPolicyProof(w http.ResponseWriter, r *http.Request) {
+	proofs := s.necapPolicyProof(r)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "totp": proofs["totp"], "passkey": proofs["passkey"],
+	})
+}
+
 func (s *Server) handleNeCapPolicyVerifyTOTP(w http.ResponseWriter, r *http.Request) {
+	async := necapWantsJSON(r)
 	if err := r.ParseForm(); err != nil || !s.validCSRF(r) {
+		if async {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "CSRF token 无效"})
+			return
+		}
 		s.renderNeCapPolicyError(w, r, "CSRF token 无效")
 		return
 	}
 	admin, ok := s.necapAdminForRequest(r)
 	if !ok {
+		if async {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "请重新验证管理员身份"})
+			return
+		}
 		s.redirectNeCapSecurity(w, r, "policy")
 		return
 	}
 	code := strings.TrimSpace(r.FormValue("code"))
 	if code == "" {
+		if async {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请输入当前 TOTP 验证码"})
+			return
+		}
 		s.renderNeCapPolicyError(w, r, "请输入当前 TOTP 验证码")
 		return
 	}
 	if err := s.necapTOTPVerify(r.Context(), admin.Token, admin.UserID, code); err != nil {
+		if async {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "TOTP 验证失败；请确认验证器时间正确"})
+			return
+		}
 		s.renderNeCapPolicyError(w, r, "TOTP 验证失败；请确认验证器时间正确")
 		return
 	}
 	s.markNeCapPolicyProof(r, "totp")
+	if async {
+		s.writeNeCapPolicyProof(w, r)
+		return
+	}
 	s.redirectNeCapSecurity(w, r, "policy")
 }
 
@@ -762,7 +794,7 @@ func (s *Server) handleNeCapPolicyVerifyPasskeyFinish(w http.ResponseWriter, r *
 		return
 	}
 	s.markNeCapPolicyProof(r, "passkey")
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": "/settings/security/policy"})
+	s.writeNeCapPolicyProof(w, r)
 }
 
 func (s *Server) handleNeCapPolicy(w http.ResponseWriter, r *http.Request) {
@@ -789,8 +821,8 @@ func (s *Server) handleNeCapPolicy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "any":
-		if !proofs["totp"] && !proofs["passkey"] {
-			s.renderNeCapPolicyError(w, r, "启用任一第二因素策略前必须验证 TOTP 或 Passkey")
+		if !proofs["totp"] || !proofs["passkey"] {
+			s.renderNeCapPolicyError(w, r, "启用任一第二因素策略前必须同时验证 TOTP 和 Passkey")
 			return
 		}
 	}

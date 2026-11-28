@@ -40,6 +40,11 @@
     autoOpenDialogs();
   }
   document.addEventListener("click", function (event) {
+    var confirmTarget = event.target.closest("[data-confirm]");
+    if (confirmTarget && !window.confirm(confirmTarget.dataset.confirm)) {
+      event.preventDefault();
+      return;
+    }
     var open = event.target.closest("[data-dialog-open]");
     if (open) {
       event.preventDefault();

@@ -55,6 +55,7 @@ type Server struct {
 	allowNonLoopback  bool
 	sessions          *sessionManager
 	limiter           *loginLimiter
+	proofLimiter      *loginLimiter
 	audit             *auditLogger
 	helperClient      *helper.Client
 	necapEnabled      bool
@@ -148,7 +149,7 @@ func New(opts Options) (*Server, error) {
 		necapReauths: map[string]necapReauthPending{}, necapPolicyProofs: map[string]necapPolicyProof{},
 		translator: defaultTranslator, translators: translators,
 		sessions: newSessionManager(opts.SessionKey, idle, now),
-		limiter:  newLoginLimiter(), audit: newAuditLogger(opts.Audit), now: now,
+		limiter:  newLoginLimiter(), proofLimiter: newLoginLimiter(), audit: newAuditLogger(opts.Audit), now: now,
 		templates: templates, static: http.FileServer(http.FS(staticFS)),
 	}
 	if server.necapUsername == "" {

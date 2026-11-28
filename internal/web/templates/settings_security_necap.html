@@ -55,7 +55,7 @@
             <form method="post" action="/settings/security/totp/delete" class="inline-form">
               <input type="hidden" name="csrf_token" value="{{.CSRF}}">
               <input type="hidden" name="tab" value="totp">
-              <button type="submit" class="button danger small">{{.T "web.settings.necap_totp_delete"}}</button>
+              <button type="submit" class="button danger small" data-confirm="{{.T "web.settings.necap_totp_delete_confirm"}}">{{.T "web.settings.necap_totp_delete"}}</button>
             </form>
           </td>
         </tr>
@@ -154,7 +154,7 @@
               <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
               <input type="hidden" name="tab" value="passkey">
               <input type="hidden" name="id" value="{{.ID}}">
-              <button type="submit" class="button danger small">{{$.T "web.settings.necap_passkey_delete"}}</button>
+              <button type="submit" class="button danger small" data-confirm="{{$.T "web.settings.necap_passkey_delete_confirm"}}">{{$.T "web.settings.necap_passkey_delete"}}</button>
             </form>
           </td>
         </tr>
@@ -190,7 +190,7 @@
     <form method="post" action="/settings/security/recovery/regenerate" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="tab" value="recovery">
-      <button type="submit" class="button secondary small">{{.T "web.settings.necap_recovery_regenerate"}}</button>
+      <button type="submit" class="button secondary small" data-confirm="{{.T "web.settings.necap_recovery_regenerate_confirm"}}">{{.T "web.settings.necap_recovery_regenerate"}}</button>
     </form>
   </div>
   {{if .NeCapRecoveryPrompt}}
@@ -201,7 +201,7 @@
       <form method="post" action="/settings/security/recovery/regenerate" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{.CSRF}}">
         <input type="hidden" name="tab" value="recovery">
-        <button type="submit" class="button primary">{{.T "web.settings.necap_recovery_new"}}</button>
+        <button type="submit" class="button primary" data-confirm="{{.T "web.settings.necap_recovery_regenerate_confirm"}}">{{.T "web.settings.necap_recovery_new"}}</button>
       </form>
     </div>
   </div>

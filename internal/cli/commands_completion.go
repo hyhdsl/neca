@@ -32,7 +32,7 @@ var completionNested = map[string][]string{
 	"pass totp":     {"add", "remove"},
 	"pass passkey":  {"list", "remove"},
 	"pass recovery": {"regenerate"},
-	"pass policy":   {"password", "totp", "passkey", "any"},
+	"pass policy":   {"password", "totp"},
 	"cert platform": {"add", "set"},
 	"pki index":     {"sync"},
 	"pki downloads": {"list", "clean"},

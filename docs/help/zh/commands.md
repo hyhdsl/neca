@@ -113,10 +113,11 @@ neca pass totp remove
 neca pass passkey list
 neca pass passkey remove <ID>
 neca pass recovery regenerate
-neca pass policy <password|totp|passkey|any>
+neca pass policy <password|totp>
 ~~~
 
 - passkey 注册只在 Web 安全设置完成；CLI 只列出和删除。
+- passkey/any 策略只能在 Web 安全设置页验证后切换；CLI 的 password/totp 策略也会要求目标 TOTP 验证。
 - 恢复码只显示一次。
 - 当前策略依赖的唯一第二因素不能被删除。
 - 无密码 TOTP-only/Passkey-only 登录不在 v1.7 范围内。

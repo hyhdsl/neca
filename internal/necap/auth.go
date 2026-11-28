@@ -19,6 +19,7 @@ var (
 	ErrInvalidFactor      = errors.New("第二因素无效")
 	ErrPendingExpired     = errors.New("待验证登录已过期")
 	ErrNoFactor           = errors.New("用户没有可用的第二因素")
+	ErrNoFactorProof      = errors.New("目标因素尚未验证")
 	ErrManagement         = errors.New("管理再认证无效或已过期")
 )
 
@@ -62,6 +63,7 @@ type pendingAuth struct {
 type managementGrant struct {
 	UserID  string
 	Expires time.Time
+	Proofs  map[AuthMethod]bool
 }
 
 type pendingTOTP struct {
@@ -225,7 +227,7 @@ func (s *AuthService) finishPending(token string, method AuthMethod) (*AuthResul
 	delete(s.pending, token)
 	s.mu.Unlock()
 	if pending.Purpose == "reauth" {
-		grant, err := s.issueManagement(pending.UserID)
+		grant, err := s.issueManagementWithProof(pending.UserID, method)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -304,15 +306,56 @@ func (s *AuthService) FinishPasskey(ctx context.Context, pendingToken, challenge
 }
 
 func (s *AuthService) issueManagement(userID string) (*ManagementGrant, error) {
+	return s.issueManagementWithProof(userID, "")
+}
+
+func (s *AuthService) issueManagementWithProof(userID string, method AuthMethod) (*ManagementGrant, error) {
 	token, err := randomToken()
 	if err != nil {
 		return nil, err
 	}
-	grant := ManagementGrant{Token: token, UserID: userID, Expires: s.now().Add(s.cfg.SessionDuration)}
+	expires := s.now().Add(s.cfg.SessionDuration)
+	proofs := map[AuthMethod]bool{}
+	if method != "" {
+		proofs[method] = true
+	}
 	s.mu.Lock()
-	s.management[token] = managementGrant{UserID: userID, Expires: grant.Expires}
+	s.management[token] = managementGrant{UserID: userID, Expires: expires, Proofs: proofs}
 	s.mu.Unlock()
-	return &grant, nil
+	return &ManagementGrant{Token: token, UserID: userID, Expires: expires}, nil
+}
+
+func (s *AuthService) managementProofs(token, userID string) (map[AuthMethod]bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	grant, ok := s.management[token]
+	if !ok || grant.UserID != userID || s.now().After(grant.Expires) {
+		delete(s.management, token)
+		return nil, ErrManagement
+	}
+	proofs := make(map[AuthMethod]bool, len(grant.Proofs))
+	for method, ok := range grant.Proofs {
+		if ok {
+			proofs[method] = true
+		}
+	}
+	return proofs, nil
+}
+
+func (s *AuthService) markManagementProof(token, userID string, method AuthMethod) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	grant, ok := s.management[token]
+	if !ok || grant.UserID != userID || s.now().After(grant.Expires) {
+		delete(s.management, token)
+		return ErrManagement
+	}
+	if grant.Proofs == nil {
+		grant.Proofs = map[AuthMethod]bool{}
+	}
+	grant.Proofs[method] = true
+	s.management[token] = grant
+	return nil
 }
 
 // RequireManagement 校验管理 token；不消费，允许一次短会话内多次设置操作。
@@ -329,14 +372,29 @@ func (s *AuthService) RequireManagement(token, userID string) error {
 
 // SetPolicyWithManagement 修改第二因素策略；要求目标因素已注册。
 func (s *AuthService) SetPolicyWithManagement(ctx context.Context, token, userID string, mode PolicyMode) error {
-	if err := s.RequireManagement(token, userID); err != nil {
-		return err
-	}
 	if !validPolicy(mode) {
 		return fmt.Errorf("非法策略")
 	}
+	proofs, err := s.managementProofs(token, userID)
+	if err != nil {
+		return err
+	}
 	if mode == PolicyPassword {
 		return s.store.SetPolicy(ctx, userID, mode)
+	}
+	required := []AuthMethod{}
+	switch mode {
+	case PolicyTOTP:
+		required = []AuthMethod{MethodTOTP}
+	case PolicyPasskey:
+		required = []AuthMethod{MethodPasskey}
+	case PolicyAny:
+		required = []AuthMethod{MethodTOTP, MethodPasskey}
+	}
+	for _, method := range required {
+		if !proofs[method] {
+			return ErrNoFactorProof
+		}
 	}
 	methods, _, err := s.availableMethods(ctx, userID, mode)
 	if err != nil {
@@ -359,7 +417,7 @@ func (s *AuthService) VerifyTOTPWithManagement(ctx context.Context, token, userI
 	if !ok {
 		return ErrInvalidFactor
 	}
-	return nil
+	return s.markManagementProof(token, userID, MethodTOTP)
 }
 
 func (s *AuthService) BeginPasskeyVerification(ctx context.Context, token, userID string) (any, string, error) {
@@ -373,7 +431,10 @@ func (s *AuthService) FinishPasskeyVerification(ctx context.Context, token, user
 	if err := s.RequireManagement(token, userID); err != nil {
 		return err
 	}
-	return s.webauthn.FinishLogin(ctx, userID, challengeID, body)
+	if err := s.webauthn.FinishLogin(ctx, userID, challengeID, body); err != nil {
+		return err
+	}
+	return s.markManagementProof(token, userID, MethodPasskey)
 }
 
 // BeginTOTPEnrollment 生成待确认 secret；明文 secret 不写数据库。

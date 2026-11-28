@@ -207,20 +207,44 @@ func runPassRecovery(env Env, args []string) int {
 
 func runPassPolicy(env Env, args []string) int {
 	if len(args) != 1 {
-		return usageFail(env, "用法: pass policy <password|totp|passkey|any>")
+		return usageFail(env, "用法: pass policy <password|totp>（passkey/any 请使用 Web 安全设置）")
 	}
-	token, userID, err := passReauth(env)
+	mode := args[0]
+	if mode != "password" && mode != "totp" && mode != "passkey" && mode != "any" {
+		return usageFail(env, "用法: pass policy <password|totp>（passkey/any 请使用 Web 安全设置）")
+	}
+	if mode == "passkey" || mode == "any" {
+		return fail(env, fmt.Errorf("CLI 不能完成 Passkey 断言；请使用 Web 安全设置在策略页验证后切换"))
+	}
+	token, userID, method, err := passReauthMethod(env)
 	if err != nil {
 		return fail(env, err)
 	}
-	if err := passNeCap(context.Background(), "/v1/factors/policy", map[string]any{"token": token, "userId": userID, "mode": args[0]}, nil); err != nil {
+	if mode == "totp" && method != "totp" {
+		code, err := passPrompt(env, "目标 TOTP 验证码: ")
+		if err != nil {
+			return fail(env, err)
+		}
+		if code == "" {
+			return fail(env, fmt.Errorf("TOTP 验证码不能为空"))
+		}
+		if err := passNeCap(context.Background(), "/v1/factors/totp/verify", map[string]any{"token": token, "userId": userID, "code": code}, nil); err != nil {
+			return fail(env, fmt.Errorf("目标 TOTP 验证失败: %w", err))
+		}
+	}
+	if err := passNeCap(context.Background(), "/v1/factors/policy", map[string]any{"token": token, "userId": userID, "mode": mode}, nil); err != nil {
 		return fail(env, err)
 	}
-	fmt.Fprintf(env.Stdout, "[OK]   策略已设置为 %s\n", args[0])
+	fmt.Fprintf(env.Stdout, "[OK]   策略已设置为 %s\n", mode)
 	return ExitOK
 }
 
 func passReauth(env Env) (string, string, error) {
+	token, userID, _, err := passReauthMethod(env)
+	return token, userID, err
+}
+
+func passReauthMethod(env Env) (string, string, string, error) {
 	reader := bufio.NewReader(env.Stdin)
 	username := strings.TrimSpace(os.Getenv("NECA_NECAP_USERNAME"))
 	if username == "" {
@@ -229,46 +253,46 @@ func passReauth(env Env) (string, string, error) {
 	fmt.Fprint(env.Stdout, "管理员密码: ")
 	password, err := reader.ReadString('\n')
 	if err != nil {
-		return "", "", fmt.Errorf("读取密码: %w", err)
+		return "", "", "", fmt.Errorf("读取密码: %w", err)
 	}
 	password = strings.TrimSpace(password)
 	if password == "" {
-		return "", "", fmt.Errorf("密码不能为空")
+		return "", "", "", fmt.Errorf("密码不能为空")
 	}
 	var challenge passChallenge
 	if err := passNeCap(context.Background(), "/v1/auth/password", map[string]any{
 		"username": username, "password": password, "reauth": true,
 	}, &challenge); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if challenge.Complete && challenge.PendingToken != "" {
-		return challenge.PendingToken, challenge.UserID, nil
+		return challenge.PendingToken, challenge.UserID, "password", nil
 	}
 	if !hasPassMethod(challenge.Methods, "totp") && !hasPassMethod(challenge.Methods, "recovery") {
-		return "", "", fmt.Errorf("当前仅支持 Passkey，CLI 不能完成 Passkey；请使用恢复码或 Web 设置")
+		return "", "", "", fmt.Errorf("当前仅支持 Passkey，CLI 不能完成 Passkey；请使用恢复码或 Web 设置")
 	}
 	fmt.Fprint(env.Stdout, "TOTP 或恢复码: ")
 	code, err := reader.ReadString('\n')
 	if err != nil {
-		return "", "", fmt.Errorf("读取验证码: %w", err)
+		return "", "", "", fmt.Errorf("读取验证码: %w", err)
 	}
 	code = strings.TrimSpace(code)
 	if code == "" {
-		return "", "", fmt.Errorf("验证码不能为空")
+		return "", "", "", fmt.Errorf("验证码不能为空")
 	}
 	if hasPassMethod(challenge.Methods, "totp") {
 		var result passResult
 		if err := passNeCap(context.Background(), "/v1/auth/totp", map[string]any{"pendingToken": challenge.PendingToken, "code": code}, &result); err == nil && result.Complete && result.ManagementToken != "" {
-			return result.ManagementToken, result.UserID, nil
+			return result.ManagementToken, result.UserID, "totp", nil
 		}
 	}
 	if hasPassMethod(challenge.Methods, "recovery") {
 		var result passResult
 		if err := passNeCap(context.Background(), "/v1/auth/recovery", map[string]any{"pendingToken": challenge.PendingToken, "code": code}, &result); err == nil && result.Complete && result.ManagementToken != "" {
-			return result.ManagementToken, result.UserID, nil
+			return result.ManagementToken, result.UserID, "recovery", nil
 		}
 	}
-	return "", "", fmt.Errorf("第二因素验证失败")
+	return "", "", "", fmt.Errorf("第二因素验证失败")
 }
 
 func hasPassMethod(methods []string, want string) bool {

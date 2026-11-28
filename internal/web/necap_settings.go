@@ -456,6 +456,7 @@ func (s *Server) storeNeCapAdmin(w http.ResponseWriter, r *http.Request, token, 
 	s.necapUsers[claims.ID] = userID
 	s.necapAdmins[claims.ID] = necapAdminGrant{Token: token, UserID: userID, Expires: s.now().Add(5 * time.Minute)}
 	s.pendingMu.Unlock()
+	s.audit.log("necap.reauth.success", clientIP(r), "", "")
 }
 
 func (s *Server) renderNeCapSecurityError(w http.ResponseWriter, r *http.Request, message string) {
@@ -513,6 +514,7 @@ func (s *Server) handleNeCapPasskeyFinish(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "passkey_finish_failed"})
 		return
 	}
+	s.audit.log("necap.factor.passkey_register", clientIP(r), "", "")
 	s.setNeCapRecoveryFlash(r, result.RecoveryCodes)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": "/settings/security/recovery?changed=1&from=passkey"})
 }
@@ -536,6 +538,7 @@ func (s *Server) handleNeCapPasskeyDelete(w http.ResponseWriter, r *http.Request
 		s.renderNeCapSecurityError(w, r, "删除 Passkey 失败；请确认策略仍允许其他因素")
 		return
 	}
+	s.audit.log("necap.factor.passkey_delete", clientIP(r), "", "")
 	s.redirectNeCapRecoveryPrompt(w, r, "passkey")
 }
 
@@ -553,6 +556,7 @@ func (s *Server) handleNeCapTOTPRename(w http.ResponseWriter, r *http.Request) {
 		s.renderNeCapSecurityError(w, r, "TOTP 重命名失败")
 		return
 	}
+	s.audit.log("necap.factor.totp_rename", clientIP(r), "", "")
 	s.redirectNeCapSecurity(w, r, "totp")
 }
 
@@ -570,6 +574,7 @@ func (s *Server) handleNeCapPasskeyRename(w http.ResponseWriter, r *http.Request
 		s.renderNeCapSecurityError(w, r, "Passkey 重命名失败")
 		return
 	}
+	s.audit.log("necap.factor.passkey_rename", clientIP(r), "", "")
 	s.redirectNeCapSecurity(w, r, "passkey")
 }
 
@@ -654,6 +659,7 @@ func (s *Server) handleNeCapTOTPFinish(w http.ResponseWriter, r *http.Request) {
 	s.pendingMu.Lock()
 	delete(s.necapSetups, admin.UserID)
 	s.pendingMu.Unlock()
+	s.audit.log("necap.factor.totp_register", clientIP(r), "", "")
 	s.setNeCapRecoveryFlash(r, response.RecoveryCodes)
 	s.redirectNeCapRecoveryPrompt(w, r, "totp")
 }
@@ -672,6 +678,7 @@ func (s *Server) handleNeCapTOTPDelete(w http.ResponseWriter, r *http.Request) {
 		s.renderNeCapSecurityError(w, r, "删除 TOTP 失败")
 		return
 	}
+	s.audit.log("necap.factor.totp_delete", clientIP(r), "", "")
 	s.redirectNeCapRecoveryPrompt(w, r, "totp")
 }
 
@@ -706,6 +713,18 @@ func (s *Server) writeNeCapPolicyProof(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleNeCapPolicyVerifyTOTP(w http.ResponseWriter, r *http.Request) {
 	async := necapWantsJSON(r)
+	limitKey := clientIP(r)
+	if sessionID, ok := s.necapSessionID(r); ok {
+		limitKey = "policy-totp:" + sessionID
+	}
+	if !s.proofLimiter.allow(limitKey, s.now()) {
+		if async {
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "TOTP 验证失败次数过多，请稍后再试"})
+			return
+		}
+		s.renderNeCapPolicyError(w, r, "TOTP 验证失败次数过多，请稍后再试")
+		return
+	}
 	if err := r.ParseForm(); err != nil || !s.validCSRF(r) {
 		if async {
 			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "CSRF token 无效"})
@@ -733,6 +752,8 @@ func (s *Server) handleNeCapPolicyVerifyTOTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := s.necapTOTPVerify(r.Context(), admin.Token, admin.UserID, code); err != nil {
+		s.proofLimiter.fail(limitKey, s.now())
+		s.audit.log("necap.policy.totp_failed", clientIP(r), "", "")
 		if async {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "TOTP 验证失败；请确认验证器时间正确"})
 			return
@@ -740,7 +761,9 @@ func (s *Server) handleNeCapPolicyVerifyTOTP(w http.ResponseWriter, r *http.Requ
 		s.renderNeCapPolicyError(w, r, "TOTP 验证失败；请确认验证器时间正确")
 		return
 	}
+	s.proofLimiter.reset(limitKey)
 	s.markNeCapPolicyProof(r, "totp")
+	s.audit.log("necap.policy.totp_verified", clientIP(r), "", "")
 	if async {
 		s.writeNeCapPolicyProof(w, r)
 		return
@@ -825,6 +848,7 @@ func (s *Server) handleNeCapPolicy(w http.ResponseWriter, r *http.Request) {
 		s.renderNeCapPolicyError(w, r, "策略更新失败；请先注册并验证对应因素")
 		return
 	}
+	s.audit.log("necap.policy.change", clientIP(r), "", "mode="+mode)
 	if sessionID, ok := s.necapSessionID(r); ok {
 		s.pendingMu.Lock()
 		delete(s.necapPolicyProofs, sessionID)
@@ -848,6 +872,7 @@ func (s *Server) handleNeCapRecoveryRegenerate(w http.ResponseWriter, r *http.Re
 		s.renderNeCapSecurityError(w, r, "生成恢复码失败")
 		return
 	}
+	s.audit.log("necap.recovery.regenerate", clientIP(r), "", "")
 	s.setNeCapRecoveryFlash(r, codes)
 	s.redirectNeCapSecurity(w, r, "recovery")
 }

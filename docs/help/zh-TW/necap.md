@@ -73,10 +73,10 @@ neca pass totp remove
 neca pass passkey list
 neca pass passkey remove <ID>
 neca pass recovery regenerate
-neca pass policy <password|totp|passkey|any>
+neca pass policy <password|totp>
 ~~~
 
-Passkey 註冊只在 Web 完成；CLI 僅列出與刪除。CLI 寫入操作會要求密碼與現有第二因素/恢復碼。
+Passkey 註冊只在 Web 完成；CLI 僅列出與刪除。CLI 無法完成 Passkey 斷言，因此 passkey/any 策略只能在 Web 安全設定頁驗證後切換；password/totp 策略在 CLI 中仍會要求目標 TOTP 驗證。
 
 ## 回滾
 

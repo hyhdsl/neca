@@ -73,10 +73,10 @@ neca pass totp remove
 neca pass passkey list
 neca pass passkey remove <ID>
 neca pass recovery regenerate
-neca pass policy <password|totp|passkey|any>
+neca pass policy <password|totp>
 ~~~
 
-Passkey enrollment is Web-only. The CLI can list and remove credentials. CLI re-authentication requires the password and an existing TOTP/recovery code; Passkey assertion is not available in the CLI.
+Passkey enrollment is Web-only. The CLI can list and remove credentials. CLI re-authentication requires the password and an existing TOTP/recovery code; Passkey assertion is not available in the CLI. Therefore Passkey/Any policy changes require the Web Policy page; password/TOTP policy changes on the CLI still require target TOTP verification.
 
 ## Rollback
 

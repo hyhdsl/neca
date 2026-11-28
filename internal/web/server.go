@@ -64,6 +64,8 @@ type Server struct {
 	necapUsers        map[string]string
 	necapAdmins       map[string]necapAdminGrant
 	necapSetups       map[string]necapSetup
+	necapRecovery     map[string]necapRecoveryFlash
+	necapReauths      map[string]necapReauthPending
 	translator        *webTranslator
 	translators       map[string]*webTranslator
 	now               func() time.Time
@@ -141,8 +143,9 @@ func New(opts Options) (*Server, error) {
 		necapEnabled: opts.NeCapEnabled, necapUsername: strings.TrimSpace(opts.NeCapUsername),
 		pending:    map[string]pendingMFA{},
 		necapUsers: map[string]string{}, necapAdmins: map[string]necapAdminGrant{},
-		necapSetups: map[string]necapSetup{},
-		translator:  defaultTranslator, translators: translators,
+		necapSetups: map[string]necapSetup{}, necapRecovery: map[string]necapRecoveryFlash{},
+		necapReauths: map[string]necapReauthPending{},
+		translator:   defaultTranslator, translators: translators,
 		sessions: newSessionManager(opts.SessionKey, idle, now),
 		limiter:  newLoginLimiter(), audit: newAuditLogger(opts.Audit), now: now,
 		templates: templates, static: http.FileServer(http.FS(staticFS)),
@@ -344,60 +347,61 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 
 // pageData 是所有模板共用的数据。
 type pageData struct {
-	Title              string
-	Nav                string
-	ReadOnly           bool
-	Writable           bool
-	ExportEnabled      bool
-	HelperAvailable    bool
-	UserCN             string
-	ClientCN           string
-	CSRF               string
-	Version            string
-	Now                time.Time
-	Flash              string
-	Error              string
-	Login              bool
-	Next               string
-	Methods            []string
-	TOTPAvailable      bool
-	PasskeyAvailable   bool
-	RecoveryAvailable  bool
-	RecoveryRemaining  int
-	NeCapEnabled       bool
-	NeCapAdmin         bool
-	NeCapTab           string
-	NeCapStatus        *necapFactorStatus
-	NeCapTotpURI       string
-	NeCapRecoveryCodes []string
-	NeCapPasskeys      []necapPasskeyInfo
-	NeCapError         string
-	NeCapNotice        string
-	Lang               string
-	Tr                 *webTranslator
-	Path               string
-	TitleKey           string
-	TitleArg           string
-	NoticeKey          string
-	Stats              dashboardStats
-	Certs              []core.WebCert
-	Query              string
-	Status             string
-	Expiry             core.ExpirySummary
-	ExpiryWindow       string
-	Cert               *core.WebCert
-	Verify             *core.VerifyReport
-	Downloads          []downloadView
-	CRLRevoked         int
-	Notice             string
-	Days               int
-	PlatformChoices    []platformChoice
-	P12Profile         string
-	Web                *core.WebConfig
-	TrashEnabled       bool
-	SettingsEnabled    bool
-	TrashRetention     string
-	IdleTimeoutOptions []string
+	Title               string
+	Nav                 string
+	ReadOnly            bool
+	Writable            bool
+	ExportEnabled       bool
+	HelperAvailable     bool
+	UserCN              string
+	ClientCN            string
+	CSRF                string
+	Version             string
+	Now                 time.Time
+	Flash               string
+	Error               string
+	Login               bool
+	Next                string
+	Methods             []string
+	TOTPAvailable       bool
+	PasskeyAvailable    bool
+	RecoveryAvailable   bool
+	RecoveryRemaining   int
+	NeCapEnabled        bool
+	NeCapAdmin          bool
+	NeCapTab            string
+	NeCapStatus         *necapFactorStatus
+	NeCapTotpURI        string
+	NeCapRecoveryCodes  []string
+	NeCapRecoveryPrompt bool
+	NeCapPasskeys       []necapPasskeyInfo
+	NeCapError          string
+	NeCapNotice         string
+	Lang                string
+	Tr                  *webTranslator
+	Path                string
+	TitleKey            string
+	TitleArg            string
+	NoticeKey           string
+	Stats               dashboardStats
+	Certs               []core.WebCert
+	Query               string
+	Status              string
+	Expiry              core.ExpirySummary
+	ExpiryWindow        string
+	Cert                *core.WebCert
+	Verify              *core.VerifyReport
+	Downloads           []downloadView
+	CRLRevoked          int
+	Notice              string
+	Days                int
+	PlatformChoices     []platformChoice
+	P12Profile          string
+	Web                 *core.WebConfig
+	TrashEnabled        bool
+	SettingsEnabled     bool
+	TrashRetention      string
+	IdleTimeoutOptions  []string
 }
 
 type dashboardStats struct {

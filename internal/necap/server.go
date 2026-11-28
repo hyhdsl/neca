@@ -39,7 +39,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/factors/passkeys", s.handlePasskeyList)
 	mux.HandleFunc("POST /v1/factors/passkey/begin", s.handlePasskeyEnrollBegin)
 	mux.HandleFunc("POST /v1/factors/passkey/finish", s.handlePasskeyEnrollFinish)
+	mux.HandleFunc("POST /v1/factors/totp/rename", s.handleTOTPRename)
 	mux.HandleFunc("POST /v1/factors/totp/delete", s.handleTOTPDelete)
+	mux.HandleFunc("POST /v1/factors/passkey/rename", s.handlePasskeyRename)
 	mux.HandleFunc("POST /v1/factors/passkey/delete", s.handlePasskeyDelete)
 	mux.HandleFunc("POST /v1/factors/recovery/regenerate", s.handleRecoveryRegenerate)
 	mux.HandleFunc("POST /v1/factors/policy", s.handlePolicy)
@@ -167,7 +169,7 @@ func (s *Server) handleTOTPBegin(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	enrollment, err := s.auth.BeginTOTPEnrollment(r.Context(), req.Token, req.UserID)
+	enrollment, err := s.auth.BeginTOTPEnrollment(r.Context(), req.Token, req.UserID, req.Label)
 	if err != nil {
 		writeAuthError(w, err)
 		return
@@ -227,12 +229,41 @@ func (s *Server) handlePasskeyEnrollFinish(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"recoveryCodes": codes})
 }
 
+func (s *Server) handleTOTPRename(w http.ResponseWriter, r *http.Request) {
+	var req managementRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := s.auth.RenameTOTPWithManagement(r.Context(), req.Token, req.UserID, req.ID, req.Label); err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handleTOTPDelete(w http.ResponseWriter, r *http.Request) {
 	var req managementRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
 	if err := s.auth.DeleteTOTPWithManagement(r.Context(), req.Token, req.UserID); err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handlePasskeyRename(w http.ResponseWriter, r *http.Request) {
+	var req managementRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	id, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(req.ID))
+	if err != nil || len(id) == 0 {
+		writeAuthError(w, fmt.Errorf("Passkey ID 非法"))
+		return
+	}
+	if err := s.auth.RenamePasskeyWithManagement(r.Context(), req.Token, req.UserID, id, req.Label); err != nil {
 		writeAuthError(w, err)
 		return
 	}

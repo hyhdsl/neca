@@ -10,7 +10,9 @@ import (
 )
 
 type TOTPFactor struct {
+	ID          string
 	UserID      string
+	Label       string
 	Digits      int
 	Period      int
 	Algorithm   string
@@ -20,8 +22,8 @@ type TOTPFactor struct {
 }
 
 // PutTOTP 保存加密 secret；confirmed=false 用于待确认的注册流程。
-func (s *Store) PutTOTP(ctx context.Context, userID string, secret []byte, digits, period int, algorithm string, confirmed bool) error {
-	if len(secret) == 0 || digits < 6 || digits > 8 || period <= 0 {
+func (s *Store) PutTOTP(ctx context.Context, userID, id, label string, secret []byte, digits, period int, algorithm string, confirmed bool) error {
+	if len(secret) == 0 || id == "" || label == "" || digits < 6 || digits > 8 || period <= 0 {
 		return fmt.Errorf("TOTP 因子参数非法")
 	}
 	if _, err := totpHash(algorithm); err != nil {
@@ -31,10 +33,10 @@ func (s *Store) PutTOTP(ctx context.Context, userID string, secret []byte, digit
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO totp_factors(user_id, secret_ciphertext, digits, period, algorithm, last_counter, confirmed, created_at)
-VALUES(?,?,?,?,?,0,?,?)
-ON CONFLICT(user_id) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext, digits=excluded.digits, period=excluded.period, algorithm=excluded.algorithm, last_counter=0, confirmed=excluded.confirmed, created_at=excluded.created_at`,
-		userID, sealed, digits, period, algorithm, boolInt(confirmed), s.now().UTC().Format(time.RFC3339Nano))
+	_, err = s.db.ExecContext(ctx, `INSERT INTO totp_factors(user_id, id, label, secret_ciphertext, digits, period, algorithm, last_counter, confirmed, created_at)
+VALUES(?,?,?,?,?,?,?,0,?,?)
+ON CONFLICT(user_id) DO UPDATE SET id=excluded.id, label=excluded.label, secret_ciphertext=excluded.secret_ciphertext, digits=excluded.digits, period=excluded.period, algorithm=excluded.algorithm, last_counter=0, confirmed=excluded.confirmed, created_at=excluded.created_at`,
+		userID, id, label, sealed, digits, period, algorithm, boolInt(confirmed), s.now().UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return fmt.Errorf("保存 TOTP 因子: %w", err)
 	}
@@ -46,8 +48,8 @@ func (s *Store) TOTPStatus(ctx context.Context, userID string) (TOTPFactor, bool
 	var factor TOTPFactor
 	var confirmed int
 	var created string
-	err := s.db.QueryRowContext(ctx, "SELECT user_id, digits, period, algorithm, last_counter, confirmed, created_at FROM totp_factors WHERE user_id = ?", userID).
-		Scan(&factor.UserID, &factor.Digits, &factor.Period, &factor.Algorithm, &factor.LastCounter, &confirmed, &created)
+	err := s.db.QueryRowContext(ctx, "SELECT id, user_id, label, digits, period, algorithm, last_counter, confirmed, created_at FROM totp_factors WHERE user_id = ?", userID).
+		Scan(&factor.ID, &factor.UserID, &factor.Label, &factor.Digits, &factor.Period, &factor.Algorithm, &factor.LastCounter, &confirmed, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TOTPFactor{}, false, nil
 	}
@@ -104,6 +106,18 @@ func (s *Store) VerifyTOTP(ctx context.Context, userID, code string, at time.Tim
 		return false, err
 	}
 	return true, nil
+}
+
+func (s *Store) RenameTOTP(ctx context.Context, userID, id, label string) (bool, error) {
+	result, err := s.db.ExecContext(ctx, "UPDATE totp_factors SET label = ? WHERE user_id = ? AND id = ?", label, userID, id)
+	if err != nil {
+		return false, err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return changed == 1, nil
 }
 
 func (s *Store) DeleteTOTP(ctx context.Context, userID string) error {

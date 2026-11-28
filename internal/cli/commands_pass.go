@@ -108,7 +108,7 @@ func runPassTOTP(env Env, args []string) int {
 	switch args[0] {
 	case "add":
 		var enrollment passTOTPEnrollment
-		if err := passNeCap(context.Background(), "/v1/factors/totp/begin", map[string]any{"token": token, "userId": userID}, &enrollment); err != nil {
+		if err := passNeCap(context.Background(), "/v1/factors/totp/begin", map[string]any{"token": token, "userId": userID, "label": "CLI TOTP"}, &enrollment); err != nil {
 			return fail(env, err)
 		}
 		fmt.Fprintf(env.Stdout, "[INFO] 将以下 URI 导入验证器（只显示一次）:\n%s\n", enrollment.URI)

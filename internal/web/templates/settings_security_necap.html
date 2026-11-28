@@ -1,4 +1,4 @@
-{{/* 本模板渲染 necap 安全设置的 TOTP、Passkey 与策略子页面。 */}}
+{{/* 本模板渲染 necap 安全设置的 TOTP、Passkey、恢复码与策略子页面。 */}}
 {{define "content"}}
 <section class="panel" aria-labelledby="necap-security-title">
   <div class="panel-head"><h2 id="necap-security-title">{{.T "web.settings.security_title"}}</h2></div>
@@ -9,7 +9,7 @@
     <h3>{{.T "web.settings.necap_reauth_title"}}</h3>
     <p class="muted">{{.T "web.settings.necap_reauth_desc"}}</p>
     <p class="muted small">{{.T "web.settings.necap_reauth_tip"}}</p>
-    <form method="post" action="/settings/security/reauth" class="settings-form">
+    <form method="post" action="/settings/security/reauth" class="settings-form" id="necap-reauth-form">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="tab" value="{{.NeCapTab}}">
       <label class="setting-field">{{.T "web.login.password"}}
@@ -18,13 +18,19 @@
       <label class="setting-field">{{.T "web.settings.necap_reauth_code"}}
         <input type="text" name="code" autocomplete="one-time-code">
       </label>
-      <button type="submit" class="button primary">{{.T "web.settings.necap_reauth_submit"}}</button>
+      <div class="dialog-actions reauth-actions">
+        <button type="button" class="button secondary" id="reauth-passkey" data-csrf="{{.CSRF}}" data-begin="/settings/security/reauth/passkey/begin" data-finish="/settings/security/reauth/passkey/finish">{{.T "web.settings.necap_reauth_passkey"}}</button>
+        <button type="submit" class="button primary">{{.T "web.settings.necap_reauth_submit"}}</button>
+      </div>
+      <p class="muted small" id="reauth-passkey-error" role="alert" hidden></p>
     </form>
+    <script src="/static/passkey_reauth.js?v={{.Version}}" defer></script>
   </div>
   {{else}}
   <nav class="security-tabs" aria-label="{{.T "web.settings.necap_tabs_label"}}">
     <a href="/settings/security/totp" class="{{if eq .NeCapTab "totp"}}is-active{{end}}" {{if eq .NeCapTab "totp"}}aria-current="page"{{end}}>TOTP</a>
     <a href="/settings/security/passkey" class="{{if eq .NeCapTab "passkey"}}is-active{{end}}" {{if eq .NeCapTab "passkey"}}aria-current="page"{{end}}>Passkey</a>
+    <a href="/settings/security/recovery" class="{{if eq .NeCapTab "recovery"}}is-active{{end}}" {{if eq .NeCapTab "recovery"}}aria-current="page"{{end}}>{{.T "web.settings.necap_tab_recovery"}}</a>
     <a href="/settings/security/policy" class="{{if eq .NeCapTab "policy"}}is-active{{end}}" {{if eq .NeCapTab "policy"}}aria-current="page"{{end}}>{{.T "web.settings.necap_tab_policy"}}</a>
   </nav>
 
@@ -32,48 +38,38 @@
   <div class="panel-head sub-panel-head">
     <h3>{{.T "web.settings.necap_tab_totp"}}</h3>
     <div class="panel-actions">
-      {{if not .NeCapTotpURI}}<button type="button" class="button primary" data-dialog-open="totp-add-dialog">{{.T "web.settings.necap_totp_begin"}}</button>{{end}}
+      <button type="button" class="button primary" data-dialog-open="totp-add-dialog">{{if .NeCapStatus}}{{if .NeCapStatus.TOTP}}{{.T "web.settings.necap_totp_replace"}}{{else}}{{.T "web.settings.necap_totp_begin"}}{{end}}{{else}}{{.T "web.settings.necap_totp_begin"}}{{end}}</button>
     </div>
   </div>
-  {{if .NeCapStatus}}
+  {{if and .NeCapStatus .NeCapStatus.TOTP}}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>{{.T "web.settings.necap_table_factor"}}</th><th>{{.T "web.settings.necap_table_status"}}</th><th>{{.T "web.settings.necap_recovery"}}</th><th>{{.T "web.settings.necap_table_action"}}</th></tr></thead>
+      <thead><tr><th>{{.T "web.settings.necap_table_name"}}</th><th>UUID</th><th>{{.T "web.settings.necap_table_status"}}</th><th>{{.T "web.settings.necap_table_action"}}</th></tr></thead>
       <tbody>
         <tr>
-          <td><strong>TOTP</strong></td>
-          <td>{{if .NeCapStatus.TOTP}}<span class="status ok">{{.T "web.settings.necap_enabled"}}</span>{{else}}<span class="status muted">{{.T "web.settings.necap_not_configured"}}</span>{{end}}</td>
-          <td>{{.NeCapStatus.RecoveryCodes}}</td>
-          <td>
-            {{if .NeCapStatus.TOTP}}
+          <td><strong>{{.NeCapStatus.TOTPLabel}}</strong></td>
+          <td class="mono">{{.NeCapStatus.TOTPID}}</td>
+          <td><span class="status ok">{{.T "web.settings.necap_enabled"}}</span></td>
+          <td class="security-actions">
+            <form method="post" action="/settings/security/totp/rename" class="inline-form rename-form">
+              <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+              <input type="hidden" name="tab" value="totp">
+              <input type="hidden" name="id" value="{{.NeCapStatus.TOTPID}}">
+              <input type="text" name="label" value="{{.NeCapStatus.TOTPLabel}}" maxlength="64" aria-label="{{.T "web.settings.necap_totp_label"}}">
+              <button type="submit" class="button secondary small">{{.T "web.settings.necap_rename"}}</button>
+            </form>
             <form method="post" action="/settings/security/totp/delete" class="inline-form">
               <input type="hidden" name="csrf_token" value="{{.CSRF}}">
               <input type="hidden" name="tab" value="totp">
               <button type="submit" class="button danger small">{{.T "web.settings.necap_totp_delete"}}</button>
             </form>
-            {{else}}<span class="muted">-</span>{{end}}
           </td>
         </tr>
       </tbody>
     </table>
   </div>
-  {{end}}
-
-  <div class="panel-head sub-panel-head">
-    <h3>{{.T "web.settings.necap_recovery"}}</h3>
-    <form method="post" action="/settings/security/recovery/regenerate" class="inline-form">
-      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-      <input type="hidden" name="tab" value="totp">
-      <button type="submit" class="button secondary small">{{.T "web.settings.necap_recovery_regenerate"}}</button>
-    </form>
-  </div>
-  <p class="muted">{{.T "web.settings.necap_recovery_hint"}}</p>
-  {{if .NeCapRecoveryCodes}}
-  <div class="alert warning">
-    <strong>{{.T "web.settings.necap_recovery_once"}}</strong>
-    <pre class="code-block">{{range .NeCapRecoveryCodes}}{{.}}
-{{end}}</pre>
-  </div>
+  {{else}}
+  <div class="empty">{{.T "web.settings.necap_totp_none"}}</div>
   {{end}}
 
   <dialog id="totp-add-dialog" class="confirm-dialog">
@@ -82,6 +78,9 @@
     <form method="post" action="/settings/security/totp/begin" class="settings-form">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="tab" value="totp">
+      <label class="setting-field">{{.T "web.settings.necap_totp_label"}}
+        <input type="text" name="label" value="TOTP" maxlength="64" required>
+      </label>
       <div class="dialog-actions">
         <button type="button" class="button secondary" data-dialog-close>{{.T "web.settings.necap_cancel"}}</button>
         <button type="submit" class="button primary">{{.T "web.settings.necap_totp_start"}}</button>
@@ -115,21 +114,30 @@
   {{else if eq .NeCapTab "passkey"}}
   <div class="panel-head sub-panel-head">
     <h3>{{.T "web.settings.necap_passkey_title"}}</h3>
-    <div class="panel-actions">
-      <button type="button" class="button primary" id="passkey-register" data-csrf="{{.CSRF}}" data-begin="/settings/security/passkey/begin" data-finish="/settings/security/passkey/finish">{{.T "web.settings.necap_passkey_register"}}</button>
+    <div class="panel-actions passkey-register-actions">
+      <input type="text" id="passkey-label" value="Web Passkey" maxlength="64" aria-label="{{.T "web.settings.necap_passkey_label"}}">
+      <button type="button" class="button primary" id="passkey-register" data-csrf="{{.CSRF}}" data-begin="/settings/security/passkey/begin" data-finish="/settings/security/passkey/finish" data-label-input="passkey-label">{{.T "web.settings.necap_passkey_register"}}</button>
     </div>
   </div>
   <p class="muted">{{.T "web.settings.necap_passkey_desc"}}</p>
   {{if .NeCapPasskeys}}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>{{.T "web.settings.necap_table_label"}}</th><th>{{.T "web.settings.necap_table_created"}}</th><th>{{.T "web.settings.necap_table_action"}}</th></tr></thead>
+      <thead><tr><th>{{.T "web.settings.necap_table_name"}}</th><th>UUID</th><th>{{.T "web.settings.necap_table_created"}}</th><th>{{.T "web.settings.necap_table_action"}}</th></tr></thead>
       <tbody>
       {{range .NeCapPasskeys}}
         <tr>
           <td><strong>{{.Label}}</strong></td>
+          <td class="mono">{{.UUID}}</td>
           <td>{{formatTime .CreatedAt}}</td>
-          <td>
+          <td class="security-actions">
+            <form method="post" action="/settings/security/passkey/rename" class="inline-form rename-form">
+              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+              <input type="hidden" name="tab" value="passkey">
+              <input type="hidden" name="id" value="{{.ID}}">
+              <input type="text" name="label" value="{{.Label}}" maxlength="64" aria-label="{{$.T "web.settings.necap_passkey_label"}}">
+              <button type="submit" class="button secondary small">{{$.T "web.settings.necap_rename"}}</button>
+            </form>
             <form method="post" action="/settings/security/passkey/delete" class="inline-form">
               <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
               <input type="hidden" name="tab" value="passkey">
@@ -146,12 +154,41 @@
   <div class="empty">{{.T "web.settings.necap_passkey_none"}}</div>
   {{end}}
   <p class="muted small" id="passkey-settings-error" role="alert" hidden></p>
-  <div id="passkey-recovery" class="alert warning" hidden>
-    <strong>{{.T "web.settings.necap_recovery_once"}}</strong>
-    <pre class="code-block" id="passkey-recovery-codes"></pre>
-  </div>
   <p class="muted small">{{.T "web.settings.necap_passkey_note"}}</p>
   <script src="/static/passkey_settings.js?v={{.Version}}" defer></script>
+
+  {{else if eq .NeCapTab "recovery"}}
+  <div class="panel-head sub-panel-head">
+    <h3>{{.T "web.settings.necap_recovery_title"}}</h3>
+    <form method="post" action="/settings/security/recovery/regenerate" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <input type="hidden" name="tab" value="recovery">
+      <button type="submit" class="button secondary small">{{.T "web.settings.necap_recovery_regenerate"}}</button>
+    </form>
+  </div>
+  {{if .NeCapRecoveryPrompt}}
+  <div class="alert warning">
+    <strong>{{.T "web.settings.necap_recovery_prompt"}}</strong>
+    <div class="dialog-actions">
+      <a class="button secondary" href="/settings/security/totp">{{.T "web.settings.necap_recovery_keep"}}</a>
+      <form method="post" action="/settings/security/recovery/regenerate" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <input type="hidden" name="tab" value="recovery">
+        <button type="submit" class="button primary">{{.T "web.settings.necap_recovery_new"}}</button>
+      </form>
+    </div>
+  </div>
+  {{end}}
+  <p class="muted">{{.T "web.settings.necap_recovery_hint"}}</p>
+  {{if .NeCapStatus}}<p><strong>{{.T "web.settings.necap_recovery_remaining"}}: {{.NeCapStatus.RecoveryCodes}}</strong></p>{{end}}
+  {{if .NeCapRecoveryCodes}}
+  <div class="alert warning">
+    <strong>{{.T "web.settings.necap_recovery_once"}}</strong>
+    <pre class="code-block">{{range .NeCapRecoveryCodes}}{{.}}
+{{end}}</pre>
+  </div>
+  {{end}}
+  <p class="muted small">{{.T "web.settings.necap_recovery_note"}}</p>
 
   {{else}}
   <div class="panel-head sub-panel-head"><h3>{{.T "web.settings.necap_policy"}}</h3></div>
@@ -163,8 +200,7 @@
     <div class="summary-card"><span class="muted">Passkey</span><strong>{{.NeCapStatus.Passkeys}}</strong></div>
     <div class="summary-card"><span class="muted">{{.T "web.settings.necap_recovery"}}</span><strong>{{.NeCapStatus.RecoveryCodes}}</strong></div>
   </div>
-  {{end}}
-  {{if .NeCapStatus}}<form method="post" action="/settings/security/policy" class="settings-form">
+  <form method="post" action="/settings/security/policy" class="settings-form">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <input type="hidden" name="tab" value="policy">
     <label class="setting-field">{{.T "web.settings.necap_policy_set"}}
@@ -176,7 +212,8 @@
       </select>
     </label>
     <button type="submit" class="button primary">{{.T "web.settings.necap_policy_save"}}</button>
-  </form>{{end}}
+  </form>
+  {{end}}
   {{end}}
 
   <script src="/static/settings_security.js?v={{.Version}}" defer></script>

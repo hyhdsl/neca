@@ -12,6 +12,7 @@ import (
 
 type PasskeyRecord struct {
 	ID             []byte
+	PublicID       string
 	RPID           string
 	UserID         string
 	CredentialJSON []byte
@@ -51,10 +52,17 @@ func (s *Store) PutPasskey(ctx context.Context, record PasskeyRecord) error {
 	if record.Label == "" {
 		record.Label = "Passkey"
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO passkey_credentials(id, rp_id, user_id, credential_json, label, created_at, last_used_at)
-VALUES(?,?,?,?,?,?,?)
-ON CONFLICT(id) DO UPDATE SET credential_json=excluded.credential_json, label=excluded.label`,
-		record.ID, record.RPID, record.UserID, record.CredentialJSON, record.Label, s.now().UTC().Format(time.RFC3339Nano), nullableTime(record.LastUsedAt))
+	if record.PublicID == "" {
+		publicID, err := randomID()
+		if err != nil {
+			return err
+		}
+		record.PublicID = publicID
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO passkey_credentials(id, public_id, rp_id, user_id, credential_json, label, created_at, last_used_at)
+VALUES(?,?,?,?,?,?,?,?)
+ON CONFLICT(id) DO UPDATE SET public_id=excluded.public_id, credential_json=excluded.credential_json, label=excluded.label`,
+		record.ID, record.PublicID, record.RPID, record.UserID, record.CredentialJSON, record.Label, s.now().UTC().Format(time.RFC3339Nano), nullableTime(record.LastUsedAt))
 	if err != nil {
 		return fmt.Errorf("保存 Passkey: %w", err)
 	}
@@ -62,7 +70,7 @@ ON CONFLICT(id) DO UPDATE SET credential_json=excluded.credential_json, label=ex
 }
 
 func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]PasskeyRecord, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, rp_id, user_id, credential_json, label, created_at, last_used_at FROM passkey_credentials WHERE user_id = ? ORDER BY created_at", userID)
+	rows, err := s.db.QueryContext(ctx, "SELECT id, public_id, rp_id, user_id, credential_json, label, created_at, last_used_at FROM passkey_credentials WHERE user_id = ? ORDER BY created_at", userID)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +80,7 @@ func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]PasskeyRecor
 		var record PasskeyRecord
 		var created string
 		var lastUsed sql.NullString
-		if err := rows.Scan(&record.ID, &record.RPID, &record.UserID, &record.CredentialJSON, &record.Label, &created, &lastUsed); err != nil {
+		if err := rows.Scan(&record.ID, &record.PublicID, &record.RPID, &record.UserID, &record.CredentialJSON, &record.Label, &created, &lastUsed); err != nil {
 			return nil, err
 		}
 		record.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
@@ -82,6 +90,21 @@ func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]PasskeyRecor
 		records = append(records, record)
 	}
 	return records, rows.Err()
+}
+
+func (s *Store) RenamePasskey(ctx context.Context, userID string, id []byte, label string) (bool, error) {
+	if len(id) == 0 || label == "" {
+		return false, fmt.Errorf("Passkey 参数非法")
+	}
+	result, err := s.db.ExecContext(ctx, "UPDATE passkey_credentials SET label = ? WHERE user_id = ? AND id = ?", label, userID, id)
+	if err != nil {
+		return false, err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return changed == 1, nil
 }
 
 func (s *Store) DeletePasskey(ctx context.Context, userID string, id []byte) (bool, error) {

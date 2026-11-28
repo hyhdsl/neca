@@ -283,6 +283,11 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .button.small { padding: 5px 10px; font-size: 0.82rem; min-height: 0; }
 .confirm-dialog { max-width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
 .confirm-dialog[open] { display: block; }
+.security-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rename-form input { width: 130px; min-height: 0; padding: 6px 8px; }
+.passkey-register-actions { align-items: center; }
+.passkey-register-actions input { width: 180px; min-height: 0; }
+.reauth-actions { justify-content: flex-start; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
 }

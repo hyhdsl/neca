@@ -58,7 +58,7 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml   --profile web --profile w
 
 登入時先驗證密碼，再使用 TOTP、Passkey 或恢復碼；第二因素成功後才簽發完整 Web 工作階段。
 
-在「設定 → 安全性」可以重新驗證、註冊/刪除 TOTP、註冊/列出/刪除 Passkey、重新產生恢復碼及修改策略。設定再驗證使用密碼加 TOTP/恢復碼；Passkey 使用者可使用恢復碼。
+在「設定 → 安全性」可以重新驗證、管理唯一一個 TOTP（自訂名稱與穩定 UUID）、註冊/重新命名/列出/刪除 Passkey（每條有獨立 UUID）、在獨立分頁管理恢復碼，以及修改策略。設定再驗證使用密碼，再從 Passkey、TOTP、恢復碼中任選一種完成。新增、替換或刪除驗證器後會詢問是否重新產生恢復碼，預設保留；刪除 TOTP 不會刪除恢復碼。
 
 ## CLI
 

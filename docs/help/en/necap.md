@@ -58,7 +58,7 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml   --profile web --profile w
 
 Login uses the password, then TOTP, Passkey or a recovery code. A full Web session is issued only after the second factor succeeds.
 
-In Settings → Security you can re-authenticate, enroll/remove TOTP, register/list/remove Passkeys, regenerate recovery codes and change the second-factor policy. Settings re-authentication uses password + TOTP/recovery code; Passkey users can use a recovery code.
+In Settings → Security you can re-authenticate, manage the single TOTP with a custom name and stable UUID, register/rename/list/remove Passkeys with per-credential UUIDs, manage recovery codes in a separate tab, and change the second-factor policy. Settings re-authentication uses the password plus any one of Passkey, TOTP, or a recovery code. Adding, replacing or removing an authenticator prompts whether to regenerate recovery codes; existing codes are kept by default. Removing TOTP does not remove recovery codes.
 
 ## CLI
 

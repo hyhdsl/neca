@@ -101,7 +101,7 @@ func TestTOTPStoreVerifiesAndPreventsReplay(t *testing.T) {
 	store := testStore(t)
 	user := testUser(t, store, "admin")
 	secret := []byte("12345678901234567890")
-	if err := store.PutTOTP(ctx, user.ID, secret, 6, 30, "SHA1", true); err != nil {
+	if err := store.PutTOTP(ctx, user.ID, "totp-"+user.ID, "Test TOTP", secret, 6, 30, "SHA1", true); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Unix(1700000000, 0)
@@ -252,7 +252,7 @@ func TestAuthPasswordOnlyAndTOTP(t *testing.T) {
 	}
 
 	secret := []byte("12345678901234567890")
-	if err := store.PutTOTP(ctx, user.ID, secret, 6, 30, "SHA1", true); err != nil {
+	if err := store.PutTOTP(ctx, user.ID, "totp-"+user.ID, "Test TOTP", secret, 6, 30, "SHA1", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetPolicy(ctx, user.ID, PolicyTOTP); err != nil {
@@ -288,7 +288,7 @@ func TestAuthRecoveryAndReauth(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := []byte("12345678901234567890")
-	if err := store.PutTOTP(ctx, user.ID, secret, 6, 30, "SHA1", true); err != nil {
+	if err := store.PutTOTP(ctx, user.ID, "totp-"+user.ID, "Test TOTP", secret, 6, 30, "SHA1", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetPolicy(ctx, user.ID, PolicyAny); err != nil {
@@ -341,13 +341,19 @@ func TestTOTPEnrollment(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = reauth
-	enrollment, err := auth.BeginTOTPEnrollment(ctx, grant.Token, user.ID)
+	enrollment, err := auth.BeginTOTPEnrollment(ctx, grant.Token, user.ID, "Test TOTP")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if enrollment.ID == "" || enrollment.Label != "Test TOTP" {
+		t.Fatalf("enrollment identity = %+v", enrollment)
 	}
 	parsed, err := url.Parse(enrollment.URI)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(enrollment.URI, "Test+TOTP") && !strings.Contains(enrollment.URI, "Test%20TOTP") {
+		t.Fatalf("enrollment URI lost custom label: %s", enrollment.URI)
 	}
 	encoded := parsed.Query().Get("secret")
 	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(encoded)
@@ -362,7 +368,7 @@ func TestTOTPEnrollment(t *testing.T) {
 	if err != nil || len(codes) != DefaultRecoveryCodeCount {
 		t.Fatalf("finish enrollment = %d codes, %v", len(codes), err)
 	}
-	if factor, ok, err := store.TOTPStatus(ctx, user.ID); err != nil || !ok || !factor.Confirmed {
+	if factor, ok, err := store.TOTPStatus(ctx, user.ID); err != nil || !ok || !factor.Confirmed || factor.ID != enrollment.ID || factor.Label != "Test TOTP" {
 		t.Fatalf("factor = %+v, %v, %v", factor, ok, err)
 	}
 }

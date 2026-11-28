@@ -4,6 +4,7 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,19 +22,33 @@ type necapSetup struct {
 	UserID      string
 	ChallengeID string
 	URI         string
-	Recovery    []string
 	Expires     time.Time
+}
+
+type necapRecoveryFlash struct {
+	Codes   []string
+	Expires time.Time
+}
+
+type necapReauthPending struct {
+	PendingToken string
+	UserID       string
+	Tab          string
+	Expires      time.Time
 }
 
 type necapFactorStatus struct {
 	Policy        string `json:"policy"`
 	TOTP          bool   `json:"totp"`
+	TOTPID        string `json:"totpId"`
+	TOTPLabel     string `json:"totpLabel"`
 	Passkeys      int    `json:"passkeys"`
 	RecoveryCodes int    `json:"recoveryCodes"`
 }
 
 type necapPasskeyInfo struct {
 	ID         string    `json:"id"`
+	UUID       string    `json:"uuid"`
 	Label      string    `json:"label"`
 	CreatedAt  time.Time `json:"createdAt"`
 	LastUsedAt time.Time `json:"lastUsedAt,omitempty"`
@@ -90,17 +105,60 @@ func (s *Server) necapAdminForRequest(r *http.Request) (necapAdminGrant, bool) {
 
 func necapTabFromRequest(r *http.Request) string {
 	tab := r.FormValue("tab")
-	if tab == "passkey" || tab == "policy" || tab == "totp" {
+	if tab == "passkey" || tab == "recovery" || tab == "policy" || tab == "totp" {
 		return tab
 	}
 	return "totp"
 }
 
 func (s *Server) redirectNeCapSecurity(w http.ResponseWriter, r *http.Request, tab string) {
-	if tab != "passkey" && tab != "policy" {
+	if tab != "passkey" && tab != "recovery" && tab != "policy" {
 		tab = "totp"
 	}
 	http.Redirect(w, r, "/settings/security/"+tab, http.StatusSeeOther)
+}
+
+func (s *Server) necapSessionID(r *http.Request) (string, bool) {
+	claims, ok := sessionClaimsFrom(r.Context())
+	if !ok {
+		return "", false
+	}
+	return claims.ID, true
+}
+
+func (s *Server) setNeCapRecoveryFlash(r *http.Request, codes []string) {
+	if len(codes) == 0 {
+		return
+	}
+	sessionID, ok := s.necapSessionID(r)
+	if !ok {
+		return
+	}
+	s.pendingMu.Lock()
+	s.necapRecovery[sessionID] = necapRecoveryFlash{Codes: append([]string(nil), codes...), Expires: s.now().Add(5 * time.Minute)}
+	s.pendingMu.Unlock()
+}
+
+func (s *Server) takeNeCapRecoveryFlash(r *http.Request) []string {
+	sessionID, ok := s.necapSessionID(r)
+	if !ok {
+		return nil
+	}
+	s.pendingMu.Lock()
+	flash, exists := s.necapRecovery[sessionID]
+	delete(s.necapRecovery, sessionID)
+	s.pendingMu.Unlock()
+	if !exists || s.now().After(flash.Expires) {
+		return nil
+	}
+	return append([]string(nil), flash.Codes...)
+}
+
+func (s *Server) redirectNeCapRecoveryPrompt(w http.ResponseWriter, r *http.Request, from string) {
+	if from != "passkey" && from != "totp" {
+		from = "totp"
+	}
+	http.Redirect(w, r, "/settings/security/recovery?changed=1&from="+from, http.StatusSeeOther)
 }
 
 func (s *Server) handleNeCapSecurityTOTP(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +167,10 @@ func (s *Server) handleNeCapSecurityTOTP(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleNeCapSecurityPasskey(w http.ResponseWriter, r *http.Request) {
 	s.handleNeCapSecurityTab(w, r, "passkey")
+}
+
+func (s *Server) handleNeCapSecurityRecovery(w http.ResponseWriter, r *http.Request) {
+	s.handleNeCapSecurityTab(w, r, "recovery")
 }
 
 func (s *Server) handleNeCapSecurityPolicy(w http.ResponseWriter, r *http.Request) {
@@ -120,7 +182,7 @@ func (s *Server) handleNeCapSecurity(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleNeCapSecurityTab(w http.ResponseWriter, r *http.Request, tab string) {
-	if tab != "passkey" && tab != "policy" {
+	if tab != "passkey" && tab != "recovery" && tab != "policy" {
 		tab = "totp"
 	}
 	userID, _ := s.necapUserForRequest(r)
@@ -135,24 +197,26 @@ func (s *Server) handleNeCapSecurityTab(w http.ResponseWriter, r *http.Request, 
 		s.render(w, r, "settings_security_necap", data)
 		return
 	}
-	var status necapFactorStatus
-	if err := s.necapCall(r.Context(), "/v1/factors/status", map[string]any{"token": admin.Token, "userId": admin.UserID}, &status); err != nil {
+	status, err := s.necapFactorStatus(r.Context(), admin.Token, admin.UserID)
+	if err != nil {
 		data.NeCapError = err.Error()
 		s.render(w, r, "settings_security_necap", data)
 		return
 	}
 	data.NeCapStatus = &status
 	if tab == "passkey" {
-		var passkeys necapPasskeyListResponse
-		if err := s.necapCall(r.Context(), "/v1/factors/passkeys", map[string]any{"token": admin.Token, "userId": admin.UserID}, &passkeys); err == nil {
-			data.NeCapPasskeys = passkeys.Passkeys
+		if passkeys, err := s.necapPasskeyList(r.Context(), admin.Token, admin.UserID); err == nil {
+			data.NeCapPasskeys = passkeys
 		}
+	}
+	if tab == "recovery" {
+		data.NeCapRecoveryCodes = s.takeNeCapRecoveryFlash(r)
+		data.NeCapRecoveryPrompt = r.URL.Query().Get("changed") == "1" && status.RecoveryCodes > 0
 	}
 	s.pendingMu.Lock()
 	if setup, exists := s.necapSetups[admin.UserID]; exists && s.now().Before(setup.Expires) {
 		if tab == "totp" {
 			data.NeCapTotpURI = setup.URI
-			data.NeCapRecoveryCodes = append([]string(nil), setup.Recovery...)
 		}
 	}
 	s.pendingMu.Unlock()
@@ -227,6 +291,116 @@ func (s *Server) handleNeCapReauth(w http.ResponseWriter, r *http.Request) {
 	s.renderNeCapSecurityError(w, r, s.translatorFor(r).T("web.login.2fa.error"))
 }
 
+func (s *Server) handleNeCapReauthPasskeyBegin(w http.ResponseWriter, r *http.Request) {
+	if !s.validCSRF(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "csrf"})
+		return
+	}
+	sessionID, ok := s.necapSessionID(r)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "session"})
+		return
+	}
+	var request struct {
+		Password string `json:"password"`
+		Tab      string `json:"tab"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&request); err != nil || strings.TrimSpace(request.Password) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "password_required"})
+		return
+	}
+	ip := clientIP(r)
+	if !s.limiter.allow(ip, s.now()) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "rate_limited"})
+		return
+	}
+	var challenge necapChallengeResponse
+	if err := s.necapCall(r.Context(), "/v1/auth/password", map[string]any{
+		"username": s.necapUsername, "password": request.Password, "reauth": true,
+	}, &challenge); err != nil {
+		s.limiter.fail(ip, s.now())
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_password"})
+		return
+	}
+	tab := request.Tab
+	if tab != "passkey" && tab != "recovery" && tab != "policy" {
+		tab = "totp"
+	}
+	if challenge.Complete {
+		if challenge.PendingToken == "" || challenge.UserID == "" {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "management_unavailable"})
+			return
+		}
+		s.storeNeCapAdmin(w, r, challenge.PendingToken, challenge.UserID)
+		s.limiter.reset(ip)
+		writeJSON(w, http.StatusOK, map[string]any{"complete": true, "redirect": "/settings/security/" + tab})
+		return
+	}
+	if !methodMap(challenge.Methods)["passkey"] {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "passkey_unavailable"})
+		return
+	}
+	var options map[string]json.RawMessage
+	if err := s.necapCall(r.Context(), "/v1/auth/passkey/begin", map[string]any{
+		"pendingToken": challenge.PendingToken,
+	}, &options); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "passkey_begin_failed"})
+		return
+	}
+	s.pendingMu.Lock()
+	s.necapReauths[sessionID] = necapReauthPending{
+		PendingToken: challenge.PendingToken, UserID: challenge.UserID, Tab: tab,
+		Expires: s.now().Add(5 * time.Minute),
+	}
+	s.pendingMu.Unlock()
+	options["redirect"] = json.RawMessage(strconv.Quote("/settings/security/" + tab))
+	writeJSON(w, http.StatusOK, options)
+}
+
+func (s *Server) handleNeCapReauthPasskeyFinish(w http.ResponseWriter, r *http.Request) {
+	if !s.validCSRF(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "csrf"})
+		return
+	}
+	sessionID, ok := s.necapSessionID(r)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "session"})
+		return
+	}
+	s.pendingMu.Lock()
+	pending, exists := s.necapReauths[sessionID]
+	s.pendingMu.Unlock()
+	if !exists || s.now().After(pending.Expires) {
+		s.pendingMu.Lock()
+		delete(s.necapReauths, sessionID)
+		s.pendingMu.Unlock()
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "reauth_expired"})
+		return
+	}
+	var request struct {
+		ChallengeID string          `json:"challengeId"`
+		Response    json.RawMessage `json:"response"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&request); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+		return
+	}
+	var result necapCompleteResponse
+	if err := s.necapCall(r.Context(), "/v1/auth/passkey/finish", map[string]any{
+		"pendingToken": pending.PendingToken, "challengeId": request.ChallengeID, "response": request.Response,
+	}, &result); err != nil || !result.Complete || result.ManagementToken == "" {
+		s.limiter.fail(clientIP(r), s.now())
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_passkey"})
+		return
+	}
+	s.storeNeCapAdmin(w, r, result.ManagementToken, result.UserID)
+	s.pendingMu.Lock()
+	delete(s.necapReauths, sessionID)
+	s.pendingMu.Unlock()
+	s.limiter.reset(clientIP(r))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": "/settings/security/" + pending.Tab})
+}
+
 func (s *Server) storeNeCapAdmin(w http.ResponseWriter, r *http.Request, token, userID string) {
 	claims, ok := sessionClaimsFrom(r.Context())
 	if !ok {
@@ -256,10 +430,12 @@ func (s *Server) handleNeCapPasskeyBegin(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "reauth_required"})
 		return
 	}
-	var response map[string]json.RawMessage
-	if err := s.necapCall(r.Context(), "/v1/factors/passkey/begin", map[string]any{
-		"token": admin.Token, "userId": admin.UserID, "label": "Web Passkey",
-	}, &response); err != nil {
+	var request struct {
+		Label string `json:"label"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&request)
+	response, err := s.necapPasskeyBegin(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(request.Label))
+	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "passkey_begin_failed"})
 		return
 	}
@@ -286,17 +462,13 @@ func (s *Server) handleNeCapPasskeyFinish(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
 		return
 	}
-	var result struct {
-		RecoveryCodes []string `json:"recoveryCodes"`
-	}
-	if err := s.necapCall(r.Context(), "/v1/factors/passkey/finish", map[string]any{
-		"token": admin.Token, "userId": admin.UserID, "challengeId": request.ChallengeID,
-		"response": request.Response, "label": request.Label,
-	}, &result); err != nil {
+	result, err := s.necapPasskeyFinish(r.Context(), admin.Token, admin.UserID, request.ChallengeID, request.Response, strings.TrimSpace(request.Label))
+	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "passkey_finish_failed"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "recoveryCodes": result.RecoveryCodes})
+	s.setNeCapRecoveryFlash(r, result.RecoveryCodes)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": "/settings/security/recovery?changed=1&from=passkey"})
 }
 
 func (s *Server) handleNeCapPasskeyDelete(w http.ResponseWriter, r *http.Request) {
@@ -314,11 +486,45 @@ func (s *Server) handleNeCapPasskeyDelete(w http.ResponseWriter, r *http.Request
 		s.renderNeCapSecurityError(w, r, "Passkey ID 为空")
 		return
 	}
-	if err := s.necapCall(r.Context(), "/v1/factors/passkey/delete", map[string]any{"token": admin.Token, "userId": admin.UserID, "id": id}, nil); err != nil {
+	if err := s.necapPasskeyDelete(r.Context(), admin.Token, admin.UserID, id); err != nil {
 		s.renderNeCapSecurityError(w, r, "删除 Passkey 失败；请确认策略仍允许其他因素")
 		return
 	}
-	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
+	s.redirectNeCapRecoveryPrompt(w, r, "passkey")
+}
+
+func (s *Server) handleNeCapTOTPRename(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil || !s.validCSRF(r) {
+		s.renderNeCapSecurityError(w, r, "CSRF token 无效")
+		return
+	}
+	admin, ok := s.necapAdminForRequest(r)
+	if !ok {
+		s.redirectNeCapSecurity(w, r, "totp")
+		return
+	}
+	if err := s.necapTOTPRename(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(r.FormValue("id")), strings.TrimSpace(r.FormValue("label"))); err != nil {
+		s.renderNeCapSecurityError(w, r, "TOTP 重命名失败")
+		return
+	}
+	s.redirectNeCapSecurity(w, r, "totp")
+}
+
+func (s *Server) handleNeCapPasskeyRename(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil || !s.validCSRF(r) {
+		s.renderNeCapSecurityError(w, r, "CSRF token 无效")
+		return
+	}
+	admin, ok := s.necapAdminForRequest(r)
+	if !ok {
+		s.redirectNeCapSecurity(w, r, "passkey")
+		return
+	}
+	if err := s.necapPasskeyRename(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(r.FormValue("id")), strings.TrimSpace(r.FormValue("label"))); err != nil {
+		s.renderNeCapSecurityError(w, r, "Passkey 重命名失败")
+		return
+	}
+	s.redirectNeCapSecurity(w, r, "passkey")
 }
 
 func (s *Server) handleNeCapTOTPBegin(w http.ResponseWriter, r *http.Request) {
@@ -331,8 +537,8 @@ func (s *Server) handleNeCapTOTPBegin(w http.ResponseWriter, r *http.Request) {
 		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
-	var enrollment necapTOTPEnrollment
-	if err := s.necapCall(r.Context(), "/v1/factors/totp/begin", map[string]any{"token": admin.Token, "userId": admin.UserID}, &enrollment); err != nil || enrollment.ChallengeID == "" {
+	enrollment, err := s.necapTOTPBegin(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(r.FormValue("label")))
+	if err != nil || enrollment.ChallengeID == "" {
 		s.renderNeCapSecurityError(w, r, "无法开始 TOTP 注册")
 		return
 	}
@@ -375,22 +581,16 @@ func (s *Server) handleNeCapTOTPFinish(w http.ResponseWriter, r *http.Request) {
 		s.renderNeCapSecurityError(w, r, "TOTP 注册已过期")
 		return
 	}
-	var response struct {
-		RecoveryCodes []string `json:"recoveryCodes"`
-	}
-	if err := s.necapCall(r.Context(), "/v1/factors/totp/finish", map[string]any{
-		"token": admin.Token, "userId": admin.UserID, "challengeId": setup.ChallengeID, "code": strings.TrimSpace(r.FormValue("code")),
-	}, &response); err != nil {
+	response, err := s.necapTOTPFinish(r.Context(), admin.Token, admin.UserID, setup.ChallengeID, strings.TrimSpace(r.FormValue("code")))
+	if err != nil {
 		s.renderNeCapSecurityError(w, r, "TOTP 验证失败")
 		return
 	}
 	s.pendingMu.Lock()
-	setup.Recovery = response.RecoveryCodes
-	setup.ChallengeID = ""
-	setup.URI = ""
-	s.necapSetups[admin.UserID] = setup
+	delete(s.necapSetups, admin.UserID)
 	s.pendingMu.Unlock()
-	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
+	s.setNeCapRecoveryFlash(r, response.RecoveryCodes)
+	s.redirectNeCapRecoveryPrompt(w, r, "totp")
 }
 
 func (s *Server) handleNeCapTOTPDelete(w http.ResponseWriter, r *http.Request) {
@@ -403,11 +603,11 @@ func (s *Server) handleNeCapTOTPDelete(w http.ResponseWriter, r *http.Request) {
 		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
-	if err := s.necapCall(r.Context(), "/v1/factors/totp/delete", map[string]any{"token": admin.Token, "userId": admin.UserID}, nil); err != nil {
+	if err := s.necapTOTPDelete(r.Context(), admin.Token, admin.UserID); err != nil {
 		s.renderNeCapSecurityError(w, r, "删除 TOTP 失败")
 		return
 	}
-	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
+	s.redirectNeCapRecoveryPrompt(w, r, "totp")
 }
 
 func (s *Server) handleNeCapPolicy(w http.ResponseWriter, r *http.Request) {
@@ -438,19 +638,11 @@ func (s *Server) handleNeCapRecoveryRegenerate(w http.ResponseWriter, r *http.Re
 		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
-	var response struct {
-		RecoveryCodes []string `json:"recoveryCodes"`
-	}
-	if err := s.necapCall(r.Context(), "/v1/factors/recovery/regenerate", map[string]any{"token": admin.Token, "userId": admin.UserID}, &response); err != nil {
+	codes, err := s.necapRecoveryRegenerate(r.Context(), admin.Token, admin.UserID)
+	if err != nil {
 		s.renderNeCapSecurityError(w, r, "生成恢复码失败")
 		return
 	}
-	s.pendingMu.Lock()
-	setup := s.necapSetups[admin.UserID]
-	setup.UserID = admin.UserID
-	setup.Recovery = response.RecoveryCodes
-	setup.Expires = s.now().Add(5 * time.Minute)
-	s.necapSetups[admin.UserID] = setup
-	s.pendingMu.Unlock()
-	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
+	s.setNeCapRecoveryFlash(r, codes)
+	s.redirectNeCapSecurity(w, r, "recovery")
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -65,13 +66,30 @@ type managementGrant struct {
 
 type pendingTOTP struct {
 	UserID  string
+	ID      string
+	Label   string
 	Secret  []byte
 	Expires time.Time
 }
 
 type TOTPEnrollment struct {
 	ChallengeID string `json:"challengeId"`
+	ID          string `json:"id"`
+	Label       string `json:"label"`
 	URI         string `json:"uri"`
+}
+
+const maxFactorLabelRunes = 64
+
+func normalizeFactorLabel(label, fallback string) (string, error) {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		label = fallback
+	}
+	if len([]rune(label)) > maxFactorLabelRunes {
+		return "", fmt.Errorf("因素名称不能超过 %d 个字符", maxFactorLabelRunes)
+	}
+	return label, nil
 }
 
 type AuthService struct {
@@ -331,13 +349,21 @@ func (s *AuthService) SetPolicyWithManagement(ctx context.Context, token, userID
 }
 
 // BeginTOTPEnrollment 生成待确认 secret；明文 secret 不写数据库。
-func (s *AuthService) BeginTOTPEnrollment(ctx context.Context, token, userID string) (*TOTPEnrollment, error) {
+func (s *AuthService) BeginTOTPEnrollment(ctx context.Context, token, userID, label string) (*TOTPEnrollment, error) {
 	if err := s.RequireManagement(token, userID); err != nil {
 		return nil, err
 	}
 	user, err := s.store.UserByID(ctx, userID)
 	if err != nil || user == nil {
 		return nil, fmt.Errorf("用户不存在")
+	}
+	factorLabel, err := normalizeFactorLabel(label, "TOTP")
+	if err != nil {
+		return nil, err
+	}
+	factorID, err := randomID()
+	if err != nil {
+		return nil, err
 	}
 	encoded, err := NewTOTPSecret()
 	if err != nil {
@@ -352,9 +378,16 @@ func (s *AuthService) BeginTOTPEnrollment(ctx context.Context, token, userID str
 		return nil, err
 	}
 	s.mu.Lock()
-	s.totpEnroll[challengeID] = pendingTOTP{UserID: userID, Secret: secret, Expires: s.now().Add(s.cfg.ChallengeDuration)}
+	s.totpEnroll[challengeID] = pendingTOTP{UserID: userID, ID: factorID, Label: factorLabel, Secret: secret, Expires: s.now().Add(s.cfg.ChallengeDuration)}
 	s.mu.Unlock()
-	return &TOTPEnrollment{ChallengeID: challengeID, URI: TOTPProvisioningURI("neca", user.Username, encoded, DefaultTOTPDigits, DefaultTOTPPeriod)}, nil
+	account := user.Username
+	if factorLabel != "TOTP" {
+		account += " (" + factorLabel + ")"
+	}
+	return &TOTPEnrollment{
+		ChallengeID: challengeID, ID: factorID, Label: factorLabel,
+		URI: TOTPProvisioningURI("neca", account, encoded, DefaultTOTPDigits, DefaultTOTPPeriod),
+	}, nil
 }
 
 // FinishTOTPEnrollment 确认验证码并保存 TOTP；首次启用 2FA 时返回一次性恢复码。
@@ -373,7 +406,7 @@ func (s *AuthService) FinishTOTPEnrollment(ctx context.Context, token, userID, c
 	if _, ok := ValidateTOTP(pending.Secret, code, s.now(), DefaultTOTPDigits, DefaultTOTPPeriod, DefaultTOTPSkew, "SHA1"); !ok {
 		return nil, ErrInvalidFactor
 	}
-	if err := s.store.PutTOTP(ctx, userID, pending.Secret, DefaultTOTPDigits, DefaultTOTPPeriod, "SHA1", true); err != nil {
+	if err := s.store.PutTOTP(ctx, userID, pending.ID, pending.Label, pending.Secret, DefaultTOTPDigits, DefaultTOTPPeriod, "SHA1", true); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -403,6 +436,8 @@ func (s *AuthService) ensureRecoveryCodes(ctx context.Context, userID string) ([
 type FactorStatus struct {
 	Policy        PolicyMode `json:"policy"`
 	TOTP          bool       `json:"totp"`
+	TOTPID        string     `json:"totpId"`
+	TOTPLabel     string     `json:"totpLabel"`
 	Passkeys      int        `json:"passkeys"`
 	RecoveryCodes int        `json:"recoveryCodes"`
 }
@@ -424,11 +459,15 @@ func (s *AuthService) FactorStatus(ctx context.Context, userID string) (FactorSt
 	if err != nil {
 		return FactorStatus{}, err
 	}
-	return FactorStatus{Policy: policy, TOTP: totp.Confirmed, Passkeys: passkeys, RecoveryCodes: recovery}, nil
+	return FactorStatus{
+		Policy: policy, TOTP: totp.Confirmed, TOTPID: totp.ID, TOTPLabel: totp.Label,
+		Passkeys: passkeys, RecoveryCodes: recovery,
+	}, nil
 }
 
 type PasskeyInfo struct {
 	ID         string    `json:"id"`
+	UUID       string    `json:"uuid"`
 	Label      string    `json:"label"`
 	CreatedAt  time.Time `json:"createdAt"`
 	LastUsedAt time.Time `json:"lastUsedAt,omitempty"`
@@ -445,11 +484,53 @@ func (s *AuthService) ListPasskeysWithManagement(ctx context.Context, token, use
 	result := make([]PasskeyInfo, 0, len(records))
 	for _, record := range records {
 		result = append(result, PasskeyInfo{
-			ID: base64.RawURLEncoding.EncodeToString(record.ID), Label: record.Label,
+			ID: base64.RawURLEncoding.EncodeToString(record.ID), UUID: record.PublicID, Label: record.Label,
 			CreatedAt: record.CreatedAt, LastUsedAt: record.LastUsedAt,
 		})
 	}
 	return result, nil
+}
+
+func (s *AuthService) RenameTOTPWithManagement(ctx context.Context, token, userID, id, label string) error {
+	if err := s.RequireManagement(token, userID); err != nil {
+		return err
+	}
+	label, err := normalizeFactorLabel(label, "TOTP")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("TOTP ID 为空")
+	}
+	renamed, err := s.store.RenameTOTP(ctx, userID, strings.TrimSpace(id), label)
+	if err != nil {
+		return err
+	}
+	if !renamed {
+		return fmt.Errorf("TOTP 不存在")
+	}
+	return nil
+}
+
+func (s *AuthService) RenamePasskeyWithManagement(ctx context.Context, token, userID string, id []byte, label string) error {
+	if err := s.RequireManagement(token, userID); err != nil {
+		return err
+	}
+	label, err := normalizeFactorLabel(label, "Passkey")
+	if err != nil {
+		return err
+	}
+	if len(id) == 0 {
+		return fmt.Errorf("Passkey ID 为空")
+	}
+	renamed, err := s.store.RenamePasskey(ctx, userID, id, label)
+	if err != nil {
+		return err
+	}
+	if !renamed {
+		return fmt.Errorf("Passkey 不存在")
+	}
+	return nil
 }
 
 func (s *AuthService) DeleteTOTPWithManagement(ctx context.Context, token, userID string) error {

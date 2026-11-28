@@ -22,6 +22,7 @@ var necapAllowedPaths = map[string]bool{
 	"/v1/factors/totp/begin": true, "/v1/factors/totp/finish": true,
 	"/v1/factors/passkeys":      true,
 	"/v1/factors/passkey/begin": true, "/v1/factors/passkey/finish": true,
+	"/v1/factors/totp/rename": true, "/v1/factors/passkey/rename": true,
 	"/v1/factors/totp/delete": true, "/v1/factors/passkey/delete": true,
 	"/v1/factors/recovery/regenerate": true, "/v1/factors/policy": true,
 }

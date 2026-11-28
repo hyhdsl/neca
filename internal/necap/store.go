@@ -17,7 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const CurrentStoreVersion = 1
+const CurrentStoreVersion = 2
 
 // PolicyMode 是密码之外的第二因素策略；密码始终是第一阶段。
 type PolicyMode string
@@ -116,6 +116,21 @@ func (s *Store) migrate(ctx context.Context) error {
 	if version < 1 {
 		if _, err := tx.ExecContext(ctx, necapSchemaV1); err != nil {
 			return fmt.Errorf("创建 necap schema v1: %w", err)
+		}
+	}
+	if version < 2 {
+		for _, statement := range []string{
+			"ALTER TABLE totp_factors ADD COLUMN id TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE totp_factors ADD COLUMN label TEXT NOT NULL DEFAULT 'TOTP'",
+			"UPDATE totp_factors SET id = lower(hex(randomblob(16))) WHERE id = ''",
+			"CREATE UNIQUE INDEX IF NOT EXISTS idx_totp_factor_id ON totp_factors(id)",
+			"ALTER TABLE passkey_credentials ADD COLUMN public_id TEXT NOT NULL DEFAULT ''",
+			"UPDATE passkey_credentials SET public_id = lower(hex(randomblob(16))) WHERE public_id = ''",
+			"CREATE UNIQUE INDEX IF NOT EXISTS idx_passkey_public_id ON passkey_credentials(public_id)",
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("迁移 necap schema v2: %w", err)
+			}
 		}
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", CurrentStoreVersion)); err != nil {

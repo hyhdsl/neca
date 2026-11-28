@@ -33,15 +33,18 @@
     return;
   }
   var error = document.getElementById("passkey-settings-error");
-  var recovery = document.getElementById("passkey-recovery");
-  var recoveryCodes = document.getElementById("passkey-recovery-codes");
+  var labelInput = document.getElementById(button.dataset.labelInput || "passkey-label");
+  function label() {
+    var value = labelInput && labelInput.value ? labelInput.value.trim() : "";
+    return value || "Web Passkey";
+  }
   function showError(message) {
     if (error) { error.hidden = false; error.textContent = message; }
   }
   button.addEventListener("click", function () {
     button.disabled = true;
     if (error) { error.hidden = true; }
-    post(button.dataset.begin, {}, button.dataset.csrf).then(function (begin) {
+    post(button.dataset.begin, {label: label()}, button.dataset.csrf).then(function (begin) {
       var options = begin.options.publicKey;
       options.challenge = decode(options.challenge);
       options.user.id = decode(options.user.id);
@@ -54,7 +57,7 @@
         var response = credential.response;
         return post(button.dataset.finish, {
           challengeId: begin.challengeId,
-          label: "Web Passkey",
+          label: label(),
           response: {
             id: credential.id,
             rawId: encode(credential.rawId),
@@ -69,12 +72,7 @@
       });
     }).then(function (result) {
       button.disabled = false;
-      if (result.recoveryCodes && result.recoveryCodes.length) {
-        if (recovery) { recovery.hidden = false; }
-        if (recoveryCodes) { recoveryCodes.textContent = result.recoveryCodes.join("\n"); }
-      } else {
-        window.location.reload();
-      }
+      window.location.assign(result.redirect || "/settings/security/recovery?changed=1&from=passkey");
     }).catch(function () {
       showError("Passkey 注册失败或已取消");
       button.disabled = false;

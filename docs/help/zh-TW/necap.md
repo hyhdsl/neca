@@ -58,7 +58,7 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml   --profile web --profile w
 
 登入時先驗證密碼，再使用 TOTP、Passkey 或恢復碼；第二因素成功後才簽發完整 Web 工作階段。
 
-在「設定 → 安全性」可以重新驗證、管理唯一一個 TOTP（自訂名稱與穩定 UUID）、註冊/重新命名/列出/刪除 Passkey（每條有獨立 UUID）、在獨立分頁管理恢復碼，以及修改策略。設定再驗證使用密碼，再從 Passkey、TOTP、恢復碼中任選一種完成。新增、替換或刪除驗證器後會詢問是否重新產生恢復碼，預設保留；刪除 TOTP 不會刪除恢復碼。
+在「設定 → 安全性」可以重新驗證、管理唯一一個 TOTP（自訂名稱與穩定 UUID）、註冊/重新命名/列出/刪除 Passkey（每條有獨立 UUID）、在獨立分頁管理恢復碼，以及修改策略。設定再驗證使用密碼，再從 Passkey、TOTP、恢復碼中任選一種完成。若目前策略只要求密碼，請使用密碼登入按鈕；明確點擊 Passkey 時一定要求完成 Passkey 斷言，不會只憑密碼直接進入。新增、替換或刪除驗證器後會詢問是否重新產生恢復碼，預設保留；刪除 TOTP 不會刪除恢復碼。
 
 切換 TOTP/Passkey 策略前，需在策略頁先用對應因素完成一次驗證：TOTP 輸入目前驗證碼，Passkey 執行一次瀏覽器斷言；驗證在頁內非同步完成，不重新整理頁面。選擇「任一因素」時必須同時驗證 TOTP 和 Passkey，只驗證一種會被拒絕。
 
@@ -94,5 +94,5 @@ Passkey 註冊只在 Web 完成；CLI 僅列出與刪除。CLI 寫入操作會�
 - 恢復碼只儲存雜湊，明文只顯示一次。
 - 刪除目前策略依賴的唯一第二因素會被拒絕。
 - v1.7 不提供無密碼登入與多使用者 Web UI。
-- 已驗證：密碼→TOTP 的真實 necap+helper+Web HTTP E2E，以及 Passkey 註冊/斷言的軟體認證器測試。
-- 真實瀏覽器 Passkey 流程與發布前安全審查仍待完成。
+- 已驗證：密碼→TOTP 的真實 necap+helper+Web HTTP E2E；Edge 虛擬認證器與使用者確認的 Windows Hello/Bitwarden Passkey；2026-11-29 複測確認安全設定再驗證會實際呼叫斷言。
+- Windows Hello 與 Bitwarden Passkey 已由使用者確認可用；發布前外部安全審查仍待完成。

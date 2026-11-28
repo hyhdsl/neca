@@ -378,13 +378,8 @@ func (s *Server) handleNeCapReauthPasskeyBegin(w http.ResponseWriter, r *http.Re
 		tab = "totp"
 	}
 	if challenge.Complete {
-		if challenge.PendingToken == "" || challenge.UserID == "" {
-			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "management_unavailable"})
-			return
-		}
-		s.storeNeCapAdmin(w, r, challenge.PendingToken, challenge.UserID)
-		s.limiter.reset(ip)
-		writeJSON(w, http.StatusOK, map[string]any{"complete": true, "redirect": "/settings/security/" + tab})
+		// 显式点击 Passkey 时必须实际完成断言；密码策略下应走普通登录按钮。
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "password_only"})
 		return
 	}
 	if !methodMap(challenge.Methods)["passkey"] {

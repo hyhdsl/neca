@@ -22,8 +22,10 @@
       headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
       body: JSON.stringify(body || {})
     }).then(function (response) {
-      if (!response.ok) { throw new Error("request failed"); }
-      return response.json();
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok) { throw new Error(data.error || "request failed"); }
+        return data;
+      });
     });
   }
   var button = document.getElementById("reauth-passkey");
@@ -49,7 +51,8 @@
     button.disabled = true;
     if (error) { error.hidden = true; }
     post(button.dataset.begin, {password: password.value, tab: tab ? tab.value : "totp"}, csrf.value).then(function (begin) {
-      if (begin.complete) { window.location.assign(begin.redirect || "/settings/security/totp"); return null; }
+      if (begin.complete) { throw new Error("当前策略仅需密码，请直接点击登录"); }
+      if (!begin.options || !begin.options.publicKey) { throw new Error("Passkey challenge 无效"); }
       var options = begin.options.publicKey;
       options.challenge = decode(options.challenge);
       if (options.allowCredentials) {
@@ -76,8 +79,10 @@
       });
     }).then(function (result) {
       if (result) { window.location.assign(result.redirect || "/settings/security/totp"); }
-    }).catch(function () {
-      showError("Passkey 验证失败或已取消");
+    }).catch(function (err) {
+      var message = err && err.message ? err.message : "Passkey 验证失败或已取消";
+      if (message === "password_only") { message = "当前策略仅需密码，请直接点击登录"; }
+      showError(message);
       button.disabled = false;
     });
   });

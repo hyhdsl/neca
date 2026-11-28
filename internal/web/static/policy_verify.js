@@ -62,7 +62,7 @@
       var error = document.getElementById("policy-totp-error");
       if (!button || button.disabled) { return; }
       setState(button, status, error, "busy", button.dataset.verifying || "验证中...");
-      requestJSON(totpForm.action, new FormData(totpForm), "").then(function () {
+      requestJSON(totpForm.action, new URLSearchParams(new FormData(totpForm)), "").then(function () {
         setState(button, status, error, "verified", button.dataset.verified || "验证通过");
       }).catch(function (err) {
         showFailure(button, status, error, err && err.message ? err.message : "TOTP 验证失败");

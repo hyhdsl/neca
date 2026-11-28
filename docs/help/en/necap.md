@@ -58,7 +58,7 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml   --profile web --profile w
 
 Login uses the password, then TOTP, Passkey or a recovery code. A full Web session is issued only after the second factor succeeds.
 
-In Settings → Security you can re-authenticate, manage the single TOTP with a custom name and stable UUID, register/rename/list/remove Passkeys with per-credential UUIDs, manage recovery codes in a separate tab, and change the second-factor policy. Settings re-authentication uses the password plus any one of Passkey, TOTP, or a recovery code. Adding, replacing or removing an authenticator prompts whether to regenerate recovery codes; existing codes are kept by default. Removing TOTP does not remove recovery codes.
+In Settings → Security you can re-authenticate, manage the single TOTP with a custom name and stable UUID, register/rename/list/remove Passkeys with per-credential UUIDs, manage recovery codes in a separate tab, and change the second-factor policy. Settings re-authentication uses the password plus any one of Passkey, TOTP, or a recovery code. If the active policy requires only a password, use the password login button; clicking Passkey always requires a real Passkey assertion and is never satisfied by the password alone. Adding, replacing or removing an authenticator prompts whether to regenerate recovery codes; existing codes are kept by default. Removing TOTP does not remove recovery codes.
 
 Before changing to a TOTP or Passkey policy, verify the corresponding factor on the Policy page: enter a current TOTP code, or complete a Passkey assertion. Verification updates in place without reloading the page. Choosing Any requires both TOTP and Passkey proofs; one factor is rejected.
 
@@ -94,5 +94,5 @@ Rollback returns the Web panel to the legacy password hash. necap data is not de
 - Recovery codes are stored only as hashes and shown once.
 - Removing the only factor required by the active policy is refused.
 - v1.7 has no passwordless login and no multi-user Web UI.
-- Verified: a real necap+helper+Web password-to-TOTP HTTP E2E, plus synthetic-authenticator Passkey registration/assertion tests.
-- Real-browser Passkey flow and pre-release security review remain.
+- Verified: a real necap+helper+Web password-to-TOTP HTTP E2E; Edge virtual-authenticator and user-confirmed Windows Hello/Bitwarden Passkeys; the 2026-11-29 retest confirmed the settings reauth actually invokes a Passkey assertion.
+- Windows Hello and Bitwarden Passkeys are user-confirmed; an external pre-release security review remains.

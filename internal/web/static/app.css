@@ -281,7 +281,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .summary-card strong { font-size: 1.15rem; }
 .inline-form { display: inline; margin: 0; }
 .button.small { padding: 5px 10px; font-size: 0.82rem; min-height: 0; }
-.confirm-dialog { max-width: min(680px, calc(100vw - 32px)); }
+.confirm-dialog { max-width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
 .confirm-dialog[open] { display: block; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }

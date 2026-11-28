@@ -28,6 +28,17 @@
       fallback();
     }
   }
+  function autoOpenDialogs() {
+    var dialogs = document.querySelectorAll("[data-auto-open]");
+    for (var i = 0; i < dialogs.length; i += 1) {
+      openDialog(dialogs[i].getAttribute("data-auto-open"));
+    }
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", autoOpenDialogs);
+  } else {
+    autoOpenDialogs();
+  }
   document.addEventListener("click", function (event) {
     var open = event.target.closest("[data-dialog-open]");
     if (open) {

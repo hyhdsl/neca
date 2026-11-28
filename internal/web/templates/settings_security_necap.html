@@ -90,7 +90,7 @@
   </dialog>
 
   {{if .NeCapTotpURI}}
-  <dialog id="totp-setup-dialog" class="confirm-dialog" open>
+  <dialog id="totp-setup-dialog" class="confirm-dialog" data-auto-open="totp-setup-dialog">
     <h3>{{.T "web.settings.necap_totp_setup"}}</h3>
     <p class="muted">{{.T "web.settings.necap_totp_uri_hint"}}</p>
     <div class="copy-field">

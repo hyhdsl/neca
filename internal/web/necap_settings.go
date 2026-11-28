@@ -88,13 +88,47 @@ func (s *Server) necapAdminForRequest(r *http.Request) (necapAdminGrant, bool) {
 	return grant, true
 }
 
+func necapTabFromRequest(r *http.Request) string {
+	tab := r.FormValue("tab")
+	if tab == "passkey" || tab == "policy" || tab == "totp" {
+		return tab
+	}
+	return "totp"
+}
+
+func (s *Server) redirectNeCapSecurity(w http.ResponseWriter, r *http.Request, tab string) {
+	if tab != "passkey" && tab != "policy" {
+		tab = "totp"
+	}
+	http.Redirect(w, r, "/settings/security/"+tab, http.StatusSeeOther)
+}
+
+func (s *Server) handleNeCapSecurityTOTP(w http.ResponseWriter, r *http.Request) {
+	s.handleNeCapSecurityTab(w, r, "totp")
+}
+
+func (s *Server) handleNeCapSecurityPasskey(w http.ResponseWriter, r *http.Request) {
+	s.handleNeCapSecurityTab(w, r, "passkey")
+}
+
+func (s *Server) handleNeCapSecurityPolicy(w http.ResponseWriter, r *http.Request) {
+	s.handleNeCapSecurityTab(w, r, "policy")
+}
+
 func (s *Server) handleNeCapSecurity(w http.ResponseWriter, r *http.Request) {
+	s.handleNeCapSecurityTab(w, r, "totp")
+}
+
+func (s *Server) handleNeCapSecurityTab(w http.ResponseWriter, r *http.Request, tab string) {
+	if tab != "passkey" && tab != "policy" {
+		tab = "totp"
+	}
 	userID, _ := s.necapUserForRequest(r)
 	admin, ok := s.necapAdminForRequest(r)
 	data := pageData{
 		TitleKey: "web.settings.security_title", Nav: "settings-security",
 		Web: &s.cfg.Web, SettingsEnabled: true,
-		NeCapEnabled: true, NeCapAdmin: ok,
+		NeCapEnabled: true, NeCapAdmin: ok, NeCapTab: tab,
 		ReadOnly: s.readOnly(), Writable: s.writable(r.Context()), HelperAvailable: s.helperAvailable(r),
 	}
 	if !ok || userID == "" {
@@ -108,14 +142,18 @@ func (s *Server) handleNeCapSecurity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.NeCapStatus = &status
-	var passkeys necapPasskeyListResponse
-	if err := s.necapCall(r.Context(), "/v1/factors/passkeys", map[string]any{"token": admin.Token, "userId": admin.UserID}, &passkeys); err == nil {
-		data.NeCapPasskeys = passkeys.Passkeys
+	if tab == "passkey" {
+		var passkeys necapPasskeyListResponse
+		if err := s.necapCall(r.Context(), "/v1/factors/passkeys", map[string]any{"token": admin.Token, "userId": admin.UserID}, &passkeys); err == nil {
+			data.NeCapPasskeys = passkeys.Passkeys
+		}
 	}
 	s.pendingMu.Lock()
 	if setup, exists := s.necapSetups[admin.UserID]; exists && s.now().Before(setup.Expires) {
-		data.NeCapTotpURI = setup.URI
-		data.NeCapRecoveryCodes = append([]string(nil), setup.Recovery...)
+		if tab == "totp" {
+			data.NeCapTotpURI = setup.URI
+			data.NeCapRecoveryCodes = append([]string(nil), setup.Recovery...)
+		}
 	}
 	s.pendingMu.Unlock()
 	s.render(w, r, "settings_security_necap", data)
@@ -155,7 +193,7 @@ func (s *Server) handleNeCapReauth(w http.ResponseWriter, r *http.Request) {
 		}
 		s.limiter.reset(ip)
 		s.storeNeCapAdmin(w, r, challenge.PendingToken, challenge.UserID)
-		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
 	code := strings.TrimSpace(r.FormValue("code"))
@@ -170,7 +208,7 @@ func (s *Server) handleNeCapReauth(w http.ResponseWriter, r *http.Request) {
 		}, &result); err == nil && result.Complete && result.ManagementToken != "" {
 			s.limiter.reset(ip)
 			s.storeNeCapAdmin(w, r, result.ManagementToken, result.UserID)
-			http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+			s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 			return
 		}
 	}
@@ -181,7 +219,7 @@ func (s *Server) handleNeCapReauth(w http.ResponseWriter, r *http.Request) {
 		}, &result); err == nil && result.Complete && result.ManagementToken != "" {
 			s.limiter.reset(ip)
 			s.storeNeCapAdmin(w, r, result.ManagementToken, result.UserID)
-			http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+			s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 			return
 		}
 	}
@@ -204,6 +242,7 @@ func (s *Server) renderNeCapSecurityError(w http.ResponseWriter, r *http.Request
 	s.renderStatus(w, r, http.StatusBadRequest, "settings_security_necap", pageData{
 		TitleKey: "web.settings.security_title", Nav: "settings-security",
 		Web: &s.cfg.Web, SettingsEnabled: true, NeCapEnabled: true, NeCapError: message,
+		NeCapTab: necapTabFromRequest(r),
 	})
 }
 
@@ -267,7 +306,7 @@ func (s *Server) handleNeCapPasskeyDelete(w http.ResponseWriter, r *http.Request
 	}
 	admin, ok := s.necapAdminForRequest(r)
 	if !ok {
-		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
 	id := strings.TrimSpace(r.FormValue("id"))
@@ -279,7 +318,7 @@ func (s *Server) handleNeCapPasskeyDelete(w http.ResponseWriter, r *http.Request
 		s.renderNeCapSecurityError(w, r, "删除 Passkey 失败；请确认策略仍允许其他因素")
 		return
 	}
-	http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 }
 
 func (s *Server) handleNeCapTOTPBegin(w http.ResponseWriter, r *http.Request) {
@@ -289,7 +328,7 @@ func (s *Server) handleNeCapTOTPBegin(w http.ResponseWriter, r *http.Request) {
 	}
 	admin, ok := s.necapAdminForRequest(r)
 	if !ok {
-		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
 	var enrollment necapTOTPEnrollment
@@ -300,7 +339,23 @@ func (s *Server) handleNeCapTOTPBegin(w http.ResponseWriter, r *http.Request) {
 	s.pendingMu.Lock()
 	s.necapSetups[admin.UserID] = necapSetup{AdminToken: admin.Token, UserID: admin.UserID, ChallengeID: enrollment.ChallengeID, URI: enrollment.URI, Expires: s.now().Add(5 * time.Minute)}
 	s.pendingMu.Unlock()
-	http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
+}
+
+func (s *Server) handleNeCapTOTPCancel(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil || !s.validCSRF(r) {
+		s.renderNeCapSecurityError(w, r, "CSRF token 无效")
+		return
+	}
+	admin, ok := s.necapAdminForRequest(r)
+	if !ok {
+		s.redirectNeCapSecurity(w, r, "totp")
+		return
+	}
+	s.pendingMu.Lock()
+	delete(s.necapSetups, admin.UserID)
+	s.pendingMu.Unlock()
+	s.redirectNeCapSecurity(w, r, "totp")
 }
 
 func (s *Server) handleNeCapTOTPFinish(w http.ResponseWriter, r *http.Request) {
@@ -310,7 +365,7 @@ func (s *Server) handleNeCapTOTPFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	admin, ok := s.necapAdminForRequest(r)
 	if !ok {
-		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
 	s.pendingMu.Lock()
@@ -335,7 +390,7 @@ func (s *Server) handleNeCapTOTPFinish(w http.ResponseWriter, r *http.Request) {
 	setup.URI = ""
 	s.necapSetups[admin.UserID] = setup
 	s.pendingMu.Unlock()
-	http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 }
 
 func (s *Server) handleNeCapTOTPDelete(w http.ResponseWriter, r *http.Request) {
@@ -345,14 +400,14 @@ func (s *Server) handleNeCapTOTPDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	admin, ok := s.necapAdminForRequest(r)
 	if !ok {
-		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
 	if err := s.necapCall(r.Context(), "/v1/factors/totp/delete", map[string]any{"token": admin.Token, "userId": admin.UserID}, nil); err != nil {
 		s.renderNeCapSecurityError(w, r, "删除 TOTP 失败")
 		return
 	}
-	http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 }
 
 func (s *Server) handleNeCapPolicy(w http.ResponseWriter, r *http.Request) {
@@ -362,7 +417,7 @@ func (s *Server) handleNeCapPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	admin, ok := s.necapAdminForRequest(r)
 	if !ok {
-		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
 	mode := strings.TrimSpace(r.FormValue("mode"))
@@ -370,7 +425,7 @@ func (s *Server) handleNeCapPolicy(w http.ResponseWriter, r *http.Request) {
 		s.renderNeCapSecurityError(w, r, "策略更新失败；请先注册对应因素")
 		return
 	}
-	http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 }
 
 func (s *Server) handleNeCapRecoveryRegenerate(w http.ResponseWriter, r *http.Request) {
@@ -380,7 +435,7 @@ func (s *Server) handleNeCapRecoveryRegenerate(w http.ResponseWriter, r *http.Re
 	}
 	admin, ok := s.necapAdminForRequest(r)
 	if !ok {
-		http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
 	var response struct {
@@ -397,5 +452,5 @@ func (s *Server) handleNeCapRecoveryRegenerate(w http.ResponseWriter, r *http.Re
 	setup.Expires = s.now().Add(5 * time.Minute)
 	s.necapSetups[admin.UserID] = setup
 	s.pendingMu.Unlock()
-	http.Redirect(w, r, "/settings/security", http.StatusSeeOther)
+	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 }

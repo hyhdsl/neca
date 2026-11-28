@@ -160,7 +160,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSettingsSecurity(w http.ResponseWriter, r *http.Request) {
 	if s.necapEnabled {
-		s.handleNeCapSecurity(w, r)
+		http.Redirect(w, r, "/settings/security/totp", http.StatusSeeOther)
 		return
 	}
 	s.renderSettingsPage(w, r, "settings_security", "settings-security", "web.settings.security_title")

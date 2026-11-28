@@ -335,6 +335,7 @@ func writeAuthCompletion(w http.ResponseWriter, result *AuthResult, grant *Manag
 		response["method"] = result.Method
 	}
 	if grant != nil {
+		response["complete"] = true
 		response["managementToken"] = grant.Token
 		response["userId"] = grant.UserID
 		response["expires"] = grant.Expires

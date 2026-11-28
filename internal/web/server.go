@@ -366,6 +366,7 @@ type pageData struct {
 	RecoveryRemaining  int
 	NeCapEnabled       bool
 	NeCapAdmin         bool
+	NeCapTab           string
 	NeCapStatus        *necapFactorStatus
 	NeCapTotpURI       string
 	NeCapRecoveryCodes []string

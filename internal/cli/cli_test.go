@@ -78,12 +78,13 @@ func TestUnknownCommand(t *testing.T) {
 
 // TestPassPolicyPasskeyUsesWeb 校验 CLI 不会绕过 Web 的 Passkey 断言。
 func TestPassPolicyPasskeyUsesWeb(t *testing.T) {
-	code, _, errOut := runCLI("pass", "policy", "passkey")
+	var out, errOut bytes.Buffer
+	code := runPassPolicy(Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut}, []string{"passkey"})
 	if code == ExitOK {
 		t.Fatal("pass policy passkey must not succeed without WebAuthn")
 	}
-	if !strings.Contains(errOut, "Web") || !strings.Contains(errOut, "Passkey") {
-		t.Fatalf("unexpected error: %q", errOut)
+	if !strings.Contains(errOut.String(), "Web") || !strings.Contains(errOut.String(), "Passkey") {
+		t.Fatalf("unexpected error: %q", errOut.String())
 	}
 }
 

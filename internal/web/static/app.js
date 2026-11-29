@@ -32,6 +32,22 @@
       if (this.form) { this.form.submit(); }
     });
   }
+  var shell = document.querySelector(".app-shell");
+  var navToggle = document.getElementById("nav-toggle");
+  if (shell && navToggle) {
+    function setNav(open) {
+      shell.classList.toggle("nav-open", open);
+      navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    navToggle.addEventListener("click", function () {
+      setNav(!shell.classList.contains("nav-open"));
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") { setNav(false); }
+    });
+    if (window.matchMedia && window.matchMedia("(max-width: 960px)").matches) { setNav(false); }
+  }
+
   var form = document.getElementById("high-risk-form");
   if (form) {
     var dialog = document.getElementById("high-risk-dialog");

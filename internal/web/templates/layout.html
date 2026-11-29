@@ -17,7 +17,7 @@
   </main>
   {{else}}
   <div class="app-shell">
-    <aside class="sidebar" aria-label="{{.T "web.nav.dashboard"}}">
+    <aside class="sidebar" id="primary-nav" aria-label="{{.T "web.nav.dashboard"}}">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">N</span>
         <div>
@@ -58,6 +58,7 @@
     </aside>
     <main id="main" class="content">
       <header class="topbar">
+        <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="primary-nav" aria-expanded="false" data-testid="nav-toggle">{{.T "web.nav.menu"}}</button>
         <div>
           <h1>{{.Title}}</h1>
           <p class="muted">{{.T "web.app.subtitle"}}</p>

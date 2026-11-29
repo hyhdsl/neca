@@ -58,6 +58,7 @@ func (s *Server) registerDownloadRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /settings/security/totp/rename", s.handleNeCapTOTPRename)
 		mux.HandleFunc("POST /settings/security/totp/delete", s.handleNeCapTOTPDelete)
 		mux.HandleFunc("POST /settings/security/recovery/regenerate", s.handleNeCapRecoveryRegenerate)
+		mux.HandleFunc("GET /settings/security/policy/proof", s.writeNeCapPolicyProof)
 		mux.HandleFunc("POST /settings/security/policy", s.handleNeCapPolicy)
 		mux.HandleFunc("POST /settings/security/policy/verify/totp", s.handleNeCapPolicyVerifyTOTP)
 		mux.HandleFunc("POST /settings/security/policy/verify/passkey/begin", s.handleNeCapPolicyVerifyPasskeyBegin)

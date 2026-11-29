@@ -15,11 +15,21 @@
       <label class="setting-field">{{.T "web.login.password"}}
         <input type="password" name="password" autocomplete="current-password" required>
       </label>
+      {{if .NeCapStatus}}{{if or (eq .NeCapStatus.Policy "totp") (eq .NeCapStatus.Policy "any")}}
       <label class="setting-field">{{.T "web.settings.necap_reauth_code"}}
         <input type="text" name="code" autocomplete="one-time-code">
       </label>
+      {{end}}{{else}}
+      <label class="setting-field">{{.T "web.settings.necap_reauth_code"}}
+        <input type="text" name="code" autocomplete="one-time-code">
+      </label>
+      {{end}}
       <div class="dialog-actions reauth-actions">
+        {{if .NeCapStatus}}{{if or (eq .NeCapStatus.Policy "passkey") (eq .NeCapStatus.Policy "any")}}
         <button type="button" class="button secondary" id="reauth-passkey" data-csrf="{{.CSRF}}" data-begin="/settings/security/reauth/passkey/begin" data-finish="/settings/security/reauth/passkey/finish">{{.T "web.settings.necap_reauth_passkey"}}</button>
+        {{end}}{{else}}
+        <button type="button" class="button secondary" id="reauth-passkey" data-csrf="{{.CSRF}}" data-begin="/settings/security/reauth/passkey/begin" data-finish="/settings/security/reauth/passkey/finish">{{.T "web.settings.necap_reauth_passkey"}}</button>
+        {{end}}
         <button type="submit" class="button primary">{{.T "web.settings.necap_reauth_submit"}}</button>
       </div>
       <p class="muted small" id="reauth-passkey-error" role="alert" hidden></p>
@@ -211,8 +221,12 @@
   {{if .NeCapRecoveryCodes}}
   <div class="alert warning">
     <strong>{{.T "web.settings.necap_recovery_once"}}</strong>
-    <pre class="code-block">{{range .NeCapRecoveryCodes}}{{.}}
+    <pre class="code-block" id="recovery-codes">{{range .NeCapRecoveryCodes}}{{.}}
 {{end}}</pre>
+    <div class="dialog-actions">
+      <button type="button" class="button secondary" id="recovery-download" data-testid="recovery-download">{{.T "web.settings.necap_recovery_download"}}</button>
+      <button type="button" class="button secondary" id="recovery-print" data-testid="recovery-print">{{.T "web.settings.necap_recovery_print"}}</button>
+    </div>
   </div>
   {{end}}
   <p class="muted small">{{.T "web.settings.necap_recovery_note"}}</p>
@@ -232,7 +246,7 @@
     <p class="muted small">{{.T "web.settings.necap_policy_verify_desc"}}</p>
     <p class="muted small">{{.T "web.settings.necap_policy_any_requires_both"}}</p>
     {{if .NeCapStatus.TOTP}}
-    <form method="post" action="/settings/security/policy/verify/totp" class="settings-form proof-form" id="policy-totp-form" data-verifying="{{.T "web.settings.necap_verifying"}}" data-verified="{{.T "web.settings.necap_verified"}}" data-retry="{{.T "web.settings.necap_reverify"}}">
+    <form method="post" action="/settings/security/policy/verify/totp" class="settings-form proof-form" id="policy-totp-form" data-verifying="{{.T "web.settings.necap_verifying"}}" data-verified="{{.T "web.settings.necap_verified"}}" data-retry="{{.T "web.settings.necap_reverify"}}" data-expired="{{.T "web.settings.necap_proof_expired"}}">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="tab" value="policy">
       <label class="setting-field">{{.T "web.settings.necap_policy_verify_totp"}}
@@ -245,7 +259,7 @@
     {{end}}
     {{if gt .NeCapStatus.Passkeys 0}}
     <div class="proof-form">
-      <button type="button" class="button secondary" id="policy-passkey-verify" data-csrf="{{.CSRF}}" data-begin="/settings/security/policy/verify/passkey/begin" data-finish="/settings/security/policy/verify/passkey/finish" data-verifying="{{.T "web.settings.necap_verifying"}}" data-verified="{{.T "web.settings.necap_verified"}}" data-retry="{{.T "web.settings.necap_reverify"}}" {{if .NeCapPasskeyVerified}}disabled{{end}}>{{if .NeCapPasskeyVerified}}{{.T "web.settings.necap_verified"}}{{else}}{{.T "web.settings.necap_policy_verify_passkey"}}{{end}}</button>
+      <button type="button" class="button secondary" id="policy-passkey-verify" data-csrf="{{.CSRF}}" data-begin="/settings/security/policy/verify/passkey/begin" data-finish="/settings/security/policy/verify/passkey/finish" data-verifying="{{.T "web.settings.necap_verifying"}}" data-verified="{{.T "web.settings.necap_verified"}}" data-retry="{{.T "web.settings.necap_reverify"}}" data-expired="{{.T "web.settings.necap_proof_expired"}}" {{if .NeCapPasskeyVerified}}disabled{{end}}>{{if .NeCapPasskeyVerified}}{{.T "web.settings.necap_verified"}}{{else}}{{.T "web.settings.necap_policy_verify_passkey"}}{{end}}</button>
       <span class="status ok" id="policy-passkey-status" role="status" {{if not .NeCapPasskeyVerified}}hidden{{end}}>{{.T "web.settings.necap_verified"}}</span>
       <span class="muted small" id="policy-passkey-error" role="alert"></span>
     </div>

@@ -52,6 +52,7 @@ jobs:
 
   image:
     name: build-and-push
+    if: ${{ !contains(github.ref_name, '-preview') }}
     needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 30

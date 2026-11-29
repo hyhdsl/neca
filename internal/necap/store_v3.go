@@ -457,3 +457,65 @@ func (s *Store) RevokeAllSessions(ctx context.Context, userID string) (int64, er
 	}
 	return result.RowsAffected()
 }
+
+// Capabilities 返回用户由固定组推导出的能力集合。
+func (s *Store) Capabilities(ctx context.Context, userID string) ([]Capability, error) {
+	groups, err := s.UserGroups(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return CapabilitiesForGroups(groups), nil
+}
+
+// ListUsers 返回全部用户（含软删除），按创建时间排序，供管理 API 使用。
+func (s *Store) ListUsers(ctx context.Context) ([]*User, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+userSelectColumns+" FROM users ORDER BY created_at, id")
+	if err != nil {
+		return nil, fmt.Errorf("读取用户列表: %w", err)
+	}
+	defer rows.Close()
+	var users []*User
+	for rows.Next() {
+		user, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		if user != nil {
+			users = append(users, user)
+		}
+	}
+	return users, rows.Err()
+}
+
+// rowScanner 抽象 sql.Row 与 sql.Rows 的 Scan，便于复用用户行解析。
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+// scanUser 解析一行业用户记录；无行时返回 nil。
+func scanUser(scanner rowScanner) (*User, error) {
+	var user User
+	var disabled, builtin int
+	var created string
+	var deletedAt, purgeAfter sql.NullString
+	if err := scanner.Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role, &disabled, &created, &user.Status, &user.DisplayName, &builtin, &user.SessionVersion, &deletedAt, &purgeAfter); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	user.Disabled = disabled != 0
+	user.IsBuiltin = builtin != 0
+	user.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	if deletedAt.Valid {
+		if parsed, err := time.Parse(time.RFC3339Nano, deletedAt.String); err == nil {
+			user.DeletedAt = &parsed
+		}
+	}
+	if purgeAfter.Valid {
+		if parsed, err := time.Parse(time.RFC3339Nano, purgeAfter.String); err == nil {
+			user.PurgeAfter = &parsed
+		}
+	}
+	return &user, nil
+}

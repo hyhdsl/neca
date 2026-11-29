@@ -14,6 +14,7 @@
 #   7. Markdown 链接/代码围栏/帮助站结构（M7）
 #   8. govulncheck 依赖漏洞扫描（失败即阻断）
 #   9. commit/PR 标题与正文中英双语（失败即阻断）
+#  10. necap+helper+Web 密码/TOTP 运行时 E2E（失败即阻断）
 #
 # 说明：release.yml 与 docker.yml 按计划在 M5 随 v0.1.0 一起落地，
 # 当前仓库只有本工作流；GHCR 推送权限届时用内置 GITHUB_TOKEN。
@@ -88,6 +89,10 @@ jobs:
 
       - name: 影子对比（新旧实现 diff = 0）
         run: make shadow
+
+      - name: necap 运行时 E2E
+        timeout-minutes: 3
+        run: sudo env BIN="${{ github.workspace }}/dist" bash scripts/necap-e2e.sh
 
       - name: 冒烟测试（version 子命令）
         run: |

@@ -17,7 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const CurrentStoreVersion = 2
+const CurrentStoreVersion = 3
 
 // PolicyMode 是密码之外的第二因素策略；密码始终是第一阶段。
 type PolicyMode string
@@ -30,14 +30,24 @@ const (
 )
 
 // User 是 necap 的用户记录；PasswordHash 为 bcrypt。
+// Role/Disabled 是 v2 遗留字段，v3 以 Status 与固定组为准。
 type User struct {
-	ID           string
-	Username     string
-	PasswordHash []byte
-	Role         string
-	Disabled     bool
-	CreatedAt    time.Time
+	ID             string
+	Username       string
+	PasswordHash   []byte
+	Role           string
+	Disabled       bool
+	CreatedAt      time.Time
+	Status         UserStatus
+	DisplayName    string
+	IsBuiltin      bool
+	SessionVersion int64
+	DeletedAt      *time.Time
+	PurgeAfter     *time.Time
 }
+
+// userSelectColumns 是读取用户时的固定列顺序；新增列必须同步。
+const userSelectColumns = "id, username, password_hash, role, disabled, created_at, status, display_name, is_builtin, session_version, deleted_at, purge_after"
 
 // Store 封装 necap SQLite 数据库和 TOTP 主密钥。
 type Store struct {
@@ -133,6 +143,35 @@ func (s *Store) migrate(ctx context.Context) error {
 			}
 		}
 	}
+	if version < 3 {
+		for _, statement := range necapSchemaV3Statements {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("迁移 necap schema v3: %w", err)
+			}
+		}
+		stamp := s.now().UTC().Format(time.RFC3339Nano)
+		for _, group := range fixedGroupIDs {
+			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO groups(id, name, description, created_at) VALUES(?,?,?,?)", group, group, FixedGroupDescription(group), stamp); err != nil {
+				return fmt.Errorf("初始化固定组: %w", err)
+			}
+		}
+		// v2 是单管理员模型：既有用户全部回填为 administrator。
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO user_groups(user_id, group_id, granted_at) SELECT id, ?, created_at FROM users", GroupAdministrator); err != nil {
+			return fmt.Errorf("回填用户组: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE users SET is_builtin = 1 WHERE username = ?", BuiltinAdminUsername); err != nil {
+			return fmt.Errorf("标记内置管理员: %w", err)
+		}
+		var builtinCount int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE is_builtin = 1").Scan(&builtinCount); err != nil {
+			return err
+		}
+		if builtinCount == 0 {
+			if _, err := tx.ExecContext(ctx, "UPDATE users SET is_builtin = 1 WHERE id = (SELECT id FROM users ORDER BY created_at, id LIMIT 1)"); err != nil {
+				return fmt.Errorf("标记内置管理员: %w", err)
+			}
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", CurrentStoreVersion)); err != nil {
 		return fmt.Errorf("写入 necap schema 版本: %w", err)
 	}
@@ -195,6 +234,36 @@ CREATE TABLE IF NOT EXISTS recovery_codes (
 CREATE INDEX IF NOT EXISTS idx_recovery_user_unused ON recovery_codes(user_id, used);
 `
 
+// necapSchemaV3Statements 是 v2→v3 的结构迁移；固定组与用户组回填在 migrate 中完成。
+var necapSchemaV3Statements = []string{
+	"ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
+	"ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''",
+	"ALTER TABLE users ADD COLUMN is_builtin INTEGER NOT NULL DEFAULT 0",
+	"ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0",
+	"ALTER TABLE users ADD COLUMN disabled_at TEXT",
+	"ALTER TABLE users ADD COLUMN deleted_at TEXT",
+	"ALTER TABLE users ADD COLUMN purge_after TEXT",
+	"UPDATE users SET status = 'disabled' WHERE disabled <> 0",
+	"CREATE TABLE IF NOT EXISTS groups (" +
+		"id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)",
+	"CREATE TABLE IF NOT EXISTS user_groups (" +
+		"user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, " +
+		"group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE, " +
+		"granted_at TEXT NOT NULL, PRIMARY KEY (user_id, group_id))",
+	"CREATE INDEX IF NOT EXISTS idx_user_groups_group ON user_groups(group_id)",
+	"CREATE TABLE IF NOT EXISTS sessions (" +
+		"id TEXT PRIMARY KEY, " +
+		"user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, " +
+		"created_at_ms INTEGER NOT NULL, " +
+		"last_seen_ms INTEGER NOT NULL, " +
+		"expires_at_ms INTEGER NOT NULL, " +
+		"session_version INTEGER NOT NULL, " +
+		"revoked_at_ms INTEGER, " +
+		"client_ip TEXT NOT NULL DEFAULT '', " +
+		"user_agent TEXT NOT NULL DEFAULT '')",
+	"CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, revoked_at_ms)",
+}
+
 func (s *Store) Close() error { return s.db.Close() }
 
 // CreateUser 创建用户并默认使用仅密码策略；passwordHash 必须是 bcrypt 哈希。
@@ -216,38 +285,65 @@ func (s *Store) CreateUser(ctx context.Context, username string, passwordHash []
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "INSERT INTO users(id, username, password_hash, role, disabled, created_at) VALUES(?,?,?,?,0,?)", id, username, passwordHash, role, now.Format(time.RFC3339Nano)); err != nil {
+	// v2 的 role 是单管理员遗留字段：admin 映射为 administrator 组，其他值映射为 read-only。
+	group := GroupReadOnly
+	legacyRole := ""
+	if role == "" || role == "admin" {
+		group = GroupAdministrator
+		legacyRole = "admin"
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO users(id, username, password_hash, role, disabled, created_at) VALUES(?,?,?,?,0,?)", id, username, passwordHash, legacyRole, now.Format(time.RFC3339Nano)); err != nil {
 		return nil, fmt.Errorf("创建 necap 用户: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO auth_policy(user_id, mode, updated_at) VALUES(?,?,?)", id, string(PolicyPassword), now.Format(time.RFC3339Nano)); err != nil {
 		return nil, fmt.Errorf("创建 necap 策略: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO user_groups(user_id, group_id, granted_at) VALUES(?,?,?)", id, group, now.Format(time.RFC3339Nano)); err != nil {
+		return nil, fmt.Errorf("设置 necap 用户组: %w", err)
+	}
+	if username == BuiltinAdminUsername {
+		if _, err := tx.ExecContext(ctx, "UPDATE users SET is_builtin = 1 WHERE id = ?", id); err != nil {
+			return nil, fmt.Errorf("标记内置管理员: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("提交 necap 用户: %w", err)
 	}
-	return &User{ID: id, Username: username, PasswordHash: append([]byte(nil), passwordHash...), Role: role, CreatedAt: now}, nil
+	return s.UserByID(ctx, id)
 }
 
 func (s *Store) UserByUsername(ctx context.Context, username string) (*User, error) {
-	return s.queryUser(ctx, "SELECT id, username, password_hash, role, disabled, created_at FROM users WHERE username = ?", strings.TrimSpace(username))
+	return s.queryUser(ctx, "SELECT "+userSelectColumns+" FROM users WHERE username = ?", strings.TrimSpace(username))
 }
 
 func (s *Store) UserByID(ctx context.Context, id string) (*User, error) {
-	return s.queryUser(ctx, "SELECT id, username, password_hash, role, disabled, created_at FROM users WHERE id = ?", id)
+	return s.queryUser(ctx, "SELECT "+userSelectColumns+" FROM users WHERE id = ?", id)
 }
 
 func (s *Store) queryUser(ctx context.Context, query, value string) (*User, error) {
 	var user User
-	var disabled int
+	var disabled, builtin int
 	var created string
-	if err := s.db.QueryRowContext(ctx, query, value).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role, &disabled, &created); err != nil {
+	var deletedAt, purgeAfter sql.NullString
+	if err := s.db.QueryRowContext(ctx, query, value).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role, &disabled, &created, &user.Status, &user.DisplayName, &builtin, &user.SessionVersion, &deletedAt, &purgeAfter); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err
 	}
 	user.Disabled = disabled != 0
+	user.IsBuiltin = builtin != 0
 	user.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	if deletedAt.Valid {
+		if parsed, err := time.Parse(time.RFC3339Nano, deletedAt.String); err == nil {
+			user.DeletedAt = &parsed
+		}
+	}
+	if purgeAfter.Valid {
+		if parsed, err := time.Parse(time.RFC3339Nano, purgeAfter.String); err == nil {
+			user.PurgeAfter = &parsed
+		}
+	}
 	return &user, nil
 }
 
@@ -269,7 +365,7 @@ func (s *Store) SetPasswordHash(ctx context.Context, userID string, passwordHash
 // VerifyPassword 校验启用用户的 bcrypt 密码；未知用户返回 nil。
 func (s *Store) VerifyPassword(ctx context.Context, username, password string) (*User, error) {
 	user, err := s.UserByUsername(ctx, username)
-	if err != nil || user == nil || user.Disabled {
+	if err != nil || user == nil || !user.Active() {
 		return nil, err
 	}
 	if bcrypt.CompareHashAndPassword(user.PasswordHash, []byte(password)) != nil {

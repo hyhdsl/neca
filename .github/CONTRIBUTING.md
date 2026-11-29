@@ -38,7 +38,8 @@
 
 - 稳定版：`vMAJOR.MINOR.PATCH`。
 - 预览版：`vMAJOR.MINOR.PATCH-preview.N`。
-- tag 使用 annotated tag；发布后不可移动、不可复用、不可强推。
+- 预览版只保留 tag 与源码；不得在 GitHub Releases 界面创建或保留预览 Release；`release.yml` 对 `-preview` tag 跳过 Release 创建。
+- tag 使用 **GPG 签名的 annotated tag**（`git tag -s`）；发布后不可移动、不可复用、不可强推。
 - 稳定 tag 只能从 `main` 或对应的 `release/x.y` 创建；tag 所在提交必须已有成功的 `build-and-test`。
 - 发布顺序：合并 PR → 确认 main/ release 分支 CI 成功 → 创建 tag → 等待 release/docker 工作流 → 验证资产、镜像与部署。
 - 旧稳定线补丁：从稳定 tag 建 `release/x.y` → 修复 PR → CI → patch tag → 发布 → 删除 release 分支；如修复同样适用于 main，另行 cherry-pick/PR。
@@ -46,5 +47,5 @@
 ## 工作流边界
 
 - `ci.yml`：PR 与功能分支门禁，含单元测试、race、漏洞、文档、交叉编译和 Docker/Compose 冒烟。
-- `release.yml`：tag 发布前校验 tag 格式、来源分支、CI 结果，再生成 Release 资产。
+- `release.yml`：tag 发布前校验 tag 格式、GPG 签名、来源分支、CI 结果；仅稳定 tag 创建 Release 资产。
 - `docker.yml`：同样先校验 tag 与 CI，再推送 GHCR 双架构镜像；不再支持无 tag 的手工推送。

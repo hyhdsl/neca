@@ -53,7 +53,7 @@ neca cert import-batch ./batch --password-dir ./secrets --dry-run
 
 ## 🔐 验证发布签名
 
-从 v1.5.1 起，正式 Release 提供 GPG 签名的 <code>checksums.txt.asc</code> 与公钥 <code>neca-gpg-key.asc</code>。Release 资产由专用 Ed25519 发布密钥签名，Git tag 仍使用既有个人 neca 密钥，两条链相互独立。
+从 v1.5.1 起，正式 Release 提供 GPG 签名的 <code>checksums.txt.asc</code> 与公钥 <code>neca-gpg-key.asc</code>。Release 资产由专用 Ed25519 发布密钥签名，Git tag 使用既有个人 neca 密钥，两条链相互独立。Git tag 签名存在历史缺口：v1.6.0、v1.7.0 及 v1.7 preview tags 未签名，不要对 v1.7.0 使用 <code>git tag -v</code>；详细说明见 GPG 验证。
 
 ~~~bash
 gh release download v1.7.0 --repo hyhdsl/neca --pattern checksums.txt --pattern checksums.txt.asc --pattern neca-gpg-key.asc
@@ -61,7 +61,7 @@ gpg --import neca-gpg-key.asc
 gpg --fingerprint E514EB7C153AA24A3E4241F846CC03EE21F66795
 gpg --verify checksums.txt.asc checksums.txt
 sha256sum -c checksums.txt
-git fetch --tags && git tag -v v1.7.0
+git fetch --tags && git tag -v v1.5.2
 ~~~
 
 验证时必须核对发布密钥指纹 <code>E514EB7C153AA24A3E4241F846CC03EE21F66795</code>；Git tag 的签名者指纹为 <code>4DE8259A9C3E832137506D3C9398D6D10FD5A903</code>。完整说明、常见问题与公钥来源见 [GPG 验证](https://neca.nekobiglazyer.work/zh/#/gpg)。

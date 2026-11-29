@@ -55,7 +55,7 @@ When deploying, mount <code>/opt/ipsec</code> into the container and run it thro
 
 ## 🔐 Verify release signatures
 
-From v1.5.1 onward, official releases include a GPG-signed <code>checksums.txt.asc</code> and <code>neca-gpg-key.asc</code>. Release assets use a dedicated Ed25519 key; Git tags use the existing personal neca key. The chains are independent.
+From v1.5.1 onward, official releases include a GPG-signed <code>checksums.txt.asc</code> and <code>neca-gpg-key.asc</code>. Release assets use a dedicated Ed25519 key; Git tags use the existing personal neca key. The chains are independent. The tag signature chain has a historical gap: v1.6.0, v1.7.0 and v1.7 preview tags are unsigned; do not use <code>git tag -v</code> on v1.7.0. See GPG verification for details.
 
 ~~~bash
 gh release download v1.7.0 --repo hyhdsl/neca --pattern checksums.txt --pattern checksums.txt.asc --pattern neca-gpg-key.asc
@@ -63,7 +63,7 @@ gpg --import neca-gpg-key.asc
 gpg --fingerprint E514EB7C153AA24A3E4241F846CC03EE21F66795
 gpg --verify checksums.txt.asc checksums.txt
 sha256sum -c checksums.txt
-git fetch --tags && git tag -v v1.7.0
+git fetch --tags && git tag -v v1.5.2
 ~~~
 
 The release-key fingerprint is <code>E514EB7C153AA24A3E4241F846CC03EE21F66795</code>; the Git-tag signer fingerprint is <code>4DE8259A9C3E832137506D3C9398D6D10FD5A903</code>. See [GPG verification](https://neca.nekobiglazyer.work/en/#/gpg) for the full procedure and troubleshooting.

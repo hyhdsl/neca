@@ -21,3 +21,4 @@ Thumbs.db
 fixture.env
 *.local
 .dsh/skills/neca-dev/SKILL.md
+.dsh/skills/neca-release-gate/SKILL.md

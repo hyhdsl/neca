@@ -6,13 +6,32 @@ body:
   - type: markdown
     attributes:
       value: |
-        请先阅读帮助站和 FAQ：<https://neca.nekobiglazyer.work/>。
-        For security reports, do not open a public issue; use the private security advisory link in the issue chooser. / 安全问题请勿公开提交，使用 Issue 选择页中的私密安全公告入口。
+        当前稳定版为 v1.7.3。请先阅读帮助站和 FAQ：<https://neca.nekobiglazyer.work/>。
+        Current stable is v1.7.3. Read the help site and FAQ first: <https://neca.nekobiglazyer.work/>.
+        安全问题请勿公开提交，使用 Issue 选择页中的私密安全公告入口。 / For security reports, do not open a public issue; use the private security advisory link in the issue chooser.
   - type: input
     id: version
     attributes:
-      label: neca version / 版本
-      placeholder: "v1.2.0"
+      label: neca / necap version / 版本
+      description: "Include the necap version for Web or login questions. / Web 或登录问题请附 necap 版本。"
+      placeholder: "v1.7.3；necap v1.7.1"
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / 区域
+      options:
+        - CLI
+        - Web panel / Web 面板
+        - necap authentication / necap 认证
+        - Certificate or PKI / 证书或 PKI
+        - Root helper / root helper
+        - Installation or upgrade / 安装或升级
+        - Audit or logging / 审计或日志
+        - Documentation / 文档
+        - Build, CI or release / 构建、CI 或发布
+        - Other / 其他
+    validations:
+      required: true
   - type: textarea
     id: question
     attributes:

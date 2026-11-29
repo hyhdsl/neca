@@ -9,7 +9,10 @@
 | Release 資產 `checksums.txt` | neca release signing (2026) | `E514EB7C153AA24A3E4241F846CC03EE21F66795` | 校驗全部發布二進位檔 |
 | Git tag | 既有個人 neca 金鑰 | `4DE8259A9C3E832137506D3C9398D6D10FD5A903` | 校驗 tag 指向的提交 |
 
-從 v1.5.1 起，Release 資產由專用 Ed25519 發布金鑰簽章；v1.5.0 及更早版本可能使用既有 neca 金鑰。Git tag 仍使用既有個人金鑰。
+從 v1.5.1 起，Release 資產由專用 Ed25519 發布金鑰簽章；v1.5.0 及更早版本可能使用既有 neca 金鑰。Git tag 使用既有個人金鑰，但歷史簽章鏈不連續。
+
+> [!WARNING]
+> v1.5.0、v1.5.1、v1.5.1-preview.1、v1.5.2 的 Git tag 已簽章；v1.6.0、v1.7.0 與 v1.7.0-preview.1..10 發布時漏簽。對 v1.7.0 執行 `git tag -v` 會得到 `no signature found`，這不是 Release 資產簽章失敗。方案 A：不重寫歷史 tag；從下一個版本起強制簽章。
 
 驗證時不要只看 gpg 輸出的 `Good signature`，還必須核對實際簽章者指紋。
 
@@ -57,11 +60,11 @@ sha256sum -c checksums.txt
 
 ## 5. 驗證 Git tag
 
-Git tag 使用既有個人 neca 金鑰，與 Release 資產簽章是兩條驗證鏈：
+Git tag 使用既有個人 neca 金鑰，與 Release 資產簽章是兩條驗證鏈。歷史缺口見第 1 節；目前可用 v1.5.2 示範已簽 tag：
 
 ~~~bash
 git fetch --tags
-git tag -v v1.7.0
+git tag -v v1.5.2
 ~~~
 
 預期簽章者指紋：
@@ -70,7 +73,7 @@ git tag -v v1.7.0
 4DE8259A9C3E832137506D3C9398D6D10FD5A903
 ~~~
 
-只驗證 Release 資產、不驗證 tag，不能說明建置來源與 tag 指向的提交完全一致。
+v1.7.0 的 tag 已漏簽，不能通過本節驗證；只驗證 Release 資產，不能說明建置來源與 tag 指向的提交完全一致。
 
 ## 6. 常見問題
 

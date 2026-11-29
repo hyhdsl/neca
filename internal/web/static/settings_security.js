@@ -8,6 +8,39 @@
     else { dialog.setAttribute("open", ""); }
   }
   var pendingConfirmForm = null;
+  function recoveryText() {
+    var pre = document.getElementById("recovery-codes");
+    return pre ? pre.textContent.trim() : "";
+  }
+  function downloadRecovery() {
+    var text = recoveryText();
+    if (!text) { return; }
+    var blob = new Blob([text + "\n"], {type: "text/plain;charset=utf-8"});
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "neca-recovery-codes.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+  }
+  function printRecovery() {
+    var text = recoveryText();
+    if (!text) { return; }
+    var win = window.open("", "_blank");
+    if (!win) { window.print(); return; }
+    win.document.title = "neca recovery codes";
+    var pre = win.document.createElement("pre");
+    pre.textContent = text;
+    win.document.body.appendChild(pre);
+    win.document.close();
+    win.focus();
+    win.print();
+  }
+  var recoveryDownload = document.getElementById("recovery-download");
+  if (recoveryDownload) { recoveryDownload.addEventListener("click", downloadRecovery); }
+  var recoveryPrint = document.getElementById("recovery-print");
+  if (recoveryPrint) { recoveryPrint.addEventListener("click", printRecovery); }
   function clearRecoveryChoiceQuery() {
     if (!window.history || !window.history.replaceState) { return; }
     var url = new URL(window.location.href);

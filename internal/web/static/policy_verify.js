@@ -70,7 +70,35 @@
     });
   }
 
+  function expireProof(button, status, error, message) {
+    button.disabled = false;
+    button.textContent = button.dataset.retry || "重新验证";
+    if (status) { status.hidden = true; }
+    if (error) { error.textContent = message || "验证已过期，请重新验证"; }
+  }
+
+  function refreshProof() {
+    var totpButton = document.getElementById("policy-totp-submit");
+    var passkey = document.getElementById("policy-passkey-verify");
+    if ((!totpButton || !totpButton.disabled) && (!passkey || !passkey.disabled)) { return; }
+    fetch("/settings/security/policy/proof", {
+      method: "GET",
+      credentials: "same-origin",
+      headers: {"Accept": "application/json"}
+    }).then(function (response) {
+      return response.json();
+    }).then(function (data) {
+      if (totpButton && !data.totp) {
+        expireProof(totpButton, document.getElementById("policy-totp-status"), document.getElementById("policy-totp-error"), document.getElementById("policy-totp-form").dataset.expired);
+      }
+      if (passkey && !data.passkey) {
+        expireProof(passkey, document.getElementById("policy-passkey-status"), document.getElementById("policy-passkey-error"), passkey.dataset.expired);
+      }
+    }).catch(function () {});
+  }
+
   var passkeyButton = document.getElementById("policy-passkey-verify");
+  if (totpForm || passkeyButton) { window.setInterval(refreshProof, 30000); }
   if (passkeyButton && !passkeyButton.disabled) {
     var passkeyStatus = document.getElementById("policy-passkey-status");
     var passkeyError = document.getElementById("policy-passkey-error");

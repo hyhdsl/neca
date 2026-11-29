@@ -33,6 +33,15 @@ neca web hash-password > /opt/ipsec/web-secrets/password.hash
 chmod 600 /opt/ipsec/web-secrets/password.hash
 ~~~
 
+## 本地访问与 SSH 隧道
+
+WebAuthn 的 RP ID 必须与浏览器地址栏中的主机一致。通过 SSH 本地转发访问时：
+
+- 浏览器使用 `http://localhost:<端口>`，不要使用 `127.0.0.1`。
+- necap 使用 `--rp-id localhost`，`--origins` 精确写 `http://localhost:<端口>`；修改后重启 necap。
+- TOTP 不受影响；Passkey 凭据绑定 localhost 入口，换入口需重新注册。
+- 公网 HTTPS 入口需要单独配置 RP/Origin 并重新注册，不能与 localhost 共用同一 RP ID。
+
 ## 初始化
 
 先停止现有一键启动的 Web/helper，然后执行一次离线初始化：
@@ -73,7 +82,7 @@ Web 登录流程：
 打开“设置 → 安全”可以：
 
 - 重新验证管理身份
-- 管理唯一一个 TOTP，支持自定义名称和稳定 UUID
+- 管理唯一一个 TOTP，支持自定义名称和稳定 UUID；注册页显示二维码和可复制的 otpauth URI
 - 注册/重命名/列出/删除 Passkey，每条 Passkey 有独立 UUID
 - 在独立的“恢复码”页查看剩余数量并重新生成；明文只在生成/重置后显示一次
 - 修改第二因素策略
@@ -84,7 +93,7 @@ Web 登录流程：
 
 ## 审计日志
 
-v1.7 起 Web 与 necap 使用版本化 JSONL 审计，每行一个事件，字段带 `schema: 1`。Web 文件由 `NECA_WEB_AUDIT_LOG` 指定；necap 文件由 `NECA_NECAP_AUDIT_LOG` 指定，并可用 `NECA_NECAP_AUDIT_MAX_BYTES`（默认 10485760）与 `NECA_NECAP_AUDIT_KEEP`（默认 5）轮转。
+v1.7 起 Web 与 necap 使用版本化 JSONL 审计，每行一个事件，字段带 `schema: 1`。Web 文件由 `NECA_WEB_AUDIT_LOG` 指定，且父目录必须可写；部署脚本默认使用独立的 `/opt/ipsec/web-audit`（0770，root:neca-web），初始化日志文件为 0660。necap 文件由 `NECA_NECAP_AUDIT_LOG` 指定，并可用 `NECA_NECAP_AUDIT_MAX_BYTES`（默认 10485760）与 `NECA_NECAP_AUDIT_KEEP`（默认 5）轮转。
 
 ~~~json
 {"schema":1,"ts":"2026-11-29T06:00:00Z","service":"necap","event":"auth.login","outcome":"success","actor":{"user_id":"..."},"method":"passkey","factor":{"type":"passkey","id":"..."},"source":{"origin":"web","request_id":"..."}}
@@ -92,7 +101,7 @@ v1.7 起 Web 与 necap 使用版本化 JSONL 审计，每行一个事件，字�
 
 常用事件为 `auth.primary`、`auth.login`、`auth.reauth`、`factor.*` 与 `policy.change`。`factor.id` 只写公开 UUID 或 TOTP ID，不写 WebAuthn credential ID；不记录密码、验证码、恢复码、私钥或公钥。Web 入口记录 IP/CN，necap 通过 Unix socket 不伪造 IP，只记录 `origin` 与 `request_id`。Web 和 CLI 都会生成并传递 requestId；CLI 直连 necap 的操作也会进入 necap 审计。
 
-necap 审计文件权限为 0600；Web 文件沿用部署的 `web-secrets` 权限（通常 0660）。写入失败只写 stderr，不阻断登录，因此需要监控 stderr 与审计文件。JSONL 可直接交给日志采集器或 SIEM，程序本身不主动发送网络请求。升级前已有的空格分隔 Web 审计文件会在启动时尝试改名为 `.legacy-时间戳`；若目录不可写则保留旧内容并在其后追加 JSONL，建议手动轮转。
+necap 审计文件权限为 0600；Web 审计文件位于独立的 `web-audit` 目录，父目录必须对 `neca-web` 组可写，否则无法创建 `.1` 等轮转文件。写入失败只写 stderr，不阻断登录，因此需要监控 stderr 与审计文件。JSONL 可直接交给日志采集器或 SIEM，程序本身不主动发送网络请求。升级前已有的空格分隔 Web 审计文件会在启动时尝试改名为 `.legacy-时间戳`；旧部署的 `web-secrets/web-audit.log` 由初始化脚本迁移到新目录。
 
 ## CLI
 

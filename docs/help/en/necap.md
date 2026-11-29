@@ -31,6 +31,15 @@ neca web hash-password > /opt/ipsec/web-secrets/password.hash
 chmod 600 /opt/ipsec/web-secrets/password.hash
 ~~~
 
+## Local access and SSH tunnels
+
+WebAuthn requires the RP ID to match the host in the browser address bar. When using local SSH forwarding:
+
+- Open `http://localhost:<port>`, not `127.0.0.1`.
+- Initialize necap with `--rp-id localhost` and set `--origins` to exactly `http://localhost:<port>`; restart necap after changes.
+- TOTP is unaffected. A Passkey credential is bound to the localhost origin and must be re-enrolled for another origin.
+- A public HTTPS origin needs its own RP ID/Origin and re-enrollment; it cannot reuse the localhost RP ID.
+
 ## Initialize
 
 Run a one-off initialization as root; the resulting files are chowned to 10002:
@@ -58,13 +67,13 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml   --profile web --profile w
 
 Login uses the password, then TOTP, Passkey or a recovery code. A full Web session is issued only after the second factor succeeds.
 
-In Settings → Security you can re-authenticate, manage the single TOTP with a custom name and stable UUID, register/rename/list/remove Passkeys with per-credential UUIDs, manage recovery codes in a separate tab, and change the second-factor policy. Settings re-authentication uses the password plus any one of Passkey, TOTP, or a recovery code. If the active policy requires only a password, use the password login button; clicking Passkey always requires a real Passkey assertion and is never satisfied by the password alone. Adding, replacing or removing an authenticator opens a recovery-code choice on the current page: keep the existing codes and stay, or regenerate and open the recovery page immediately. On first setup, new codes are shown once in that dialog. Removing TOTP does not remove recovery codes; a protected last-factor deletion stays on the same page with an inline error.
+In Settings → Security you can re-authenticate, manage the single TOTP with a custom name and stable UUID; the enrollment dialog shows a QR code and a copyable otpauth URI, register/rename/list/remove Passkeys with per-credential UUIDs, manage recovery codes in a separate tab, and change the second-factor policy. Settings re-authentication uses the password plus any one of Passkey, TOTP, or a recovery code. If the active policy requires only a password, use the password login button; clicking Passkey always requires a real Passkey assertion and is never satisfied by the password alone. Adding, replacing or removing an authenticator opens a recovery-code choice on the current page: keep the existing codes and stay, or regenerate and open the recovery page immediately. On first setup, new codes are shown once in that dialog. Removing TOTP does not remove recovery codes; a protected last-factor deletion stays on the same page with an inline error.
 
 Before changing to a TOTP or Passkey policy, verify the corresponding factor on the Policy page: enter a current TOTP code, or complete a Passkey assertion. Verification updates in place without reloading the page. Choosing Any requires both TOTP and Passkey proofs; one factor is rejected.
 
 ## Audit log
 
-From v1.7, Web and necap write versioned JSONL audit records, one event per line with `schema: 1`. The Web file is selected by `NECA_WEB_AUDIT_LOG`; the necap file by `NECA_NECAP_AUDIT_LOG`, with rotation controlled by `NECA_NECAP_AUDIT_MAX_BYTES` (default 10485760) and `NECA_NECAP_AUDIT_KEEP` (default 5).
+From v1.7, Web and necap write versioned JSONL audit records, one event per line with `schema: 1`. The Web file is selected by `NECA_WEB_AUDIT_LOG`, and its parent directory must be writable; the deployment script uses the dedicated `/opt/ipsec/web-audit` directory (0770, root:neca-web) with a 0660 log file initially. The necap file is selected by `NECA_NECAP_AUDIT_LOG`, with rotation controlled by `NECA_NECAP_AUDIT_MAX_BYTES` (default 10485760) and `NECA_NECAP_AUDIT_KEEP` (default 5).
 
 ~~~json
 {"schema":1,"ts":"2026-11-29T06:00:00Z","service":"necap","event":"auth.login","outcome":"success","actor":{"user_id":"..."},"method":"passkey","factor":{"type":"passkey","id":"..."},"source":{"origin":"web","request_id":"..."}}
@@ -72,7 +81,7 @@ From v1.7, Web and necap write versioned JSONL audit records, one event per line
 
 Common events are `auth.primary`, `auth.login`, `auth.reauth`, `factor.*` and `policy.change`. `factor.id` contains only a public UUID or TOTP ID, never a WebAuthn credential ID; passwords, codes, recovery codes, private keys and public keys are never written. Web records IP/CN; necap is reached over a Unix socket, so it records only `origin` and `request_id` and does not invent an IP. Web and CLI generate and propagate requestId values; direct CLI operations are also recorded by necap.
 
-The necap audit file is mode 0600; the Web file uses the deployed `web-secrets` permissions (typically 0660). Write failures go to stderr and do not block login, so monitor stderr and the audit file. JSONL can be shipped to a log collector or SIEM; the program itself does not send network requests. An existing whitespace-separated Web audit file is renamed to `.legacy-<timestamp>` at startup when possible; if the directory is not writable, the old content is kept and JSONL is appended, so rotate it manually.
+The necap audit file is mode 0600; the Web audit file lives under the dedicated `web-audit` directory, whose parent directory must be writable by the `neca-web` group for `.1` rotation files to be created. Write failures go to stderr and do not block login, so monitor stderr and the audit file. JSONL can be shipped to a log collector or SIEM; the program itself does not send network requests. An existing whitespace-separated Web audit file is renamed to `.legacy-<timestamp>` at startup; the init script migrates the legacy `web-secrets/web-audit.log` into the new directory.
 
 ## CLI
 

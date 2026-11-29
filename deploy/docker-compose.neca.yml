@@ -49,7 +49,7 @@ services:
       NECA_CONFIG: /opt/ipsec/config/neca.json
       NECA_WEB_SESSION_KEY_FILE: /opt/ipsec/web-secrets/session.key
       NECA_WEB_PASSWORD_HASH_FILE: /opt/ipsec/web-secrets/password.hash
-      NECA_WEB_AUDIT_LOG: /opt/ipsec/web-secrets/web-audit.log
+      NECA_WEB_AUDIT_LOG: /opt/ipsec/web-audit/web-audit.log
       NECA_WEB_HELPER_SOCKET: /run/neca/web-helper.sock
       # 反向代理 TLS 终止后在 neca.env 设置 NECA_WEB_SECURE_COOKIES=1；
       # OpenSSH 本地转发 HTTP 时保持未设置/0。
@@ -64,7 +64,7 @@ services:
       - /opt/ipsec/swanctl/x509crl/ca.crl.pem:/opt/ipsec/swanctl/x509crl/ca.crl.pem:ro
       - /opt/ipsec/web-secrets/session.key:/opt/ipsec/web-secrets/session.key:ro
       - /opt/ipsec/web-secrets/password.hash:/opt/ipsec/web-secrets/password.hash:ro
-      - /opt/ipsec/web-secrets/web-audit.log:/opt/ipsec/web-secrets/web-audit.log:rw
+      - /opt/ipsec/web-audit:/opt/ipsec/web-audit:rw
       - /run/neca:/run/neca:ro
     healthcheck:
       test: ["CMD", "/usr/local/bin/necad", "-healthcheck"]

@@ -277,6 +277,21 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .security-tabs a.is-active { color: var(--primary-strong); border-bottom-color: var(--primary); }
 .sub-panel-head { margin-top: 22px; }
 .reauth-box { max-width: 620px; padding-top: 8px; }
+.totp-qr-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 0.75rem 0;
+}
+
+.totp-qr {
+  width: 220px;
+  height: 220px;
+  padding: 8px;
+  background: #fff;
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
+
 .copy-field { display: flex; align-items: stretch; gap: 8px; margin: 12px 0; }
 .copy-field input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .copy-field .button { flex: 0 0 auto; }

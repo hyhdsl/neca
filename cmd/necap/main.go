@@ -6,13 +6,17 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/hyhdsl/neca/internal/audit"
+	"github.com/hyhdsl/neca/internal/core"
 	"github.com/hyhdsl/neca/internal/necap"
 	"github.com/hyhdsl/neca/internal/version"
 	"golang.org/x/crypto/bcrypt"
@@ -59,7 +63,12 @@ func runServe() {
 	if err != nil {
 		log.Fatalf("初始化 necap 认证: %v", err)
 	}
-	server := necap.NewServer(auth)
+	auditWriter, closeAudit, err := openNeCapAudit()
+	if err != nil {
+		log.Fatalf("打开 necap 审计日志: %v", err)
+	}
+	defer closeAudit()
+	server := necap.NewServerWithAudit(auth, audit.NewLogger(auditWriter))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Printf("necap %s listening on unix:%s", version.Get().Version, cfg.SocketPath)
@@ -166,4 +175,29 @@ func runInit(args []string) {
 		}
 	}
 	fmt.Printf("[OK]   necap 初始化完成: config=%s db=%s user=%s\n", *configPath, *database, user.Username)
+}
+
+// openNeCapAudit 打开 JSONL 审计文件；未配置时写 stderr，轮转参数来自环境变量。
+func openNeCapAudit() (io.Writer, func(), error) {
+	path := strings.TrimSpace(os.Getenv("NECA_NECAP_AUDIT_LOG"))
+	if path == "" {
+		return os.Stderr, func() {}, nil
+	}
+	maxBytes := int64(10 << 20)
+	if raw := strings.TrimSpace(os.Getenv("NECA_NECAP_AUDIT_MAX_BYTES")); raw != "" {
+		if value, err := strconv.ParseInt(raw, 10, 64); err == nil && value > 0 {
+			maxBytes = value
+		}
+	}
+	keep := 5
+	if raw := strings.TrimSpace(os.Getenv("NECA_NECAP_AUDIT_KEEP")); raw != "" {
+		if value, err := strconv.Atoi(raw); err == nil && value > 0 {
+			keep = value
+		}
+	}
+	writer := core.NewRotatingFileWriter(path, maxBytes, keep)
+	if _, err := writer.Write(nil); err != nil {
+		return nil, func() {}, err
+	}
+	return writer, func() { _ = writer.Close() }, nil
 }

@@ -82,6 +82,18 @@ Web 登录流程：
 
 切换 TOTP/Passkey 策略前，需在策略页先用对应因素完成一次验证：TOTP 输入当前验证码，Passkey 执行一次浏览器断言；验证在页内异步完成，不刷新页面。选择“任一因素”时必须同时验证 TOTP 和 Passkey，只验证一种会被拒绝。
 
+## 审计日志
+
+v1.7 起 Web 与 necap 使用版本化 JSONL 审计，每行一个事件，字段带 `schema: 1`。Web 文件由 `NECA_WEB_AUDIT_LOG` 指定；necap 文件由 `NECA_NECAP_AUDIT_LOG` 指定，并可用 `NECA_NECAP_AUDIT_MAX_BYTES`（默认 10485760）与 `NECA_NECAP_AUDIT_KEEP`（默认 5）轮转。
+
+~~~json
+{"schema":1,"ts":"2026-11-29T06:00:00Z","service":"necap","event":"auth.login","outcome":"success","actor":{"user_id":"..."},"method":"passkey","factor":{"type":"passkey","id":"..."},"source":{"origin":"web","request_id":"..."}}
+~~~
+
+常用事件为 `auth.primary`、`auth.login`、`auth.reauth`、`factor.*` 与 `policy.change`。`factor.id` 只写公开 UUID 或 TOTP ID，不写 WebAuthn credential ID；不记录密码、验证码、恢复码、私钥或公钥。Web 入口记录 IP/CN，necap 通过 Unix socket 不伪造 IP，只记录 `origin` 与 `request_id`。Web 和 CLI 都会生成并传递 requestId；CLI 直连 necap 的操作也会进入 necap 审计。
+
+necap 审计文件权限为 0600；Web 文件沿用部署的 `web-secrets` 权限（通常 0660）。写入失败只写 stderr，不阻断登录，因此需要监控 stderr 与审计文件。JSONL 可直接交给日志采集器或 SIEM，程序本身不主动发送网络请求。升级前已有的空格分隔 Web 审计文件会在启动时尝试改名为 `.legacy-时间戳`；若目录不可写则保留旧内容并在其后追加 JSONL，建议手动轮转。
+
 ## CLI
 
 在 root/helper 可用且已完成再认证后：

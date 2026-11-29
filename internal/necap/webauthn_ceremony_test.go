@@ -68,7 +68,7 @@ func TestPasskeyWebAuthnCeremony(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertionBody := syntheticAssertion(t, assertion, key, credentialID, handle, origin)
-	if err := webauthnService.FinishLogin(context.Background(), user.ID, challengeID, assertionBody); err != nil {
+	if _, err := webauthnService.FinishLogin(context.Background(), user.ID, challengeID, assertionBody); err != nil {
 		t.Fatal(err)
 	}
 	count, err := store.PasskeyCount(context.Background(), user.ID)

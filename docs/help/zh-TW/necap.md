@@ -62,6 +62,18 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml   --profile web --profile w
 
 切換 TOTP/Passkey 策略前，需在策略頁先用對應因素完成一次驗證：TOTP 輸入目前驗證碼，Passkey 執行一次瀏覽器斷言；驗證在頁內非同步完成，不重新整理頁面。選擇「任一因素」時必須同時驗證 TOTP 和 Passkey，只驗證一種會被拒絕。
 
+## 稽核日誌
+
+v1.7 起 Web 與 necap 使用版本化 JSONL 稽核，每行一個事件，欄位帶 `schema: 1`。Web 檔案由 `NECA_WEB_AUDIT_LOG` 指定；necap 檔案由 `NECA_NECAP_AUDIT_LOG` 指定，並可用 `NECA_NECAP_AUDIT_MAX_BYTES`（預設 10485760）與 `NECA_NECAP_AUDIT_KEEP`（預設 5）輪替。
+
+~~~json
+{"schema":1,"ts":"2026-11-29T06:00:00Z","service":"necap","event":"auth.login","outcome":"success","actor":{"user_id":"..."},"method":"passkey","factor":{"type":"passkey","id":"..."},"source":{"origin":"web","request_id":"..."}}
+~~~
+
+常用事件為 `auth.primary`、`auth.login`、`auth.reauth`、`factor.*` 與 `policy.change`。`factor.id` 只寫公開 UUID 或 TOTP ID，不寫 WebAuthn credential ID；不記錄密碼、驗證碼、恢復碼、私鑰或公鑰。Web 入口記錄 IP/CN；necap 經 Unix socket，不偽造 IP，只記錄 `origin` 與 `request_id`。Web 與 CLI 都會產生並傳遞 requestId；CLI 直連 necap 的操作也會進入 necap 稽核。
+
+necap 稽核檔案權限為 0600；Web 檔案沿用部署的 `web-secrets` 權限（通常 0660）。寫入失敗只寫 stderr，不阻斷登入，因此需要監控 stderr 與稽核檔案。JSONL 可直接交給日誌收集器或 SIEM，程式本身不主動發送網路請求。升級前既有的空格分隔 Web 稽核檔案會在啟動時嘗試改名為 `.legacy-時間戳`；若目錄不可寫則保留舊內容並在其後追加 JSONL，建議手動輪替。
+
 ## CLI
 
 在 root/helper 可用且完成再驗證後：

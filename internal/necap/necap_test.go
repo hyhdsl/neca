@@ -2,9 +2,13 @@
 package necap
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyhdsl/neca/internal/audit"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -288,6 +293,37 @@ func testAuth(t *testing.T, store *Store) *AuthService {
 		t.Fatal(err)
 	}
 	return auth
+}
+
+func TestServerAuditRecordsLogin(t *testing.T) {
+	store := testStore(t)
+	auth := testAuth(t, store)
+	testUser(t, store, "admin")
+
+	var buf bytes.Buffer
+	server := NewServerWithAudit(auth, audit.NewLogger(&buf))
+	body := `{"username":"admin","password":"correct horse battery staple","requestId":"req-handler","origin":"web"}`
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/password", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+
+	var event audit.Event
+	if err := json.Unmarshal([]byte(strings.TrimSpace(buf.String())), &event); err != nil {
+		t.Fatalf("audit JSON: %v", err)
+	}
+	if event.Service != "necap" || event.Event != "auth.login" || event.Outcome != audit.OutcomeSuccess {
+		t.Fatalf("unexpected audit event: %+v", event)
+	}
+	if event.Method != "password" || event.Source.Origin != "web" || event.Source.RequestID != "req-handler" {
+		t.Fatalf("unexpected audit context: %+v", event)
+	}
+	if event.Actor.UserID == "" {
+		t.Fatal("audit event missing user id")
+	}
 }
 
 func TestAuthPasswordOnlyAndTOTP(t *testing.T) {

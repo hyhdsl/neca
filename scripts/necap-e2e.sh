@@ -116,7 +116,10 @@ print(f"{value:06d}")
 PY
 )
 necap_post /v1/factors/totp/finish "{\"token\":\"$TOKEN\",\"userId\":\"$USER\",\"challengeId\":\"$CHALLENGE\",\"code\":\"$CODE\"}" >/dev/null
+necap_post /v1/factors/totp/verify "{\"token\":\"$TOKEN\",\"userId\":\"$USER\",\"code\":\"$CODE\"}" >/dev/null
 necap_post /v1/factors/policy "{\"token\":\"$TOKEN\",\"userId\":\"$USER\",\"mode\":\"totp\"}" >/dev/null
+# 策略证明已消费当前 TOTP counter；等待下一窗口再执行 Web 登录。
+sleep 31
 
 LOGIN_HTML=$(curl -fsS -c "$JAR" -b "$JAR" "$BASE/login")
 CSRF=$(printf '%s' "$LOGIN_HTML" | python3 -c 'import re,sys; print(re.search(r"name=\"csrf_token\" value=\"([^\"]+)\"", sys.stdin.read()).group(1))')

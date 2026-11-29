@@ -3,7 +3,7 @@
 **README 语言 / Language：** [简体中文（当前）](README.md) · [繁體中文](README_zh-TW.md) · [English](README_EN.md)
 
 > [!NOTE]
-> 本文件为**中文主版本**。其他语言版本已按 v1.7.0 同步；后续变更仍以中文版本为权威。英文翻译：[README_EN.md](README_EN.md)。
+> 本文件为**中文主版本**。其他语言版本已按 v1.7.x 同步；v2.0.0 变更仍以中文版本为权威。英文翻译：[README_EN.md](README_EN.md)。
 
 > [!WARNING]
 > **AI 披露（使用前必读）**：本项目的代码、调试、测试、CI/构建/部署脚本、文档和帮助站内容主要由 AI 编程助手完成；人类维护者负责需求、审查、功能验收与生产操作。完整边界见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)。
@@ -14,11 +14,11 @@
 >
 > **贡献与反馈**：请先通过 Issue 说明问题或需求（[选择 Bug / Feature / Question 模板](https://github.com/hyhdsl/neca/issues/new/choose)）；提交 PR 前请阅读 [开发政策](docs/SECONDARY-DEVELOPMENT.md)。二次开发须遵守 AGPL。
 >
-> 相关文件：[LICENSE](LICENSE) · [NOTICE](NOTICE) · [AI-DISCLOSURE.md](AI-DISCLOSURE.md) · [docs/SECONDARY-DEVELOPMENT.md](docs/SECONDARY-DEVELOPMENT.md)
+> 相关文件：[LICENSE](LICENSE) · [NOTICE](NOTICE) · [SECURITY.md](SECURITY.md) · [AI-DISCLOSURE.md](AI-DISCLOSURE.md) · [docs/SECONDARY-DEVELOPMENT.md](docs/SECONDARY-DEVELOPMENT.md)
 
 **Neko's Efficient Certificate Administrator（neca，亦写作 NECA）** 是面向 strongSwan IKEv2 的轻量证书管理工具。一个 Go CLI、一个可选且默认只读的 Web 面板，以及一条受控的 root helper 写边界。
 
-🌐 [主页](https://neca.nekobiglazyer.work) · 🇨🇳 [中文文档](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v1.7.0](https://github.com/hyhdsl/neca/releases/tag/v1.7.0)
+🌐 [主页](https://neca.nekobiglazyer.work) · 🇨🇳 [中文文档](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v1.7.3](https://github.com/hyhdsl/neca/releases/tag/v1.7.3)
 
 ## ✨ 特性
 
@@ -39,7 +39,7 @@
 固定版本标签，先 dry-run，再签发：
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.7.0
+docker pull ghcr.io/hyhdsl/neca:v1.7.3
 neca version
 neca cert list
 neca cert issue alice --platforms windows,android --zip --dry-run
@@ -89,6 +89,8 @@ neca web readonly off
 
 部署配置位于 <code>/opt/ipsec/config/neca.json</code>；Web 通过配置目录挂载感知 SIGHUP 热重载。默认仍建议使用 OpenSSH 本地转发，不直接暴露公网。
 
+> **v2.0.0 计划**：Web 默认启用且默认可写（当前 v1.7 默认关闭、默认只读）；全局写锁保留用于冻结写入。`cert-issue` 组只签发用户证书（含 VPN 客户端证书），Web TLS/VPN 服务器/CA 证书仅 administrator/root。v2.0.0-rc 只保留签名 tag/源码，不创建 Release、不推送 Docker。v1.7 在 v2.0.0 后提供 6 个月仅安全修复，安全问题通过仓库 Security Advisory 记录。
+
 ## 📚 文档
 
 | 入口 | 内容 |
@@ -116,10 +118,11 @@ docker compose run -T --rm dev make test     # go test -race ./...
 
 ## 📌 状态
 
-- **当前稳定版**：v1.7.0（2026-11-29 发布）
-- **已完成**：M0–M12；v1.5.0 批量导入；v1.5.1 专用 GPG 发布签名；v1.5.2 向导 cert+key 导入；v1.7.0 necap 双因素、JSONL 审计与 requestId
-- **后续**：v1.8+ 多用户/权限模型评估；Go 1.27 试评估；其他语言文档同步
-- **边界**：单管理员；TOTP/Passkey 已实现，但多用户隔离、租户与权限模型未实现；Web API 为实验性接口
+- **当前稳定版**：v1.7.3
+- **下一版本**：v2.0.0（先 RC；schema v3、多用户/RBAC、CLI 目标拆分、Web 默认可写、全局写锁 + read-only 组、cert-issue 仅用户证书）
+- **分支**：v2-dev 临时集成；release/1.7 安全维护；v2.0 发布前 main 保持 v1.7.x
+- **边界**：v1.7 仍是单管理员；v2 多用户/权限模型未实现；Web API 为实验性接口
+- **安全窗口**：v1.7 在 v2.0.0 后仅做 6 个月安全修复，不设公开安全承诺
 
 ## ⚖️ 许可与致谢
 

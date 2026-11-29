@@ -4,7 +4,7 @@
 
 ## 1. `ci.yml`：品質閘門
 
-- 觸發：推送到 `main`、`feat/**`、`fix/**`、`chore/**`，以及所有 Pull Request。
+- 觸發：推送到 `main`、`v2-dev`、`release/**`、`feat/**`、`fix/**`、`docs/**`、`chore/**`、`security/**`，以及所有 Pull Request。
 - 權限：唯讀倉庫內容（`contents: read`），不使用發布密鑰。
 - 作業：`build-and-test`，以及依賴它的 `docker-smoke`。
 - 檢查內容：`gofmt`、`go vet`、`govulncheck`、平台範本 ASCII、語言包 key 一致性、文件連結/圍欄/說明站結構、`go test -race ./...`、Linux amd64/arm64 交叉編譯、影子比對與 `version` 冒煙測試；接著建置 lite/web 映像並驗證入口。
@@ -13,20 +13,20 @@
 ## 2. `release.yml`：GitHub Release
 
 - 觸發：推送任意 `v*` 標籤。
-- 預檢：標籤格式、tag 指向的 commit 是否位於 `main` 或 `release/x.y`，以及該 commit 的 `build-and-test` 是否成功。
+- 預檢：標籤格式、GPG 簽章、tag 來源（穩定 tag 必須在 main/release；RC/preview 可在 v2-dev），以及該 commit 的 `build-and-test` 是否成功。
 - 發布 job：使用受保護的 `release-signing` environment；只有 `v*` 標籤可進入。
 - 流程：檢出 → 建置 Linux amd64/arm64 的 `neca`、`necad`、`neca-web-helper` → 產生 `checksums.txt` → 在暫存 GNUPGHOME 中匯入發布私鑰 → 簽章並自驗 → 匯出公鑰 → 建立 Release。
-- 資產：6 個二進位檔 + `checksums.txt` + `checksums.txt.asc` + `neca-gpg-key.asc`，共 9 個。
-- 預發布規則：標籤名稱包含 `-`（例如 `v1.7.0-preview.1`）時自動標記 Pre-release；穩定標籤不標記。
+- 資產：8 個二進位檔（neca/necad/helper/necap × amd64/arm64）+ `checksums.txt` + `checksums.txt.asc` + `neca-gpg-key.asc`，共 11 個。
+- RC/preview 規則：`v2.0.0-rc.N` 與 `-preview.N` 只保留簽章 tag/原始碼；不建立 GitHub Release、不推送 Docker；只有穩定 tag 才走 Release 與映像發布。
 - 注意：發布內容來自標籤指向的提交；不要在標籤建立後改程式碼再期待 Release 自動更新。驗證方式見 [GPG 驗證](gpg.md)。
 
 ## 3. `docker.yml`：GHCR 多架構映像
 
-- 觸發：推送任意 `v*` 標籤，或手動 `workflow_dispatch`。
+- 觸發：推送任意 `v*` 標籤；不提供手動 dispatch。
 - 權限：`contents: read`、`packages: write`。
 - 流程：建置二進位檔 → QEMU/Buildx → 登入 GHCR → 建置並推送兩個映像：`ghcr.io/hyhdsl/neca`（lite/CLI）與 `ghcr.io/hyhdsl/neca-web`（Web/helper）。
 - 平台：`linux/amd64`、`linux/arm64`。
-- 標籤：映像使用 Git 標籤；穩定標籤同時更新 `latest`，包含 `-` 的 preview 標籤不會更新 `latest`。
+- 標籤：映像使用 Git 標籤；穩定標籤同時更新 `latest`；RC/preview 標籤不推送映像。
 
 ## 發布順序
 
@@ -39,5 +39,5 @@
 ## 常見問題
 
 - **只有 Release 成功、Docker 失敗**：檢查 GHCR 套件權限或 registry 登入；Release 資產不依賴 Docker。
-- **preview 更新了 latest**：不要手動覆寫；檢查標籤是否包含 `-` 與 metadata 啟用條件。
+- **RC/preview 沒有 Release 或映像**：這是預期行為；只保留簽章 tag/原始碼，正式穩定版才發布。
 - **CI 影子比對失敗**：先看是否為新舊輸出文字差異；若是預期變更，更新比對正規化規則，不要直接跳過閘門。

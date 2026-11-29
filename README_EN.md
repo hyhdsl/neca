@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > This English README is a convenience translation. The [Chinese README](README.md) is the **authoritative version**; this translation may lag behind and is not guaranteed to be current. Other language versions will be updated separately on a scheduled basis. Normally, only the Chinese README is kept up to date.
 >
-> Translation status: synchronized with the v1.7.0 release on 2026-11-29; the Chinese README remains authoritative.
+> Translation status: synchronized with the v1.7.x line; the Chinese README remains authoritative for v2.0.0 changes.
 
 > [!WARNING]
 > **AI disclosure (read before use)**: Code, debugging, tests, CI/build/deploy scripts, documentation and help-site content are primarily produced by an AI coding assistant; the human maintainer is responsible for requirements, review, functional acceptance and production operations. See [AI-DISCLOSURE_EN.md](AI-DISCLOSURE_EN.md) for the full scope.
@@ -20,7 +20,7 @@
 
 **Neko's Efficient Certificate Administrator (neca, also written NECA)** is a lightweight certificate manager for strongSwan IKEv2. One Go CLI, an optional web panel that is read-only by default, and a controlled root-helper write boundary.
 
-🌐 [Home](https://neca.nekobiglazyer.work) · 🇨🇳 [Chinese docs](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v1.7.0](https://github.com/hyhdsl/neca/releases/tag/v1.7.0)
+🌐 [Home](https://neca.nekobiglazyer.work) · 🇨🇳 [Chinese docs](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v1.7.3](https://github.com/hyhdsl/neca/releases/tag/v1.7.3)
 
 ## ✨ Features
 
@@ -41,7 +41,7 @@
 Pin the version, dry-run first, then issue:
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.7.0
+docker pull ghcr.io/hyhdsl/neca:v1.7.3
 neca version
 neca cert list
 neca cert issue alice --platforms windows,android --zip --dry-run
@@ -91,6 +91,8 @@ neca web readonly off
 
 Deployment config lives at <code>/opt/ipsec/config/neca.json</code>; the web container sees SIGHUP reloads through the config-directory mount. OpenSSH local forwarding remains the recommended default; do not expose the panel publicly without an access design.
 
+> **v2.0.0 plan:** the Web panel will be enabled and writable by default (v1.7 defaults to disabled and read-only); the global write lock stays available to freeze writes. The `cert-issue` group will only issue user certificates, including VPN client certificates — Web TLS, VPN server and CA certificates remain administrator/root only. v2.0.0-rc keeps signed tags/source only: no GitHub Release and no Docker image. v1.7 receives security-only fixes for 6 months after v2.0.0; security reports go through the repository Security Advisory.
+
 ## 📚 Documentation
 
 | Entry | Contents |
@@ -118,10 +120,11 @@ Common checks: <code>make check-docs</code>, <code>make check-locales</code>, <c
 
 ## 📌 Status
 
-- **Current stable**: v1.7.0 (released 2026-11-29)
-- **Completed**: M0–M12; v1.5.0 batch import; v1.5.1 dedicated GPG release signing; v1.5.2 wizard cert+key import; v1.7.0 necap 2FA, JSONL audit and requestId
-- **Next**: v1.8+ multi-user/authorization model evaluation; Go 1.27 trial evaluation; other-language documentation sync
-- **Boundaries**: single admin; TOTP/Passkey implemented, but multi-user isolation, tenancy and authorization are not implemented; the Web API is experimental
+- **Current stable**: v1.7.3
+- **Next**: v2.0.0 (RC first; schema v3, multi-user/RBAC, CLI actor/target split, Web writable by default, global write lock + read-only group, cert-issue limited to user certificates)
+- **Branches**: v2-dev temporary integration; release/1.7 security maintenance; main remains v1.7.x until v2.0 ships
+- **Boundaries**: v1.7 remains single-admin; v2 multi-user/authorization is not implemented; the Web API is experimental
+- **Security window**: v1.7 gets security-only fixes for 6 months after v2.0.0; no public security commitment
 
 ## ⚖️ License and acknowledgements
 

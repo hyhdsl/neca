@@ -3,6 +3,7 @@ package web
 
 import (
 	"encoding/json"
+	"html/template"
 	stdlog "log"
 	"net/http"
 	"strconv"
@@ -298,7 +299,7 @@ func (s *Server) handleNeCapSecurityTab(w http.ResponseWriter, r *http.Request, 
 		if qr, err := totpQRDataURL(totpURI); err != nil {
 			stdlog.Printf("生成 TOTP 二维码失败: %v", err)
 		} else {
-			data.NeCapTotpQR = qr
+			data.NeCapTotpQR = template.URL(qr)
 		}
 	}
 	s.render(w, r, "settings_security_necap", data)

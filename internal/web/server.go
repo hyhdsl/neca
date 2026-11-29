@@ -376,7 +376,7 @@ type pageData struct {
 	NeCapTab             string
 	NeCapStatus          *necapFactorStatus
 	NeCapTotpURI         string
-	NeCapTotpQR          string
+	NeCapTotpQR          template.URL
 	NeCapRecoveryCodes   []string
 	NeCapRecoveryPrompt  bool
 	NeCapTOTPVerified    bool

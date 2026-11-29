@@ -100,6 +100,7 @@ type AuthService struct {
 	cfg      *RuntimeConfig
 
 	mu         sync.Mutex
+	factorMu   sync.Mutex
 	pending    map[string]pendingAuth
 	management map[string]managementGrant
 	totpEnroll map[string]pendingTOTP
@@ -626,12 +627,14 @@ func (s *AuthService) DeleteTOTPWithManagement(ctx context.Context, token, userI
 	if err := s.RequireManagement(token, userID); err != nil {
 		return err
 	}
+	s.factorMu.Lock()
+	defer s.factorMu.Unlock()
 	status, err := s.FactorStatus(ctx, userID)
 	if err != nil {
 		return err
 	}
-	if status.Policy == PolicyTOTP || (status.Policy == PolicyAny && status.Passkeys == 0) {
-		return fmt.Errorf("不能删除当前策略依赖的唯一第二因素；请先改为仅密码或注册 Passkey")
+	if status.Policy == PolicyTOTP || status.Policy == PolicyAny {
+		return fmt.Errorf("不能删除当前策略依赖的 TOTP；请先改为仅密码")
 	}
 	return s.store.DeleteTOTP(ctx, userID)
 }
@@ -640,12 +643,14 @@ func (s *AuthService) DeletePasskeyWithManagement(ctx context.Context, token, us
 	if err := s.RequireManagement(token, userID); err != nil {
 		return err
 	}
+	s.factorMu.Lock()
+	defer s.factorMu.Unlock()
 	status, err := s.FactorStatus(ctx, userID)
 	if err != nil {
 		return err
 	}
-	if status.Policy == PolicyPasskey || (status.Policy == PolicyAny && !status.TOTP) {
-		return fmt.Errorf("不能删除当前策略依赖的唯一第二因素；请先改为仅密码或注册 TOTP")
+	if (status.Policy == PolicyPasskey || status.Policy == PolicyAny) && status.Passkeys <= 1 {
+		return fmt.Errorf("不能删除当前策略依赖的最后一个 Passkey；请先改为仅密码或添加另一个 Passkey")
 	}
 	removed, err := s.store.DeletePasskey(ctx, userID, id)
 	if err != nil {

@@ -221,6 +221,59 @@ func TestPasskeyMetadataLifecycle(t *testing.T) {
 	}
 }
 
+// TestFactorDeleteGuards 校验策略要求保留的每一类因素都至少保留一项。
+func TestFactorDeleteGuards(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	auth := testAuth(t, store)
+	user := testUser(t, store, "admin")
+	if err := store.PutTOTP(ctx, user.ID, "totp-"+user.ID, "Test TOTP", []byte("12345678901234567890"), 6, 30, "SHA1", true); err != nil {
+		t.Fatal(err)
+	}
+	putPasskey := func(id, label string) {
+		if err := store.PutPasskey(ctx, PasskeyRecord{ID: []byte(id), RPID: "neca.example.com", UserID: user.ID, CredentialJSON: []byte("{\"id\":\"" + id + "\"}"), Label: label}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	putPasskey("credential-1", "Laptop")
+	if err := store.SetPolicy(ctx, user.ID, PolicyAny); err != nil {
+		t.Fatal(err)
+	}
+	grant, err := auth.issueManagement(user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.DeleteTOTPWithManagement(ctx, grant.Token, user.ID); err == nil {
+		t.Fatal("Any policy must keep TOTP")
+	}
+	if err := auth.DeletePasskeyWithManagement(ctx, grant.Token, user.ID, []byte("credential-1")); err == nil {
+		t.Fatal("Any policy must keep the last Passkey")
+	}
+	putPasskey("credential-2", "Phone")
+	if err := auth.DeletePasskeyWithManagement(ctx, grant.Token, user.ID, []byte("credential-1")); err != nil {
+		t.Fatalf("Any policy may remove one of two Passkeys: %v", err)
+	}
+	if err := auth.DeletePasskeyWithManagement(ctx, grant.Token, user.ID, []byte("credential-2")); err == nil {
+		t.Fatal("Any policy must keep one Passkey")
+	}
+	if err := store.SetPolicy(ctx, user.ID, PolicyPasskey); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.DeletePasskeyWithManagement(ctx, grant.Token, user.ID, []byte("credential-2")); err == nil {
+		t.Fatal("Passkey policy must keep the last Passkey")
+	}
+	putPasskey("credential-3", "Tablet")
+	if err := auth.DeletePasskeyWithManagement(ctx, grant.Token, user.ID, []byte("credential-2")); err != nil {
+		t.Fatalf("Passkey policy may remove one of two Passkeys: %v", err)
+	}
+	if err := store.SetPolicy(ctx, user.ID, PolicyPassword); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.DeleteTOTPWithManagement(ctx, grant.Token, user.ID); err != nil {
+		t.Fatalf("password policy may remove TOTP: %v", err)
+	}
+}
+
 func testAuth(t *testing.T, store *Store) *AuthService {
 	t.Helper()
 	cfg := &RuntimeConfig{

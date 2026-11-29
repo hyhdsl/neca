@@ -7,9 +7,11 @@
     if (typeof dialog.showModal === "function") { dialog.showModal(); }
     else { dialog.setAttribute("open", ""); }
   }
+  var pendingConfirmForm = null;
   function closeDialog(target) {
     var dialog = target.closest("dialog");
     if (!dialog) { return; }
+    if (dialog.id === "confirm-action-dialog") { pendingConfirmForm = null; }
     if (typeof dialog.close === "function") { dialog.close(); }
     else { dialog.removeAttribute("open"); }
   }
@@ -41,8 +43,26 @@
   }
   document.addEventListener("click", function (event) {
     var confirmTarget = event.target.closest("[data-confirm]");
-    if (confirmTarget && !window.confirm(confirmTarget.dataset.confirm)) {
+    if (confirmTarget) {
       event.preventDefault();
+      var confirmDialog = document.getElementById("confirm-action-dialog");
+      var confirmMessage = document.getElementById("confirm-action-message");
+      var form = confirmTarget.form;
+      if (!confirmDialog || !confirmMessage || !form) { return; }
+      pendingConfirmForm = form;
+      confirmMessage.textContent = confirmTarget.getAttribute("data-confirm") || "";
+      openDialog("confirm-action-dialog");
+      var cancel = document.getElementById("confirm-action-cancel");
+      if (cancel) { cancel.focus(); }
+      return;
+    }
+    var confirmAccept = event.target.closest("[data-confirm-accept]");
+    if (confirmAccept) {
+      event.preventDefault();
+      var formToSubmit = pendingConfirmForm;
+      pendingConfirmForm = null;
+      closeDialog(confirmAccept);
+      if (formToSubmit) { HTMLFormElement.prototype.submit.call(formToSubmit); }
       return;
     }
     var open = event.target.closest("[data-dialog-open]");

@@ -321,30 +321,7 @@ func (s *Store) UserByID(ctx context.Context, id string) (*User, error) {
 }
 
 func (s *Store) queryUser(ctx context.Context, query, value string) (*User, error) {
-	var user User
-	var disabled, builtin int
-	var created string
-	var deletedAt, purgeAfter sql.NullString
-	if err := s.db.QueryRowContext(ctx, query, value).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role, &disabled, &created, &user.Status, &user.DisplayName, &builtin, &user.SessionVersion, &deletedAt, &purgeAfter); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	user.Disabled = disabled != 0
-	user.IsBuiltin = builtin != 0
-	user.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
-	if deletedAt.Valid {
-		if parsed, err := time.Parse(time.RFC3339Nano, deletedAt.String); err == nil {
-			user.DeletedAt = &parsed
-		}
-	}
-	if purgeAfter.Valid {
-		if parsed, err := time.Parse(time.RFC3339Nano, purgeAfter.String); err == nil {
-			user.PurgeAfter = &parsed
-		}
-	}
-	return &user, nil
+	return scanUser(s.db.QueryRowContext(ctx, query, value))
 }
 
 func (s *Store) SetPasswordHash(ctx context.Context, userID string, passwordHash []byte) error {

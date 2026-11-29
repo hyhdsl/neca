@@ -200,11 +200,11 @@ func (s *Server) markNeCapPolicyProof(r *http.Request, method string) {
 	s.pendingMu.Unlock()
 }
 
-func (s *Server) redirectNeCapRecoveryPrompt(w http.ResponseWriter, r *http.Request, from string) {
-	if from != "passkey" && from != "totp" {
-		from = "totp"
+func (s *Server) redirectNeCapFactorChanged(w http.ResponseWriter, r *http.Request, tab string) {
+	if tab != "passkey" && tab != "totp" {
+		tab = "totp"
 	}
-	http.Redirect(w, r, "/settings/security/recovery?changed=1&from="+from, http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/security/"+tab+"?recovery=1&changed=1", http.StatusSeeOther)
 }
 
 func (s *Server) handleNeCapSecurityTOTP(w http.ResponseWriter, r *http.Request) {
@@ -250,13 +250,23 @@ func (s *Server) handleNeCapSecurityTab(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	data.NeCapStatus = &status
+	if r.URL.Query().Get("factor_error") == "1" {
+		switch tab {
+		case "passkey":
+			data.NeCapError = "删除 Passkey 失败；当前策略要求至少保留一个 Passkey，或该 Passkey 已不存在"
+		case "totp":
+			data.NeCapError = "删除 TOTP 失败；当前策略要求保留 TOTP，或 TOTP 已不存在"
+		}
+	}
 	if tab == "passkey" {
 		if passkeys, err := s.necapPasskeyList(r.Context(), admin.Token, admin.UserID); err == nil {
 			data.NeCapPasskeys = passkeys
 		}
 	}
-	if tab == "recovery" {
+	if tab == "recovery" || r.URL.Query().Get("recovery") == "1" {
 		data.NeCapRecoveryCodes = s.takeNeCapRecoveryFlash(r)
+	}
+	if tab == "recovery" {
 		data.NeCapRecoveryPrompt = r.URL.Query().Get("changed") == "1" && status.RecoveryCodes > 0
 	}
 	if tab == "policy" {
@@ -467,6 +477,13 @@ func (s *Server) renderNeCapSecurityError(w http.ResponseWriter, r *http.Request
 	})
 }
 
+func (s *Server) redirectNeCapFactorError(w http.ResponseWriter, r *http.Request, tab string) {
+	if tab != "passkey" && tab != "totp" {
+		tab = "totp"
+	}
+	http.Redirect(w, r, "/settings/security/"+tab+"?factor_error=1", http.StatusSeeOther)
+}
+
 func (s *Server) handleNeCapPasskeyBegin(w http.ResponseWriter, r *http.Request) {
 	if !s.validCSRF(r) {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "csrf"})
@@ -516,7 +533,7 @@ func (s *Server) handleNeCapPasskeyFinish(w http.ResponseWriter, r *http.Request
 	}
 	s.audit.log("necap.factor.passkey_register", clientIP(r), "", "")
 	s.setNeCapRecoveryFlash(r, result.RecoveryCodes)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": "/settings/security/recovery?changed=1&from=passkey"})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": "/settings/security/passkey?recovery=1&changed=1"})
 }
 
 func (s *Server) handleNeCapPasskeyDelete(w http.ResponseWriter, r *http.Request) {
@@ -535,11 +552,11 @@ func (s *Server) handleNeCapPasskeyDelete(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := s.necapPasskeyDelete(r.Context(), admin.Token, admin.UserID, id); err != nil {
-		s.renderNeCapSecurityError(w, r, "删除 Passkey 失败；请确认策略仍允许其他因素")
+		s.redirectNeCapFactorError(w, r, "passkey")
 		return
 	}
 	s.audit.log("necap.factor.passkey_delete", clientIP(r), "", "")
-	s.redirectNeCapRecoveryPrompt(w, r, "passkey")
+	s.redirectNeCapFactorChanged(w, r, "passkey")
 }
 
 func (s *Server) handleNeCapTOTPRename(w http.ResponseWriter, r *http.Request) {
@@ -661,7 +678,7 @@ func (s *Server) handleNeCapTOTPFinish(w http.ResponseWriter, r *http.Request) {
 	s.pendingMu.Unlock()
 	s.audit.log("necap.factor.totp_register", clientIP(r), "", "")
 	s.setNeCapRecoveryFlash(r, response.RecoveryCodes)
-	s.redirectNeCapRecoveryPrompt(w, r, "totp")
+	s.redirectNeCapFactorChanged(w, r, "totp")
 }
 
 func (s *Server) handleNeCapTOTPDelete(w http.ResponseWriter, r *http.Request) {
@@ -675,11 +692,11 @@ func (s *Server) handleNeCapTOTPDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.necapTOTPDelete(r.Context(), admin.Token, admin.UserID); err != nil {
-		s.renderNeCapSecurityError(w, r, "删除 TOTP 失败")
+		s.redirectNeCapFactorError(w, r, "totp")
 		return
 	}
 	s.audit.log("necap.factor.totp_delete", clientIP(r), "", "")
-	s.redirectNeCapRecoveryPrompt(w, r, "totp")
+	s.redirectNeCapFactorChanged(w, r, "totp")
 }
 
 func (s *Server) renderNeCapPolicyError(w http.ResponseWriter, r *http.Request, message string) {

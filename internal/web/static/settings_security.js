@@ -8,10 +8,19 @@
     else { dialog.setAttribute("open", ""); }
   }
   var pendingConfirmForm = null;
+  function clearRecoveryChoiceQuery() {
+    if (!window.history || !window.history.replaceState) { return; }
+    var url = new URL(window.location.href);
+    url.searchParams.delete("recovery");
+    url.searchParams.delete("changed");
+    url.searchParams.delete("from");
+    window.history.replaceState(null, "", url.pathname + (url.search ? url.search : "") + url.hash);
+  }
   function closeDialog(target) {
     var dialog = target.closest("dialog");
     if (!dialog) { return; }
     if (dialog.id === "confirm-action-dialog") { pendingConfirmForm = null; }
+    if (dialog.id === "recovery-choice-dialog") { clearRecoveryChoiceQuery(); }
     if (typeof dialog.close === "function") { dialog.close(); }
     else { dialog.removeAttribute("open"); }
   }
@@ -36,11 +45,24 @@
       openDialog(dialogs[i].getAttribute("data-auto-open"));
     }
   }
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", autoOpenDialogs);
-  } else {
-    autoOpenDialogs();
+  function autoOpenRecoveryChoice() {
+    if (new URLSearchParams(window.location.search).get("recovery") !== "1") { return; }
+    openDialog("recovery-choice-dialog");
   }
+  function autoOpenOnReady() {
+    autoOpenDialogs();
+    autoOpenRecoveryChoice();
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", autoOpenOnReady);
+  } else {
+    autoOpenOnReady();
+  }
+  document.addEventListener("close", function (event) {
+    if (event.target && event.target.id === "recovery-choice-dialog") {
+      clearRecoveryChoiceQuery();
+    }
+  }, true);
   document.addEventListener("click", function (event) {
     var confirmTarget = event.target.closest("[data-confirm]");
     if (confirmTarget) {

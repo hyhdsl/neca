@@ -277,6 +277,25 @@
     </div>
   </dialog>
 
+  <dialog id="recovery-choice-dialog" class="confirm-dialog" aria-labelledby="recovery-choice-title">
+    <h3 id="recovery-choice-title">{{.T "web.settings.necap_recovery_choice_title"}}</h3>
+    {{if .NeCapRecoveryCodes}}
+    <p>{{.T "web.settings.necap_recovery_choice_new"}}</p>
+    <pre class="code-block">{{range .NeCapRecoveryCodes}}{{.}}
+{{end}}</pre>
+    {{else}}
+    <p>{{.T "web.settings.necap_recovery_choice_message"}}</p>
+    {{end}}
+    <div class="dialog-actions">
+      <button type="button" class="button secondary" data-dialog-close>{{.T "web.settings.necap_recovery_choice_keep"}}</button>
+      <form method="post" action="/settings/security/recovery/regenerate" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <input type="hidden" name="tab" value="recovery">
+        <button type="submit" class="button primary">{{.T "web.settings.necap_recovery_choice_regenerate"}}</button>
+      </form>
+    </div>
+  </dialog>
+
   <script src="/static/settings_security.js?v={{.Version}}" defer></script>
   {{end}}
 </section>

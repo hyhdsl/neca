@@ -24,7 +24,7 @@
 /run/neca/web-helper.sock         root:neca-web 0660
 ~~~
 
-From v1.7, Web and necap audits are versioned JSONL; the necap file is `/opt/ipsec/necap/necap-audit.jsonl`, with fields and rotation described in the necap page. A single-file bind mount for the Web audit log may prevent in-container rotation; use host logrotate or a separate audit directory.
+From v1.7, Web, necap and certificate `audit.log` are versioned JSONL. The necap file is `/opt/ipsec/necap/necap-audit.jsonl`; certificate fields are documented on the certificates page. A single-file bind mount for the Web audit log may prevent in-container rotation; use host logrotate or a separate audit directory.
 
 Web runs as UID/GID 10001, non-root. The CLI runs CA operations as root. The lite
 container mounts `docker.sock`, which is equivalent to host root; restrict who can run

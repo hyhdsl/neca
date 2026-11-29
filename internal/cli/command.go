@@ -18,7 +18,8 @@ import (
 // 命令实现不得直接读写 os.Stdout / os.Args：I/O 全部从 Env 取，
 // 这样单元测试、未来的 --json 模式以及 Web 端复用都不必修改命令本身。
 type Env struct {
-	Origin Origin // 命令来源：cli/web/helper；默认 cli
+	Origin    Origin // 命令来源：cli/web/helper；默认 cli
+	RequestID string // 审计关联 ID；空值由 core 生成
 
 	Stdin  io.Reader // 交互向导输入
 	Stdout io.Writer // 正常输出

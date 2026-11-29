@@ -133,7 +133,7 @@ neca pki downloads clean --expired
 
 ## 审计
 
-默认审计日志 `/opt/ipsec/pki/audit.log`。建议：
+默认审计日志 `/opt/ipsec/pki/audit.log`，从 v1.7 起为版本化 JSONL，包含 `request_id`；不要用旧文本解析器。建议：
 
 - 只追加，不手工编辑；
 - 定期归档并限制访问；

@@ -142,7 +142,7 @@ func newCertTrashCommand() Command {
 			if err != nil {
 				return fail(env, err)
 			}
-			_ = core.AppendAuditWithOrigin(deps.cfg, string(env.Origin), "trash", pos[0], "", "ok")
+			_ = core.AppendAuditWithRequest(deps.cfg, string(env.Origin), env.RequestID, "trash", pos[0], "", "ok")
 			if env.JSON {
 				return emitJSON(env, "cert trash", pos[0], result.Warnings, map[string]any{"cn": pos[0], "crlPath": result.CRLPath})
 			}
@@ -192,7 +192,7 @@ func runTrashRestore(env Env) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	_ = core.AppendAuditWithOrigin(deps.cfg, string(env.Origin), "trash-restore", entry.CN, "", "ok")
+	_ = core.AppendAuditWithRequest(deps.cfg, string(env.Origin), env.RequestID, "trash-restore", entry.CN, "", "ok")
 	if env.JSON {
 		return emitJSON(env, "trash restore", entry.CN, nil, map[string]any{"entry": entry})
 	}
@@ -240,7 +240,7 @@ func runTrashPurge(env Env) int {
 			if err := core.PurgeTrash(deps.cfg, id); err != nil {
 				return fail(env, err)
 			}
-			_ = core.AppendAuditWithOrigin(deps.cfg, string(env.Origin), "trash-purge", id, "", "expired")
+			_ = core.AppendAuditWithRequest(deps.cfg, string(env.Origin), env.RequestID, "trash-purge", id, "", "expired")
 		}
 		if env.JSON {
 			return emitJSON(env, "trash purge", "", nil, map[string]any{"purged": ids})
@@ -263,7 +263,7 @@ func runTrashPurge(env Env) int {
 	if err := core.PurgeTrash(deps.cfg, pos[0]); err != nil {
 		return fail(env, err)
 	}
-	_ = core.AppendAuditWithOrigin(deps.cfg, string(env.Origin), "trash-purge", pos[0], "", "ok")
+	_ = core.AppendAuditWithRequest(deps.cfg, string(env.Origin), env.RequestID, "trash-purge", pos[0], "", "ok")
 	if env.JSON {
 		return emitJSON(env, "trash purge", pos[0], nil, map[string]any{"id": pos[0], "purged": true})
 	}

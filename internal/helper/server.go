@@ -153,7 +153,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		writeHelperError(w, "settings", err.Error())
 		return
 	}
-	_ = core.AppendAuditWithOrigin(cfg, "helper", "web-settings", "readOnly/idleTimeout/export", "", "ok")
+	_ = core.AppendAuditWithRequest(cfg, "helper", req.RequestID, "web-settings", "readOnly/idleTimeout/export", "", "ok")
 	writeHelperJSON(w, http.StatusOK, SettingsResponse{
 		OK: true, Protocol: ProtocolVersion, ReadOnly: updated.ReadOnly,
 		IdleTimeout: updated.IdleTimeoutRaw, ExportEnabled: updated.ExportEnabled,
@@ -213,7 +213,7 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	if !response.OK {
 		auditResult = "error"
 	}
-	_ = core.AppendAuditWithOrigin(s.cfg, "helper", "web-"+string(req.Op), req.CN, serial, auditResult)
+	_ = core.AppendAuditWithRequest(s.cfg, "helper", req.RequestID, "web-"+string(req.Op), req.CN, serial, auditResult)
 	writeHelperJSON(w, http.StatusOK, response)
 }
 

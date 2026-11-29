@@ -173,5 +173,8 @@ neca cert list --json
 neca cert revoke alice --json
 ~~~
 
-稽核日誌預設為 `/opt/ipsec/pki/audit.log`，每行包含時間、操作者、動作、CN、
-序號與結果。JSON 輸出適合指令碼處理；不要把含密碼的欄位寫進工單或日誌。
+稽核日誌預設為 `/opt/ipsec/pki/audit.log`，從 v1.7 起為版本化 JSONL；每行一個事件，包含 `schema`、`ts`、`service`、`event`、`outcome`、`actor`、`source`、`target` 與 `detail`。CLI/helper 會傳遞 `request_id`；`actor.user_id` 是執行使用者，憑證 CN/序號在 `detail` 與 `target` 中，不記錄私鑰、密碼或 p12 口令。舊文字日誌會在首次寫入前改名為 `.legacy-時間戳`。JSON 輸出適合指令碼處理；不要把含密碼的欄位寫進工單或日誌。
+
+~~~json
+{"schema":1,"ts":"2026-11-29T06:00:00Z","service":"neca","event":"cert.revoke","outcome":"success","actor":{"user_id":"root"},"source":{"origin":"cli","request_id":"..."},"target":{"type":"certificate","id":"..."},"detail":{"action":"revoke","cn":"alice","result":"ok"}}
+~~~

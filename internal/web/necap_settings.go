@@ -3,6 +3,7 @@ package web
 
 import (
 	"encoding/json"
+	stdlog "log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -284,13 +285,22 @@ func (s *Server) handleNeCapSecurityTab(w http.ResponseWriter, r *http.Request, 
 		data.NeCapTOTPVerified = proofs["totp"]
 		data.NeCapPasskeyVerified = proofs["passkey"]
 	}
+	var totpURI string
 	s.pendingMu.Lock()
 	if setup, exists := s.necapSetups[admin.UserID]; exists && s.now().Before(setup.Expires) {
 		if tab == "totp" {
-			data.NeCapTotpURI = setup.URI
+			totpURI = setup.URI
 		}
 	}
 	s.pendingMu.Unlock()
+	if totpURI != "" {
+		data.NeCapTotpURI = totpURI
+		if qr, err := totpQRDataURL(totpURI); err != nil {
+			stdlog.Printf("生成 TOTP 二维码失败: %v", err)
+		} else {
+			data.NeCapTotpQR = qr
+		}
+	}
 	s.render(w, r, "settings_security_necap", data)
 }
 

@@ -5,7 +5,8 @@
 #   /opt/ipsec/web-secrets/            root:neca-web 0710
 #   /opt/ipsec/web-secrets/session.key root:neca-web 0640
 #   /opt/ipsec/web-secrets/password.hash root:neca-web 0640
-#   /opt/ipsec/web-secrets/web-audit.log root:neca-web 0660
+#   /opt/ipsec/web-audit/              root:neca-web 0770
+#   /opt/ipsec/web-audit/web-audit.log root:neca-web 0660
 #
 # 不写 neca.json；仅修正 Web 只读所需的 CA 索引权限，不修改证书数据。密码从终端读取，不进入 shell 历史。
 # 镜像内 necad 固定 UID/GID 10001；宿主组必须使用同一 GID。
@@ -74,6 +75,24 @@ fi
 
 install -d -m 0710 -o root -g "${GROUP}" "${SECRETS}"
 
+# Web 审计日志需要可创建/改名的父目录才能轮转；不要把日志文件单独挂载到只读目录。
+AUDIT="${ROOT}/web-audit"
+install -d -m 0770 -o root -g "${GROUP}" "${AUDIT}"
+
+# 兼容旧部署：旧 web-secrets/web-audit.log 只在新位置不存在时迁移。
+if [[ -e "${SECRETS}/web-audit.log" ]]; then
+  if [[ ! -e "${AUDIT}/web-audit.log" ]]; then
+    mv "${SECRETS}/web-audit.log" "${AUDIT}/web-audit.log"
+  else
+    echo "[WARN] 旧 web-audit.log 与新 web-audit/web-audit.log 同时存在；保留旧文件，请人工确认" >&2
+  fi
+fi
+if [[ ! -e "${AUDIT}/web-audit.log" ]]; then
+  install -m 0660 -o root -g "${GROUP}" /dev/null "${AUDIT}/web-audit.log"
+fi
+chown root:"${GROUP}" "${AUDIT}/web-audit.log"
+chmod 0660 "${AUDIT}/web-audit.log"
+
 if [[ ! -s "${SECRETS}/session.key" ]]; then
   openssl rand -base64 32 > "${SECRETS}/session.key"
 fi
@@ -104,9 +123,5 @@ fi
 chown root:"${GROUP}" "${SECRETS}/password.hash"
 chmod 0640 "${SECRETS}/password.hash"
 
-if [[ ! -e "${SECRETS}/web-audit.log" ]]; then
-  install -m 0660 -o root -g "${GROUP}" /dev/null "${SECRETS}/web-audit.log"
-fi
-chown root:"${GROUP}" "${SECRETS}/web-audit.log"
-chmod 0660 "${SECRETS}/web-audit.log"
 echo "[OK]   web-secrets 已初始化: ${SECRETS}"
+echo "[OK]   web-audit 已初始化: ${AUDIT}"

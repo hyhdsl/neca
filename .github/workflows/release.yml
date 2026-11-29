@@ -37,6 +37,10 @@ jobs:
             echo "invalid release tag: $tag" >&2
             exit 1
           fi
+          if ! git cat-file -p "$GITHUB_REF" | grep -q 'BEGIN PGP SIGNATURE'; then
+            echo "tag $tag is not GPG-signed; create it with git tag -s" >&2
+            exit 1
+          fi
           commit="$(git rev-list -n 1 "$GITHUB_REF")"
           git fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
           if ! git branch -r --contains "$commit" | grep -Eq 'origin/(main|release/[0-9]+\.[0-9]+)$'; then
@@ -51,6 +55,7 @@ jobs:
 
   release:
     name: build-and-release
+    if: ${{ !contains(github.ref_name, '-preview') }}
     needs: preflight
     runs-on: ubuntu-latest
     environment: release-signing

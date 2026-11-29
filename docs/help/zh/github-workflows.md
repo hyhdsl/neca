@@ -17,7 +17,7 @@
 - 发布 job：使用受保护的 `release-signing` environment；只有 `v*` 标签可进入。
 - 流程：检出 → 构建 Linux amd64/arm64 的 `neca`、`necad`、`neca-web-helper` → 生成 `checksums.txt` → 在临时 GNUPGHOME 中导入发布私钥 → 签名并自验 → 导出公钥 → 创建 Release。
 - 资产：6 个二进制 + `checksums.txt` + `checksums.txt.asc` + `neca-gpg-key.asc`，共 9 个。
-- 预发布规则：标签名包含 `-`（例如 `v1.6.0-preview.1`）时自动标记为 Pre-release；稳定标签不标记。
+- 预发布规则：标签名包含 `-`（例如 `v1.7.0-preview.1`）时自动标记为 Pre-release；稳定标签不标记。
 - 注意：发布内容来自标签指向的提交；不要在标签创建后改代码再期待 Release 自动更新。验证方式见 [GPG 验证](gpg.md)。
 
 ## 3. `docker.yml`：GHCR 多架构镜像
@@ -33,7 +33,7 @@
 ## 发布顺序
 
 1. 变更通过 PR 合入 `main`，并等待 `ci.yml` 的 `build-and-test` 成功。
-2. 创建 annotated 标签并推送，例如 `v1.6.0`。
+2. 创建 annotated 标签并推送，例如 `v1.7.0`。
 3. 观察 `release.yml` 与 `docker.yml` 均成功。
 4. 核对 Release 的 9 个资产、checksums、签名与 GHCR 镜像标签。
 5. 部署与回滚由另行批准的运维流程执行；本文不记录任何具体服务器信息。

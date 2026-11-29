@@ -1,6 +1,6 @@
-# necap authentication component (v1.7 development)
+# necap authentication component (v1.7)
 
-> This page applies to the v1.7 necap component. It is still a development build; no production release or deployment has happened.
+> This page applies to v1.7 necap. v1.7.0 stable includes single-admin password, TOTP and Passkey; multi-user isolation and authorization are not implemented yet.
 
 necap is an optional, separate authentication service for passwords, TOTP, Passkeys, recovery codes and second-factor policy. The Web panel is only the UI/session layer. Authentication requests go through the helper over a Unix socket. necap has no TCP listener and receives no CA key, private keys or docker.sock.
 

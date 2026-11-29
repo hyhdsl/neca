@@ -1,6 +1,6 @@
-# necap 認證元件（v1.7 開發中）
+# necap 認證元件（v1.7）
 
-> 本頁適用於 v1.7 necap。目前仍為開發版，尚未發布或部署生產；生產繼續使用 v1.5.0。
+> 本頁適用於 v1.7 necap。v1.7.0 穩定版包含單一管理員密碼、TOTP 與 Passkey；多使用者隔離與權限模型尚未實作。
 
 necap 是獨立的可選認證服務，負責密碼、TOTP、Passkey、恢復碼與第二因素策略。Web 只負責 UI 與工作階段；認證請求透過 helper 經 Unix socket 轉送。necap 不監聽 TCP，也不掛載 CA、私鑰或 docker.sock。
 

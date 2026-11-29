@@ -1,7 +1,7 @@
 name: release-policy
 
-# 发布策略：预览 tag 只保留 tag 与源码；稳定 Release 只校验标题 vX.Y.Z。
-# 说明：Release 创建/编辑后触发；预览 Release 会被自动删除但保留 tag。
+# 发布策略：preview/rc tag 只保留 tag 与源码；稳定 Release 只校验标题 vX.Y.Z。
+# 说明：Release 创建/编辑后触发；preview/rc Release 会被自动删除但保留 tag。
 
 on:
   release:
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   preview-guard:
     name: remove-preview-release
-    if: ${{ contains(github.event.release.tag_name, '-preview') }}
+    if: ${{ contains(github.event.release.tag_name, '-preview') || contains(github.event.release.tag_name, '-rc.') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -29,11 +29,11 @@ jobs:
         run: |
           set -euo pipefail
           gh release delete "$TAG" --yes
-          echo "Removed preview Release $TAG; tag and source retained." >> "$GITHUB_STEP_SUMMARY"
+          echo "Removed preview/rc Release $TAG; tag and source retained." >> "$GITHUB_STEP_SUMMARY"
 
   validate-stable:
     name: validate-stable-release
-    if: ${{ !contains(github.event.release.tag_name, '-preview') }}
+    if: ${{ !contains(github.event.release.tag_name, '-preview') && !contains(github.event.release.tag_name, '-rc.') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

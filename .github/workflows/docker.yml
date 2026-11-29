@@ -38,10 +38,26 @@ jobs:
             echo "invalid release tag: $tag" >&2
             exit 1
           fi
+          if ! git cat-file -p "$GITHUB_REF" | grep -q 'BEGIN PGP SIGNATURE'; then
+            echo "tag $tag is not GPG-signed; create it with git tag -s" >&2
+            exit 1
+          fi
+          prerelease=false
+          if [[ "$tag" == *-preview* || "$tag" == *-rc.* ]]; then
+            prerelease=true
+          fi
           commit="$(git rev-list -n 1 "$GITHUB_REF")"
           git fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
-          if ! git branch -r --contains "$commit" | grep -Eq 'origin/(main|release/[0-9]+\.[0-9]+)$'; then
-            echo "tag commit $commit is not on main or release/x.y" >&2
+          allowed='origin/(main|release/[0-9]+\.[0-9]+)$'
+          if [[ "$prerelease" == true ]]; then
+            allowed='origin/(main|release/[0-9]+\.[0-9]+|v2-dev)$'
+          fi
+          if ! git branch -r --contains "$commit" | grep -Eq "$allowed"; then
+            if [[ "$prerelease" == true ]]; then
+              echo "prerelease tag $tag is not on main, release/x.y or v2-dev" >&2
+            else
+              echo "stable tag $tag is not on main or release/x.y" >&2
+            fi
             exit 1
           fi
           conclusion="$(gh api "repos/${{ github.repository }}/commits/$commit/check-runs" --jq '[.check_runs[] | select(.name == "build-and-test")] | sort_by(.started_at) | last | .conclusion')"
@@ -52,7 +68,7 @@ jobs:
 
   image:
     name: build-and-push
-    if: ${{ !contains(github.ref_name, '-preview') }}
+    if: ${{ !contains(github.ref_name, '-preview') && !contains(github.ref_name, '-rc.') }}
     needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 30

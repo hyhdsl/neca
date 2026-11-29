@@ -30,6 +30,7 @@ on:
       - "chore/**"
       - "security/**"
       - "release/**"
+      - "v2-dev"
   pull_request:
     types: [opened, synchronize, reopened, edited]
 

@@ -76,6 +76,18 @@ func TestUnknownCommand(t *testing.T) {
 	}
 }
 
+// TestPassPolicyPasskeyUsesWeb 校验 CLI 不会绕过 Web 的 Passkey 断言。
+func TestPassPolicyPasskeyUsesWeb(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := runPassPolicy(Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut}, []string{"passkey"})
+	if code == ExitOK {
+		t.Fatal("pass policy passkey must not succeed without WebAuthn")
+	}
+	if !strings.Contains(errOut.String(), "Web") || !strings.Contains(errOut.String(), "Passkey") {
+		t.Fatalf("unexpected error: %q", errOut.String())
+	}
+}
+
 // TestNoArgs 校验无参数时进入 M3 交互向导；空 stdin 应立即退出。
 func TestNoArgs(t *testing.T) {
 	code, out, errOut := runCLI()

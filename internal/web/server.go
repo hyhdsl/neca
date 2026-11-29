@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -39,6 +40,8 @@ type Options struct {
 	Audit            io.Writer
 	Now              func() time.Time
 	HelperSocket     string
+	NeCapEnabled     bool
+	NeCapUsername    string
 }
 
 // Server 是 Web 面板的 HTTP 服务；写能力由 helper 与 readOnly 双重控制。
@@ -52,8 +55,20 @@ type Server struct {
 	allowNonLoopback  bool
 	sessions          *sessionManager
 	limiter           *loginLimiter
+	proofLimiter      *loginLimiter
 	audit             *auditLogger
 	helperClient      *helper.Client
+	necapEnabled      bool
+	necapUsername     string
+	pendingMu         sync.Mutex
+	pending           map[string]pendingMFA
+	necapUsers        map[string]string
+	necapAdmins       map[string]necapAdminGrant
+	necapSetups       map[string]necapSetup
+	necapRecovery     map[string]necapRecoveryFlash
+	necapReauths      map[string]necapReauthPending
+	necapPolicyProofs map[string]necapPolicyProof
+	necapAuditIDs     map[string]necapAuditID
 	translator        *webTranslator
 	translators       map[string]*webTranslator
 	now               func() time.Time
@@ -74,11 +89,16 @@ func New(opts Options) (*Server, error) {
 	if err := opts.Config.Web.Validate(); err != nil {
 		return nil, err
 	}
-	if len(opts.PasswordHash) == 0 {
-		return nil, corePrecondition("Web 启动", "未设置 NECA_WEB_PASSWORD_HASH")
+	if !opts.NeCapEnabled {
+		if len(opts.PasswordHash) == 0 {
+			return nil, corePrecondition("Web 启动", "未设置 NECA_WEB_PASSWORD_HASH")
+		}
+		if _, err := bcrypt.Cost(opts.PasswordHash); err != nil {
+			return nil, corePrecondition("Web 启动", "NECA_WEB_PASSWORD_HASH 不是合法 bcrypt 哈希: %v", err)
+		}
 	}
-	if _, err := bcrypt.Cost(opts.PasswordHash); err != nil {
-		return nil, corePrecondition("Web 启动", "NECA_WEB_PASSWORD_HASH 不是合法 bcrypt 哈希: %v", err)
+	if opts.NeCapEnabled && strings.TrimSpace(opts.HelperSocket) == "" {
+		return nil, corePrecondition("Web 启动", "启用 necap 时必须设置 NECA_WEB_HELPER_SOCKET")
 	}
 	if len(opts.SessionKey) < 32 {
 		return nil, corePrecondition("Web 启动", "会话密钥至少 32 字节（NECA_WEB_SESSION_KEY 或 NECA_WEB_SESSION_KEY_FILE）")
@@ -123,10 +143,19 @@ func New(opts Options) (*Server, error) {
 		passwordHash: opts.PasswordHash, proxySecret: []byte(opts.ProxySecret),
 		secureCookies: opts.SecureCookies, allowNonLoopback: opts.AllowNonLoopback,
 		helperClient: helperClient,
-		translator:   defaultTranslator, translators: translators,
+		necapEnabled: opts.NeCapEnabled, necapUsername: strings.TrimSpace(opts.NeCapUsername),
+		pending:    map[string]pendingMFA{},
+		necapUsers: map[string]string{}, necapAdmins: map[string]necapAdminGrant{},
+		necapSetups: map[string]necapSetup{}, necapRecovery: map[string]necapRecoveryFlash{},
+		necapReauths: map[string]necapReauthPending{}, necapPolicyProofs: map[string]necapPolicyProof{},
+		necapAuditIDs: map[string]necapAuditID{},
+		translator:    defaultTranslator, translators: translators,
 		sessions: newSessionManager(opts.SessionKey, idle, now),
-		limiter:  newLoginLimiter(), audit: newAuditLogger(opts.Audit), now: now,
+		limiter:  newLoginLimiter(), proofLimiter: newLoginLimiter(), audit: newAuditLogger(opts.Audit), now: now,
 		templates: templates, static: http.FileServer(http.FS(staticFS)),
+	}
+	if server.necapUsername == "" {
+		server.necapUsername = "admin"
 	}
 	server.readOnlyFlag.Store(opts.Config.Web.ReadOnly)
 	server.exportEnabledFlag.Store(opts.Config.Web.ExportEnabled)
@@ -216,7 +245,7 @@ func (s *Server) readOnlyGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/login" || r.URL.Path == "/logout" || isWriteEndpoint(r.URL.Path) {
+		if r.URL.Path == "/login" || r.URL.Path == "/logout" || strings.HasPrefix(r.URL.Path, "/login/") || strings.HasPrefix(r.URL.Path, "/settings/security/") || isWriteEndpoint(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -243,7 +272,7 @@ func isWriteEndpoint(path string) bool {
 
 func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.URL.Path == "/language" || r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/static/") {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/language" || r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/login/") || strings.HasPrefix(r.URL.Path, "/static/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -322,46 +351,63 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 
 // pageData 是所有模板共用的数据。
 type pageData struct {
-	Title              string
-	Nav                string
-	ReadOnly           bool
-	Writable           bool
-	ExportEnabled      bool
-	HelperAvailable    bool
-	UserCN             string
-	ClientCN           string
-	CSRF               string
-	Version            string
-	Now                time.Time
-	Flash              string
-	Error              string
-	Login              bool
-	Next               string
-	Lang               string
-	Tr                 *webTranslator
-	Path               string
-	TitleKey           string
-	TitleArg           string
-	NoticeKey          string
-	Stats              dashboardStats
-	Certs              []core.WebCert
-	Query              string
-	Status             string
-	Expiry             core.ExpirySummary
-	ExpiryWindow       string
-	Cert               *core.WebCert
-	Verify             *core.VerifyReport
-	Downloads          []downloadView
-	CRLRevoked         int
-	Notice             string
-	Days               int
-	PlatformChoices    []platformChoice
-	P12Profile         string
-	Web                *core.WebConfig
-	TrashEnabled       bool
-	SettingsEnabled    bool
-	TrashRetention     string
-	IdleTimeoutOptions []string
+	Title                string
+	Nav                  string
+	ReadOnly             bool
+	Writable             bool
+	ExportEnabled        bool
+	HelperAvailable      bool
+	UserCN               string
+	ClientCN             string
+	CSRF                 string
+	Version              string
+	Now                  time.Time
+	Flash                string
+	Error                string
+	Login                bool
+	Next                 string
+	Methods              []string
+	TOTPAvailable        bool
+	PasskeyAvailable     bool
+	RecoveryAvailable    bool
+	RecoveryRemaining    int
+	NeCapEnabled         bool
+	NeCapAdmin           bool
+	NeCapTab             string
+	NeCapStatus          *necapFactorStatus
+	NeCapTotpURI         string
+	NeCapRecoveryCodes   []string
+	NeCapRecoveryPrompt  bool
+	NeCapTOTPVerified    bool
+	NeCapPasskeyVerified bool
+	NeCapPasskeys        []necapPasskeyInfo
+	NeCapError           string
+	NeCapNotice          string
+	Lang                 string
+	Tr                   *webTranslator
+	Path                 string
+	TitleKey             string
+	TitleArg             string
+	NoticeKey            string
+	Stats                dashboardStats
+	Certs                []core.WebCert
+	Query                string
+	Status               string
+	Expiry               core.ExpirySummary
+	ExpiryWindow         string
+	Cert                 *core.WebCert
+	Verify               *core.VerifyReport
+	Downloads            []downloadView
+	CRLRevoked           int
+	Notice               string
+	Days                 int
+	PlatformChoices      []platformChoice
+	P12Profile           string
+	Web                  *core.WebConfig
+	TrashEnabled         bool
+	SettingsEnabled      bool
+	TrashRetention       string
+	IdleTimeoutOptions   []string
 }
 
 type dashboardStats struct {
@@ -384,6 +430,7 @@ func (s *Server) renderStatus(w http.ResponseWriter, r *http.Request, status int
 	data.SettingsEnabled = s.cfg.Web.FeatureEnabled("settings")
 	data.ExportEnabled = s.exportEnabled()
 	data.Version = version.Get().Version
+	data.NeCapEnabled = s.necapEnabled
 	data.Path = r.URL.RequestURI()
 	tr := s.translatorFor(r)
 	data.Lang = tr.Language()
@@ -462,7 +509,7 @@ func loadTemplates() (map[string]*template.Template, error) {
 		"join":      strings.Join,
 		"hasPrefix": strings.HasPrefix,
 	}
-	pages := []string{"login", "dashboard", "certs", "cert_new", "cert_detail", "downloads", "settings", "settings_security", "settings_about", "error"}
+	pages := []string{"login", "login_2fa", "dashboard", "certs", "cert_new", "cert_detail", "downloads", "settings", "settings_security", "settings_security_necap", "settings_about", "error"}
 	out := make(map[string]*template.Template, len(pages))
 	for _, page := range pages {
 		tmpl, err := template.New("layout").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+page+".html")

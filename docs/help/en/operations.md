@@ -58,8 +58,8 @@ highest sensitivity level:
 Pin version tags; do not use `latest` as a deployed dependency:
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.6.0
-docker pull ghcr.io/hyhdsl/neca-web:v1.6.0
+docker pull ghcr.io/hyhdsl/neca:v1.7.0
+docker pull ghcr.io/hyhdsl/neca-web:v1.7.0
 ~~~
 
 Back up before upgrading. After upgrading, verify:
@@ -113,7 +113,7 @@ Check `/opt/ipsec/downloads` regularly. Do not delete files under `pki`, `client
 
 ## Audit
 
-The default audit log is `/opt/ipsec/pki/audit.log`. Recommended practices:
+The default audit log is `/opt/ipsec/pki/audit.log`; from v1.7 it is versioned JSONL with `request_id`. Do not use the old text parser. Recommended practices:
 
 - append-only; do not edit it by hand;
 - archive it regularly and restrict access;

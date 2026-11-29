@@ -32,6 +32,8 @@
 /run/neca/web-helper.sock         root:neca-web 0660
 ~~~
 
+v1.7 起 Web、necap 與憑證 `audit.log` 均為版本化 JSONL；necap 檔案位於 `/opt/ipsec/necap/necap-audit.jsonl`，憑證欄位見憑證文件。Web 稽核若以單檔 bind mount 掛載，容器內輪替可能失敗，建議宿主 logrotate 或改用獨立稽核目錄。
+
 Web 程序固定 UID/GID 10001，非 root。CLI 以 root 執行 CA 操作。lite 容器掛載
 `docker.sock` 等同宿主 root，必須限制誰能執行 `neca`。
 

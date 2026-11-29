@@ -38,6 +38,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	password := r.FormValue("password")
+	if s.necapEnabled {
+		s.handleNeCapLogin(w, r, clientCN, next, password)
+		return
+	}
 	if !s.checkPassword(password) {
 		s.limiter.fail(ip, now)
 		s.audit.log("login-failed", ip, clientCN, "password")
@@ -155,6 +159,10 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSettingsSecurity(w http.ResponseWriter, r *http.Request) {
+	if s.necapEnabled {
+		http.Redirect(w, r, "/settings/security/totp", http.StatusSeeOther)
+		return
+	}
 	s.renderSettingsPage(w, r, "settings_security", "settings-security", "web.settings.security_title")
 }
 

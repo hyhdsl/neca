@@ -10,6 +10,7 @@
 - [🔐 Certificate management](certificates.md)
 - [💻 Platform packages](packages.md)
 - [🖥️ Web panel](web.md)
+- [🛡️ necap authentication (v1.7)](necap.md)
 - [🔌 Web API (experimental)](api.md)
 - [⚙️ Deployment and operations](operations.md)
 - [🛡️ Security, permissions and backups](security.md)
@@ -21,7 +22,7 @@
 
 ---
 
-- Version: v1.6.0
+- Version: v1.7.0
 - [Project](https://github.com/hyhdsl/neca)
 - [Issues](https://github.com/hyhdsl/neca/issues)
 - [中文完整文档](/ ':ignore :target=_self')

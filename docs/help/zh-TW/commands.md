@@ -1,6 +1,6 @@
 # 子命令參考
 
-> 適用於 **neca v1.6.0**。本文涵蓋全部內建子命令、參數、互動確認與結束代碼。
+> 適用於 **neca v1.7.0**。本文涵蓋全部內建子命令、參數、互動確認與結束代碼。
 > 全域旗標可放在指令的任意位置；在任一指令後加 `--help` 可查看該層用法。
 > 寫入操作建議先加 `--dry-run`，確認輸出後再實際執行。
 
@@ -101,6 +101,26 @@ neca config export-env
 ~~~
 
 輸出可直接交給 shell 的環境變數指派。輸出可能包含敏感設定，請在受控終端使用，不要寫入日誌、工單或公開聊天。
+
+## pass：necap 認證管理
+
+僅在 necap 已啟用且 helper 可用時使用；所有寫入操作都會要求重新驗證管理員密碼與現有 TOTP/恢復碼。
+
+~~~bash
+neca pass status
+neca pass totp add
+neca pass totp remove
+neca pass passkey list
+neca pass passkey remove <ID>
+neca pass recovery regenerate
+neca pass policy <password|totp>
+~~~
+
+- Passkey 註冊只在 Web 安全設定完成；CLI 僅列出與刪除。
+- passkey/any 策略只能在 Web 安全設定頁驗證後切換；CLI 的 password/totp 策略仍會要求目標 TOTP 驗證。
+- 恢復碼只顯示一次。
+- 目前策略依賴的唯一第二因素不能被刪除。
+- 無密碼 TOTP-only/Passkey-only 登入不在 v1.7 範圍。
 
 ## cert：憑證管理
 

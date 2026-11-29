@@ -80,8 +80,8 @@ NECA_ROOT=/opt/ipsec bash scripts/check-deploy-permissions.sh
 固定版本标签，不使用 `latest` 作为生产依赖：
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.6.0
-docker pull ghcr.io/hyhdsl/neca-web:v1.6.0
+docker pull ghcr.io/hyhdsl/neca:v1.7.0
+docker pull ghcr.io/hyhdsl/neca-web:v1.7.0
 ~~~
 
 升级前备份；升级后验证：
@@ -133,7 +133,7 @@ neca pki downloads clean --expired
 
 ## 审计
 
-默认审计日志 `/opt/ipsec/pki/audit.log`。建议：
+默认审计日志 `/opt/ipsec/pki/audit.log`，从 v1.7 起为版本化 JSONL，包含 `request_id`；不要用旧文本解析器。建议：
 
 - 只追加，不手工编辑；
 - 定期归档并限制访问；

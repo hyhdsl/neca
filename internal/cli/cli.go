@@ -78,8 +78,8 @@ func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	registry := newBuiltinRegistry()
 	env := Env{
-		Origin: OriginCLI,
-		Stdin:  stdin, Stdout: stdout, Stderr: stderr,
+		Origin: OriginCLI, RequestID: core.NewAuditRequestID(),
+		Stdin: stdin, Stdout: stdout, Stderr: stderr,
 		JSON: opts.JSON, DryRun: opts.DryRun, Yes: opts.Yes, Quiet: opts.Quiet,
 		Lang: lang, Started: time.Now(),
 	}
@@ -189,6 +189,7 @@ func newBuiltinRegistry() *Registry {
 	registry.MustRegister(backendCommand(newTrashCommand(), "trash", true))
 	registry.MustRegister(backendCommand(newConfigCommand(), "config", true))
 	registry.MustRegister(backendCommand(newWebCommand(), "web", true))
+	registry.MustRegister(backendCommand(newPassCommand(), "pass", true))
 	registry.MustRegister(backendCommand(newDoctorCommand(), "meta", false))
 	registry.MustRegister(backendCommand(newCompletionCommand(registry), "meta", false))
 

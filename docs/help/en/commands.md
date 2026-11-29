@@ -1,6 +1,6 @@
 # Command reference
 
-> Applies to **neca v1.6.0**. This page covers every built-in subcommand, its arguments, confirmation behavior and exit codes.
+> Applies to **neca v1.7.0**. This page covers every built-in subcommand, its arguments, confirmation behavior and exit codes.
 > Global options may appear anywhere on the command line; append `--help` to any command to see that level's usage.
 > Run write commands with `--dry-run` first.
 
@@ -101,6 +101,26 @@ neca config export-env
 ~~~
 
 Prints shell variable assignments. The output may contain sensitive settings; use it in a controlled terminal and never paste it into logs, tickets or public chat.
+
+## pass: necap authentication management
+
+Available only when necap is enabled and the helper is reachable. Every write operation requires re-authentication with the admin password and an existing TOTP or recovery code.
+
+~~~bash
+neca pass status
+neca pass totp add
+neca pass totp remove
+neca pass passkey list
+neca pass passkey remove <ID>
+neca pass recovery regenerate
+neca pass policy <password|totp>
+~~~
+
+- Passkey enrollment is Web-only; the CLI lists and removes credentials.
+- Passkey/Any policy changes require the Web Policy page; CLI password/TOTP policy changes also require target TOTP verification.
+- Recovery codes are shown once.
+- The only factor required by the active policy cannot be removed.
+- Passwordless TOTP-only/Passkey-only login is out of scope for v1.7.
 
 ## cert: certificate management
 

@@ -2,11 +2,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -54,9 +56,13 @@ func main() {
 		log.Fatal("web.enabled=false；neca-web 镜像不会在此配置下启动")
 	}
 
-	passwordHash, err := readSecret("NECA_WEB_PASSWORD_HASH", "NECA_WEB_PASSWORD_HASH_FILE")
-	if err != nil {
-		log.Fatal(err)
+	necapEnabled := parseBool(os.Getenv("NECA_NECAP_ENABLED"))
+	var passwordHash []byte
+	if !necapEnabled {
+		passwordHash, err = readSecret("NECA_WEB_PASSWORD_HASH", "NECA_WEB_PASSWORD_HASH_FILE")
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
 	sessionKey, err := readSessionKey()
 	if err != nil {
@@ -75,7 +81,8 @@ func main() {
 		OpenSSL: core.NewOpenSSL(runner), PasswordHash: passwordHash, SessionKey: sessionKey,
 		ProxySecret: proxySecret, SecureCookies: parseBool(os.Getenv("NECA_WEB_SECURE_COOKIES")),
 		HelperSocket: strings.TrimSpace(os.Getenv("NECA_WEB_HELPER_SOCKET")),
-		Audit:        audit,
+		NeCapEnabled: necapEnabled, NeCapUsername: strings.TrimSpace(os.Getenv("NECA_NECAP_USERNAME")),
+		Audit: audit,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -172,11 +179,47 @@ func openAudit(cfg *core.Config) (interface{ Write([]byte) (int, error) }, func(
 	if path == "" {
 		return os.Stderr, func() {}, nil
 	}
+	if err := rotateLegacyWebAudit(path); err != nil {
+		return nil, func() {}, fmt.Errorf("检查 Web 审计日志格式 %s: %w", path, err)
+	}
 	writer := core.NewRotatingFileWriter(path, cfg.AuditMaxBytes, cfg.AuditKeep)
 	if _, err := writer.Write(nil); err != nil {
 		return nil, func() {}, fmt.Errorf("打开 Web 审计日志 %s: %w", path, err)
 	}
 	return writer, func() { _ = writer.Close() }, nil
+}
+
+// rotateLegacyWebAudit 把旧的空格分隔文本日志改名，避免 JSONL 文件混入旧格式。
+func rotateLegacyWebAudit(path string) error {
+	file, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	head, readErr := io.ReadAll(io.LimitReader(file, 512))
+	closeErr := file.Close()
+	if readErr != nil {
+		return readErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	head = bytes.TrimSpace(head)
+	if len(head) == 0 || head[0] == '{' {
+		return nil
+	}
+	legacy := path + ".legacy-" + time.Now().UTC().Format("20060102T150405")
+	if _, err := os.Stat(legacy); err == nil {
+		legacy = fmt.Sprintf("%s.%d", legacy, time.Now().UnixNano())
+	}
+	if err := os.Rename(path, legacy); err != nil {
+		log.Printf("Web 审计日志为旧文本格式且无法轮转，将保留旧内容并在其后追加 JSONL；请手动轮转: %v", err)
+		return nil
+	}
+	log.Printf("Web 审计日志为旧文本格式，已轮转为 %s", legacy)
+	return nil
 }
 
 func parseBool(value string) bool {

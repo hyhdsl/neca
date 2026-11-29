@@ -104,7 +104,7 @@ func renderInfos(env Env, infos []string) {
 
 // auditWrite 追加审计记录；失败只告警，不影响主流程。
 func auditWrite(env Env, deps *coreDeps, action, cn, serial, result string) {
-	if err := core.AppendAuditWithOrigin(deps.cfg, string(env.Origin), action, cn, serial, result); err != nil {
+	if err := core.AppendAuditWithRequest(deps.cfg, string(env.Origin), env.RequestID, action, cn, serial, result); err != nil {
 		fmt.Fprintf(env.Stderr, "[WARN] 审计日志: %v\n", err)
 	}
 }

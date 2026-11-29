@@ -142,5 +142,8 @@ neca cert list --json
 neca cert revoke alice --json
 ~~~
 
-The audit log records time, operator, action, CN, serial and result. Do not put
-passwords or private keys into tickets or JSON logs.
+The audit log defaults to `/opt/ipsec/pki/audit.log`. From v1.7 it is versioned JSONL: one event per line with `schema`, `ts`, `service`, `event`, `outcome`, `actor`, `source`, `target` and `detail`. CLI/helper pass `request_id`; `actor.user_id` identifies the operator, and the certificate CN/serial appear in `detail` and `target`. Private keys, passwords and p12 passphrases are never written. An old text log is renamed to `.legacy-<timestamp>` before the first new write. JSON output is script-friendly; never put passwords in tickets or logs.
+
+~~~json
+{"schema":1,"ts":"2026-11-29T06:00:00Z","service":"neca","event":"cert.revoke","outcome":"success","actor":{"user_id":"root"},"source":{"origin":"cli","request_id":"..."},"target":{"type":"certificate","id":"..."},"detail":{"action":"revoke","cn":"alice","result":"ok"}}
+~~~

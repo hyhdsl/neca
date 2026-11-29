@@ -17,7 +17,7 @@ The repository has three workflows: quality gating, Release assets and container
 - Release job: uses the protected `release-signing` environment; only `v*` tags may enter.
 - Flow: checkout → build Linux amd64/arm64 `neca`, `necad` and `neca-web-helper` → generate `checksums.txt` → import the release private key into a temporary GNUPGHOME → sign and self-verify → export the public key → create the Release.
 - Assets: six binaries + `checksums.txt` + `checksums.txt.asc` + `neca-gpg-key.asc`, nine in total.
-- Pre-release rule: a tag containing `-` (for example `v1.6.0-preview.1`) is marked Pre-release; stable tags are not.
+- Pre-release rule: a tag containing `-` (for example `v1.7.0-preview.1`) is marked Pre-release; stable tags are not.
 - The release comes from the tagged commit; do not change code after tagging and expect the Release to update. See [GPG verification](gpg.md).
 
 ## 3. `docker.yml`: multi-architecture GHCR images
@@ -33,7 +33,7 @@ The repository has three workflows: quality gating, Release assets and container
 ## Release order
 
 1. Merge the change through a PR to `main` and wait for `build-and-test`.
-2. Create and push an annotated tag, for example `v1.6.0`.
+2. Create and push an annotated tag, for example `v1.7.0`.
 3. Confirm both `release.yml` and `docker.yml` succeed.
 4. Check the nine Release assets, checksums, signature and GHCR tags.
 5. Deployment and rollback use a separately approved operations process; this page records no server details.

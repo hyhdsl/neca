@@ -183,7 +183,7 @@ func runWebReadOnly(env Env, args []string) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	appendWebAudit(cfg, "web-readonly", "readwrite", "readonly")
+	appendWebAudit(cfg, env.RequestID, "web-readonly", "readwrite", "readonly")
 	writeWebReloadHint(env, cfg.ConfigFile)
 	if env.JSON {
 		return emitJSON(env, "web-readonly-on", "", nil, map[string]any{
@@ -232,7 +232,7 @@ func runWebIdleTimeout(env Env, args []string) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	appendWebAudit(cfg, "web-idle-timeout", old, updated.IdleTimeoutRaw)
+	appendWebAudit(cfg, env.RequestID, "web-idle-timeout", old, updated.IdleTimeoutRaw)
 	writeWebReloadHint(env, cfg.ConfigFile)
 	if env.JSON {
 		return emitJSON(env, "web-idle-timeout", "", nil, map[string]any{
@@ -324,7 +324,7 @@ func runWebReadWrite(env Env, cfg *core.Config) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	appendWebAudit(cfg, "web-readonly", "readonly", "readwrite")
+	appendWebAudit(cfg, env.RequestID, "web-readonly", "readonly", "readwrite")
 	writeWebReloadHint(env, cfg.ConfigFile)
 	if env.JSON {
 		return emitJSON(env, "web-readonly-off", "", nil, map[string]any{
@@ -339,8 +339,8 @@ func helperPrecondition(format string, args ...any) error {
 	return &core.Error{Kind: core.KindPrecondition, Op: "Web 写模式", Err: fmt.Errorf(format, args...)}
 }
 
-func appendWebAudit(cfg *core.Config, action, oldValue, newValue string) {
-	_ = core.AppendAuditWithOrigin(cfg, "web", action, "old="+oldValue+" new="+newValue, "", "ok")
+func appendWebAudit(cfg *core.Config, requestID, action, oldValue, newValue string) {
+	_ = core.AppendAuditWithRequest(cfg, "web", requestID, action, "old="+oldValue+" new="+newValue, "", "ok")
 }
 
 func writeWebReloadHint(env Env, path string) {
@@ -372,7 +372,7 @@ func runWebLock(env Env) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	appendWebAudit(cfg, "web-lock", fmt.Sprintf("epoch=%d", updated.SessionEpoch-1), fmt.Sprintf("epoch=%d readOnly=true", updated.SessionEpoch))
+	appendWebAudit(cfg, env.RequestID, "web-lock", fmt.Sprintf("epoch=%d", updated.SessionEpoch-1), fmt.Sprintf("epoch=%d readOnly=true", updated.SessionEpoch))
 	if cfg.Web.Enabled {
 		if err := signalWebReload(cfg); err != nil {
 			return fail(env, fmt.Errorf("配置已写入，但 SIGHUP 失败；请改用 neca web lockdown: %w", err))
@@ -404,7 +404,7 @@ func runWebExport(env Env, args []string) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	appendWebAudit(cfg, "web-export", fmt.Sprintf("enabled=%v", cfg.Web.ExportEnabled), fmt.Sprintf("enabled=%v", updated.ExportEnabled))
+	appendWebAudit(cfg, env.RequestID, "web-export", fmt.Sprintf("enabled=%v", cfg.Web.ExportEnabled), fmt.Sprintf("enabled=%v", updated.ExportEnabled))
 	if cfg.Web.Enabled {
 		if err := signalWebReload(cfg); err != nil {
 			return fail(env, fmt.Errorf("配置已写入，但 SIGHUP 失败；请重启 neca-web: %w", err))
@@ -448,7 +448,7 @@ func runWebLockdown(env Env) int {
 	if err != nil {
 		return fail(env, fmt.Errorf("停止 Web/helper 失败（仅目标服务 web、web-helper）: %v: %s", err, strings.TrimSpace(string(out))))
 	}
-	appendWebAudit(cfg, "web-lockdown", "running", "stopped web/web-helper")
+	appendWebAudit(cfg, env.RequestID, "web-lockdown", "running", "stopped web/web-helper")
 	if env.JSON {
 		return emitJSON(env, "web-lockdown", "", nil, map[string]any{"stopped": []string{"web", "web-helper"}, "composeFile": composeFile})
 	}

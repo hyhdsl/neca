@@ -30,6 +30,7 @@ on:
       - "security/**"
       - "release/**"
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 # 最小权限：CI 只读仓库内容，不使用任何 secret。
 permissions:

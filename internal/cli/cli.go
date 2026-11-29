@@ -78,8 +78,8 @@ func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	registry := newBuiltinRegistry()
 	env := Env{
-		Origin: OriginCLI,
-		Stdin:  stdin, Stdout: stdout, Stderr: stderr,
+		Origin: OriginCLI, RequestID: core.NewAuditRequestID(),
+		Stdin: stdin, Stdout: stdout, Stderr: stderr,
 		JSON: opts.JSON, DryRun: opts.DryRun, Yes: opts.Yes, Quiet: opts.Quiet,
 		Lang: lang, Started: time.Now(),
 	}

@@ -133,7 +133,7 @@ neca pki downloads clean --expired
 
 ## 稽核
 
-預設稽核日誌為 `/opt/ipsec/pki/audit.log`。建議：
+預設稽核日誌為 `/opt/ipsec/pki/audit.log`，從 v1.7 起為版本化 JSONL，包含 `request_id`；不要使用舊文字解析器。建議：
 
 - 僅附加，不手動編輯；
 - 定期封存並限制存取；

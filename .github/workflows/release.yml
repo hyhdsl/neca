@@ -119,5 +119,6 @@ jobs:
             dist/checksums.txt.asc \
             dist/neca-gpg-key.asc \
             --title "$GITHUB_REF_NAME" \
+            --draft \
             --generate-notes \
             "${extra[@]}"

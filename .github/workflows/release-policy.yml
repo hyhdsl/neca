@@ -1,0 +1,50 @@
+name: release-policy
+
+# 发布策略：预览 tag 只保留 tag 与源码；稳定 Release 校验双语、版本、资产与脱敏。
+# 说明：Release 创建/编辑后触发；预览 Release 会被自动删除但保留 tag。
+
+on:
+  release:
+    types: [published, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-policy-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  preview-guard:
+    name: remove-preview-release
+    if: ${{ contains(github.event.release.tag_name, '-preview') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Remove preview GitHub Release and keep tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          gh release delete "$TAG" --yes
+          echo "Removed preview Release $TAG; tag and source retained." >> "$GITHUB_STEP_SUMMARY"
+
+  validate-stable:
+    name: validate-stable-release
+    if: ${{ !contains(github.event.release.tag_name, '-preview') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Extract Release JSON
+        run: |
+          set -euo pipefail
+          jq '.release' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/release.json"
+
+      - name: Validate Release policy
+        run: python3 scripts/check-release-policy.py "$RUNNER_TEMP/release.json"

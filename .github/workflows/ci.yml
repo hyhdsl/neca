@@ -13,6 +13,7 @@
 #   6. 对产物做一次 version 冒烟测试
 #   7. Markdown 链接/代码围栏/帮助站结构（M7）
 #   8. govulncheck 依赖漏洞扫描（失败即阻断）
+#   9. commit/PR 标题与正文中英双语（失败即阻断）
 #
 # 说明：release.yml 与 docker.yml 按计划在 M5 随 v0.1.0 一起落地，
 # 当前仓库只有本工作流；GHCR 推送权限届时用内置 GITHUB_TOKEN。
@@ -47,6 +48,9 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
+
+      - name: 提交/PR 双语策略
+        run: python3 scripts/check-commit-policy.py
 
       - name: 安装 Go（版本取自 go.mod）
         uses: actions/setup-go@v7

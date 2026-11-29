@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/core"
 )
 
@@ -21,7 +22,9 @@ type necapSetup struct {
 	AdminToken  string
 	UserID      string
 	ChallengeID string
+	FactorID    string
 	URI         string
+	RequestID   string
 	Expires     time.Time
 }
 
@@ -30,10 +33,16 @@ type necapRecoveryFlash struct {
 	Expires time.Time
 }
 
+type necapAuditID struct {
+	ID      string
+	Expires time.Time
+}
+
 type necapReauthPending struct {
 	PendingToken string
 	UserID       string
 	Tab          string
+	RequestID    string
 	Expires      time.Time
 }
 
@@ -65,6 +74,7 @@ type necapPasskeyListResponse struct {
 
 type necapTOTPEnrollment struct {
 	ChallengeID string `json:"challengeId"`
+	ID          string `json:"id"`
 	URI         string `json:"uri"`
 }
 
@@ -298,6 +308,7 @@ func (s *Server) handleNeCapReauth(w http.ResponseWriter, r *http.Request) {
 		s.renderNeCapSecurityError(w, r, "尝试过多，请稍后再试")
 		return
 	}
+	requestID := randomToken(16)
 	password := r.FormValue("password")
 	if password == "" {
 		s.renderNeCapSecurityError(w, r, "请输入密码")
@@ -305,9 +316,11 @@ func (s *Server) handleNeCapReauth(w http.ResponseWriter, r *http.Request) {
 	}
 	var challenge necapChallengeResponse
 	if err := s.necapCall(r.Context(), "/v1/auth/password", map[string]any{
-		"username": s.necapUsername, "password": password, "reauth": true,
+		"username": s.necapUsername, "password": password, "reauth": true, "requestId": requestID,
 	}, &challenge); err != nil {
 		s.limiter.fail(ip, s.now())
+		s.audit.logEvent("auth.reauth", audit.OutcomeFailure,
+			auditAuthFields(ip, "", "", "password", "", requestID), nil)
 		s.renderNeCapSecurityError(w, r, s.translatorFor(r).T("web.login.error"))
 		return
 	}
@@ -317,7 +330,11 @@ func (s *Server) handleNeCapReauth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.limiter.reset(ip)
-		s.storeNeCapAdmin(w, r, challenge.PendingToken, challenge.UserID)
+		method := challenge.Method
+		if method == "" {
+			method = "password"
+		}
+		s.storeNeCapAdmin(w, r, challenge.PendingToken, challenge.UserID, method, challenge.FactorID, requestID)
 		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
@@ -326,29 +343,33 @@ func (s *Server) handleNeCapReauth(w http.ResponseWriter, r *http.Request) {
 		s.renderNeCapSecurityError(w, r, "请输入 TOTP 或恢复码")
 		return
 	}
+	attemptedMethod := "totp"
 	if methodMap(challenge.Methods)["totp"] {
 		var result necapCompleteResponse
 		if err := s.necapCall(r.Context(), "/v1/auth/totp", map[string]any{
-			"pendingToken": challenge.PendingToken, "code": code,
+			"pendingToken": challenge.PendingToken, "code": code, "requestId": requestID,
 		}, &result); err == nil && result.Complete && result.ManagementToken != "" {
 			s.limiter.reset(ip)
-			s.storeNeCapAdmin(w, r, result.ManagementToken, result.UserID)
+			s.storeNeCapAdmin(w, r, result.ManagementToken, result.UserID, result.Method, result.FactorID, requestID)
 			s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 			return
 		}
 	}
 	if methodMap(challenge.Methods)["recovery"] {
+		attemptedMethod = "recovery"
 		var result necapCompleteResponse
 		if err := s.necapCall(r.Context(), "/v1/auth/recovery", map[string]any{
-			"pendingToken": challenge.PendingToken, "code": code,
+			"pendingToken": challenge.PendingToken, "code": code, "requestId": requestID,
 		}, &result); err == nil && result.Complete && result.ManagementToken != "" {
 			s.limiter.reset(ip)
-			s.storeNeCapAdmin(w, r, result.ManagementToken, result.UserID)
+			s.storeNeCapAdmin(w, r, result.ManagementToken, result.UserID, result.Method, result.FactorID, requestID)
 			s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 			return
 		}
 	}
 	s.limiter.fail(ip, s.now())
+	s.audit.logEvent("auth.reauth", audit.OutcomeFailure,
+		auditAuthFields(ip, "", "", attemptedMethod, "", requestID), nil)
 	s.renderNeCapSecurityError(w, r, s.translatorFor(r).T("web.login.2fa.error"))
 }
 
@@ -375,11 +396,14 @@ func (s *Server) handleNeCapReauthPasskeyBegin(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "rate_limited"})
 		return
 	}
+	requestID := randomToken(16)
 	var challenge necapChallengeResponse
 	if err := s.necapCall(r.Context(), "/v1/auth/password", map[string]any{
-		"username": s.necapUsername, "password": request.Password, "reauth": true,
+		"username": s.necapUsername, "password": request.Password, "reauth": true, "requestId": requestID,
 	}, &challenge); err != nil {
 		s.limiter.fail(ip, s.now())
+		s.audit.logEvent("auth.reauth", audit.OutcomeFailure,
+			auditAuthFields(ip, "", "", "password", "", requestID), nil)
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_password"})
 		return
 	}
@@ -398,7 +422,7 @@ func (s *Server) handleNeCapReauthPasskeyBegin(w http.ResponseWriter, r *http.Re
 	}
 	var options map[string]json.RawMessage
 	if err := s.necapCall(r.Context(), "/v1/auth/passkey/begin", map[string]any{
-		"pendingToken": challenge.PendingToken,
+		"pendingToken": challenge.PendingToken, "requestId": requestID,
 	}, &options); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "passkey_begin_failed"})
 		return
@@ -406,7 +430,7 @@ func (s *Server) handleNeCapReauthPasskeyBegin(w http.ResponseWriter, r *http.Re
 	s.pendingMu.Lock()
 	s.necapReauths[sessionID] = necapReauthPending{
 		PendingToken: challenge.PendingToken, UserID: challenge.UserID, Tab: tab,
-		Expires: s.now().Add(5 * time.Minute),
+		RequestID: requestID, Expires: s.now().Add(5 * time.Minute),
 	}
 	s.pendingMu.Unlock()
 	options["redirect"] = json.RawMessage(strconv.Quote("/settings/security/" + tab))
@@ -444,12 +468,15 @@ func (s *Server) handleNeCapReauthPasskeyFinish(w http.ResponseWriter, r *http.R
 	var result necapCompleteResponse
 	if err := s.necapCall(r.Context(), "/v1/auth/passkey/finish", map[string]any{
 		"pendingToken": pending.PendingToken, "challengeId": request.ChallengeID, "response": request.Response,
+		"requestId": pending.RequestID,
 	}, &result); err != nil || !result.Complete || result.ManagementToken == "" {
 		s.limiter.fail(clientIP(r), s.now())
+		s.audit.logEvent("auth.reauth", audit.OutcomeFailure,
+			auditAuthFields(clientIP(r), "", "", "passkey", "", pending.RequestID), nil)
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_passkey"})
 		return
 	}
-	s.storeNeCapAdmin(w, r, result.ManagementToken, result.UserID)
+	s.storeNeCapAdmin(w, r, result.ManagementToken, result.UserID, result.Method, result.FactorID, pending.RequestID)
 	s.pendingMu.Lock()
 	delete(s.necapReauths, sessionID)
 	s.pendingMu.Unlock()
@@ -457,7 +484,33 @@ func (s *Server) handleNeCapReauthPasskeyFinish(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": "/settings/security/" + pending.Tab})
 }
 
-func (s *Server) storeNeCapAdmin(w http.ResponseWriter, r *http.Request, token, userID string) {
+func (s *Server) setNeCapAuditID(r *http.Request, purpose, id string) {
+	sessionID, ok := s.necapSessionID(r)
+	if !ok || id == "" {
+		return
+	}
+	s.pendingMu.Lock()
+	s.necapAuditIDs[purpose+":"+sessionID] = necapAuditID{ID: id, Expires: s.now().Add(5 * time.Minute)}
+	s.pendingMu.Unlock()
+}
+
+func (s *Server) takeNeCapAuditID(r *http.Request, purpose string) string {
+	sessionID, ok := s.necapSessionID(r)
+	if !ok {
+		return ""
+	}
+	key := purpose + ":" + sessionID
+	s.pendingMu.Lock()
+	entry, exists := s.necapAuditIDs[key]
+	delete(s.necapAuditIDs, key)
+	s.pendingMu.Unlock()
+	if !exists || s.now().After(entry.Expires) {
+		return ""
+	}
+	return entry.ID
+}
+
+func (s *Server) storeNeCapAdmin(w http.ResponseWriter, r *http.Request, token, userID, method, factorID, requestID string) {
 	claims, ok := sessionClaimsFrom(r.Context())
 	if !ok {
 		return
@@ -466,7 +519,11 @@ func (s *Server) storeNeCapAdmin(w http.ResponseWriter, r *http.Request, token, 
 	s.necapUsers[claims.ID] = userID
 	s.necapAdmins[claims.ID] = necapAdminGrant{Token: token, UserID: userID, Expires: s.now().Add(5 * time.Minute)}
 	s.pendingMu.Unlock()
-	s.audit.log("necap.reauth.success", clientIP(r), "", "")
+	if method == "" {
+		method = "password"
+	}
+	s.audit.logEvent("auth.reauth", audit.OutcomeSuccess,
+		auditAuthFields(clientIP(r), claims.ClientCN, userID, method, factorID, requestID), nil)
 }
 
 func (s *Server) renderNeCapSecurityError(w http.ResponseWriter, r *http.Request, message string) {
@@ -498,7 +555,9 @@ func (s *Server) handleNeCapPasskeyBegin(w http.ResponseWriter, r *http.Request)
 		Label string `json:"label"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&request)
-	response, err := s.necapPasskeyBegin(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(request.Label))
+	requestID := randomToken(16)
+	s.setNeCapAuditID(r, "passkey-enroll", requestID)
+	response, err := s.necapPasskeyBegin(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(request.Label), requestID)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "passkey_begin_failed"})
 		return
@@ -526,12 +585,19 @@ func (s *Server) handleNeCapPasskeyFinish(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
 		return
 	}
-	result, err := s.necapPasskeyFinish(r.Context(), admin.Token, admin.UserID, request.ChallengeID, request.Response, strings.TrimSpace(request.Label))
+	requestID := s.takeNeCapAuditID(r, "passkey-enroll")
+	if requestID == "" {
+		requestID = randomToken(16)
+	}
+	result, err := s.necapPasskeyFinish(r.Context(), admin.Token, admin.UserID, request.ChallengeID, requestID, request.Response, strings.TrimSpace(request.Label))
 	if err != nil {
+		s.audit.logEvent("factor.passkey.register", audit.OutcomeFailure,
+			auditFactorFields(clientIP(r), admin.UserID, "passkey", "", requestID), nil)
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "passkey_finish_failed"})
 		return
 	}
-	s.audit.log("necap.factor.passkey_register", clientIP(r), "", "")
+	s.audit.logEvent("factor.passkey.register", audit.OutcomeSuccess,
+		auditFactorFields(clientIP(r), admin.UserID, "passkey", result.FactorID, requestID), nil)
 	s.setNeCapRecoveryFlash(r, result.RecoveryCodes)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": "/settings/security/passkey?recovery=1&changed=1"})
 }
@@ -551,11 +617,16 @@ func (s *Server) handleNeCapPasskeyDelete(w http.ResponseWriter, r *http.Request
 		s.renderNeCapSecurityError(w, r, "Passkey ID 为空")
 		return
 	}
-	if err := s.necapPasskeyDelete(r.Context(), admin.Token, admin.UserID, id); err != nil {
+	requestID := randomToken(16)
+	factorID, err := s.necapPasskeyDelete(r.Context(), admin.Token, admin.UserID, id, requestID)
+	if err != nil {
+		s.audit.logEvent("factor.passkey.delete", audit.OutcomeFailure,
+			auditFactorFields(clientIP(r), admin.UserID, "passkey", factorID, requestID), nil)
 		s.redirectNeCapFactorError(w, r, "passkey")
 		return
 	}
-	s.audit.log("necap.factor.passkey_delete", clientIP(r), "", "")
+	s.audit.logEvent("factor.passkey.delete", audit.OutcomeSuccess,
+		auditFactorFields(clientIP(r), admin.UserID, "passkey", factorID, requestID), nil)
 	s.redirectNeCapFactorChanged(w, r, "passkey")
 }
 
@@ -569,11 +640,16 @@ func (s *Server) handleNeCapTOTPRename(w http.ResponseWriter, r *http.Request) {
 		s.redirectNeCapSecurity(w, r, "totp")
 		return
 	}
-	if err := s.necapTOTPRename(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(r.FormValue("id")), strings.TrimSpace(r.FormValue("label"))); err != nil {
+	requestID := randomToken(16)
+	factorID, err := s.necapTOTPRename(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(r.FormValue("id")), strings.TrimSpace(r.FormValue("label")), requestID)
+	if err != nil {
+		s.audit.logEvent("factor.totp.rename", audit.OutcomeFailure,
+			auditFactorFields(clientIP(r), admin.UserID, "totp", factorID, requestID), nil)
 		s.renderNeCapSecurityError(w, r, "TOTP 重命名失败")
 		return
 	}
-	s.audit.log("necap.factor.totp_rename", clientIP(r), "", "")
+	s.audit.logEvent("factor.totp.rename", audit.OutcomeSuccess,
+		auditFactorFields(clientIP(r), admin.UserID, "totp", factorID, requestID), nil)
 	s.redirectNeCapSecurity(w, r, "totp")
 }
 
@@ -587,11 +663,16 @@ func (s *Server) handleNeCapPasskeyRename(w http.ResponseWriter, r *http.Request
 		s.redirectNeCapSecurity(w, r, "passkey")
 		return
 	}
-	if err := s.necapPasskeyRename(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(r.FormValue("id")), strings.TrimSpace(r.FormValue("label"))); err != nil {
+	requestID := randomToken(16)
+	factorID, err := s.necapPasskeyRename(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(r.FormValue("id")), strings.TrimSpace(r.FormValue("label")), requestID)
+	if err != nil {
+		s.audit.logEvent("factor.passkey.rename", audit.OutcomeFailure,
+			auditFactorFields(clientIP(r), admin.UserID, "passkey", factorID, requestID), nil)
 		s.renderNeCapSecurityError(w, r, "Passkey 重命名失败")
 		return
 	}
-	s.audit.log("necap.factor.passkey_rename", clientIP(r), "", "")
+	s.audit.logEvent("factor.passkey.rename", audit.OutcomeSuccess,
+		auditFactorFields(clientIP(r), admin.UserID, "passkey", factorID, requestID), nil)
 	s.redirectNeCapSecurity(w, r, "passkey")
 }
 
@@ -624,14 +705,22 @@ func (s *Server) handleNeCapTOTPBegin(w http.ResponseWriter, r *http.Request) {
 		s.renderNeCapTOTPError(w, r, "重新注册 TOTP 前必须确认旧验证器会立即失效")
 		return
 	}
-	enrollment, err := s.necapTOTPBegin(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(r.FormValue("label")))
+	requestID := randomToken(16)
+	enrollment, err := s.necapTOTPBegin(r.Context(), admin.Token, admin.UserID, strings.TrimSpace(r.FormValue("label")), requestID)
 	if err != nil || enrollment.ChallengeID == "" {
+		s.audit.logEvent("factor.totp.begin", audit.OutcomeFailure,
+			auditFactorFields(clientIP(r), admin.UserID, "totp", "", requestID), nil)
 		s.renderNeCapSecurityError(w, r, "无法开始 TOTP 注册")
 		return
 	}
 	s.pendingMu.Lock()
-	s.necapSetups[admin.UserID] = necapSetup{AdminToken: admin.Token, UserID: admin.UserID, ChallengeID: enrollment.ChallengeID, URI: enrollment.URI, Expires: s.now().Add(5 * time.Minute)}
+	s.necapSetups[admin.UserID] = necapSetup{
+		AdminToken: admin.Token, UserID: admin.UserID, ChallengeID: enrollment.ChallengeID,
+		FactorID: enrollment.ID, URI: enrollment.URI, RequestID: requestID, Expires: s.now().Add(5 * time.Minute),
+	}
 	s.pendingMu.Unlock()
+	s.audit.logEvent("factor.totp.begin", audit.OutcomeSuccess,
+		auditFactorFields(clientIP(r), admin.UserID, "totp", enrollment.ID, requestID), nil)
 	s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 }
 
@@ -668,15 +757,22 @@ func (s *Server) handleNeCapTOTPFinish(w http.ResponseWriter, r *http.Request) {
 		s.renderNeCapSecurityError(w, r, "TOTP 注册已过期")
 		return
 	}
-	response, err := s.necapTOTPFinish(r.Context(), admin.Token, admin.UserID, setup.ChallengeID, strings.TrimSpace(r.FormValue("code")))
+	response, err := s.necapTOTPFinish(r.Context(), admin.Token, admin.UserID, setup.ChallengeID, strings.TrimSpace(r.FormValue("code")), setup.RequestID)
 	if err != nil {
+		s.audit.logEvent("factor.totp.register", audit.OutcomeFailure,
+			auditFactorFields(clientIP(r), admin.UserID, "totp", setup.FactorID, setup.RequestID), nil)
 		s.renderNeCapSecurityError(w, r, "TOTP 验证失败")
 		return
 	}
 	s.pendingMu.Lock()
 	delete(s.necapSetups, admin.UserID)
 	s.pendingMu.Unlock()
-	s.audit.log("necap.factor.totp_register", clientIP(r), "", "")
+	factorID := response.FactorID
+	if factorID == "" {
+		factorID = setup.FactorID
+	}
+	s.audit.logEvent("factor.totp.register", audit.OutcomeSuccess,
+		auditFactorFields(clientIP(r), admin.UserID, "totp", factorID, setup.RequestID), nil)
 	s.setNeCapRecoveryFlash(r, response.RecoveryCodes)
 	s.redirectNeCapFactorChanged(w, r, "totp")
 }
@@ -691,11 +787,16 @@ func (s *Server) handleNeCapTOTPDelete(w http.ResponseWriter, r *http.Request) {
 		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
-	if err := s.necapTOTPDelete(r.Context(), admin.Token, admin.UserID); err != nil {
+	requestID := randomToken(16)
+	factorID, err := s.necapTOTPDelete(r.Context(), admin.Token, admin.UserID, requestID)
+	if err != nil {
+		s.audit.logEvent("factor.totp.delete", audit.OutcomeFailure,
+			auditFactorFields(clientIP(r), admin.UserID, "totp", factorID, requestID), nil)
 		s.redirectNeCapFactorError(w, r, "totp")
 		return
 	}
-	s.audit.log("necap.factor.totp_delete", clientIP(r), "", "")
+	s.audit.logEvent("factor.totp.delete", audit.OutcomeSuccess,
+		auditFactorFields(clientIP(r), admin.UserID, "totp", factorID, requestID), nil)
 	s.redirectNeCapFactorChanged(w, r, "totp")
 }
 
@@ -768,9 +869,12 @@ func (s *Server) handleNeCapPolicyVerifyTOTP(w http.ResponseWriter, r *http.Requ
 		s.renderNeCapPolicyError(w, r, "请输入当前 TOTP 验证码")
 		return
 	}
-	if err := s.necapTOTPVerify(r.Context(), admin.Token, admin.UserID, code); err != nil {
+	requestID := randomToken(16)
+	factorID, err := s.necapTOTPVerify(r.Context(), admin.Token, admin.UserID, code, requestID)
+	if err != nil {
 		s.proofLimiter.fail(limitKey, s.now())
-		s.audit.log("necap.policy.totp_failed", clientIP(r), "", "")
+		s.audit.logEvent("factor.totp.verify", audit.OutcomeFailure,
+			auditFactorFields(clientIP(r), admin.UserID, "totp", factorID, requestID), nil)
 		if async {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "TOTP 验证失败；请确认验证器时间正确"})
 			return
@@ -780,7 +884,8 @@ func (s *Server) handleNeCapPolicyVerifyTOTP(w http.ResponseWriter, r *http.Requ
 	}
 	s.proofLimiter.reset(limitKey)
 	s.markNeCapPolicyProof(r, "totp")
-	s.audit.log("necap.policy.totp_verified", clientIP(r), "", "")
+	s.audit.logEvent("factor.totp.verify", audit.OutcomeSuccess,
+		auditFactorFields(clientIP(r), admin.UserID, "totp", factorID, requestID), nil)
 	if async {
 		s.writeNeCapPolicyProof(w, r)
 		return
@@ -798,7 +903,9 @@ func (s *Server) handleNeCapPolicyVerifyPasskeyBegin(w http.ResponseWriter, r *h
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "reauth_required"})
 		return
 	}
-	response, err := s.necapPasskeyVerifyBegin(r.Context(), admin.Token, admin.UserID)
+	requestID := randomToken(16)
+	s.setNeCapAuditID(r, "policy-passkey", requestID)
+	response, err := s.necapPasskeyVerifyBegin(r.Context(), admin.Token, admin.UserID, requestID)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "passkey_verify_begin_failed"})
 		return
@@ -824,11 +931,20 @@ func (s *Server) handleNeCapPolicyVerifyPasskeyFinish(w http.ResponseWriter, r *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
 		return
 	}
-	if err := s.necapPasskeyVerifyFinish(r.Context(), admin.Token, admin.UserID, request.ChallengeID, request.Response); err != nil {
+	requestID := s.takeNeCapAuditID(r, "policy-passkey")
+	if requestID == "" {
+		requestID = randomToken(16)
+	}
+	factorID, err := s.necapPasskeyVerifyFinish(r.Context(), admin.Token, admin.UserID, request.ChallengeID, requestID, request.Response)
+	if err != nil {
+		s.audit.logEvent("factor.passkey.verify", audit.OutcomeFailure,
+			auditFactorFields(clientIP(r), admin.UserID, "passkey", factorID, requestID), nil)
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_passkey"})
 		return
 	}
 	s.markNeCapPolicyProof(r, "passkey")
+	s.audit.logEvent("factor.passkey.verify", audit.OutcomeSuccess,
+		auditFactorFields(clientIP(r), admin.UserID, "passkey", factorID, requestID), nil)
 	s.writeNeCapPolicyProof(w, r)
 }
 
@@ -861,11 +977,17 @@ func (s *Server) handleNeCapPolicy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.necapCall(r.Context(), "/v1/factors/policy", map[string]any{"token": admin.Token, "userId": admin.UserID, "mode": mode}, nil); err != nil {
+	requestID := randomToken(16)
+	if err := s.necapCall(r.Context(), "/v1/factors/policy", map[string]any{
+		"token": admin.Token, "userId": admin.UserID, "mode": mode, "requestId": requestID,
+	}, nil); err != nil {
+		s.audit.logTarget("policy.change", audit.OutcomeFailure,
+			auditFields{IP: clientIP(r), UserID: admin.UserID, RequestID: requestID}, "policy", mode, nil)
 		s.renderNeCapPolicyError(w, r, "策略更新失败；请先注册并验证对应因素")
 		return
 	}
-	s.audit.log("necap.policy.change", clientIP(r), "", "mode="+mode)
+	s.audit.logTarget("policy.change", audit.OutcomeSuccess,
+		auditFields{IP: clientIP(r), UserID: admin.UserID, RequestID: requestID}, "policy", mode, nil)
 	if sessionID, ok := s.necapSessionID(r); ok {
 		s.pendingMu.Lock()
 		delete(s.necapPolicyProofs, sessionID)
@@ -884,12 +1006,16 @@ func (s *Server) handleNeCapRecoveryRegenerate(w http.ResponseWriter, r *http.Re
 		s.redirectNeCapSecurity(w, r, necapTabFromRequest(r))
 		return
 	}
-	codes, err := s.necapRecoveryRegenerate(r.Context(), admin.Token, admin.UserID)
+	requestID := randomToken(16)
+	codes, err := s.necapRecoveryRegenerate(r.Context(), admin.Token, admin.UserID, requestID)
 	if err != nil {
+		s.audit.logEvent("factor.recovery.regenerate", audit.OutcomeFailure,
+			auditFields{IP: clientIP(r), UserID: admin.UserID, RequestID: requestID}, nil)
 		s.renderNeCapSecurityError(w, r, "生成恢复码失败")
 		return
 	}
-	s.audit.log("necap.recovery.regenerate", clientIP(r), "", "")
+	s.audit.logEvent("factor.recovery.regenerate", audit.OutcomeSuccess,
+		auditFields{IP: clientIP(r), UserID: admin.UserID, RequestID: requestID}, nil)
 	s.setNeCapRecoveryFlash(r, codes)
 	s.redirectNeCapSecurity(w, r, "recovery")
 }

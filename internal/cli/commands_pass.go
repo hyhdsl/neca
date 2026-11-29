@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/helper"
 	"github.com/hyhdsl/neca/internal/i18n"
 )
@@ -315,6 +316,14 @@ func passPrompt(env Env, label string) (string, error) {
 }
 
 func passNeCap(ctx context.Context, path string, payload any, out any) error {
+	if fields, ok := payload.(map[string]any); ok {
+		if _, exists := fields["origin"]; !exists {
+			fields["origin"] = "cli"
+		}
+		if _, exists := fields["requestId"]; !exists {
+			fields["requestId"] = audit.NewRequestID()
+		}
+	}
 	client := helper.NewClient(helperSocketPath())
 	status, body, err := client.NeCap(ctx, path, payload)
 	if err != nil {

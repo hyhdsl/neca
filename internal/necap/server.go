@@ -14,15 +14,26 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/hyhdsl/neca/internal/audit"
 )
 
 type Server struct {
-	auth *AuthService
-	now  func() time.Time
+	auth  *AuthService
+	now   func() time.Time
+	audit *audit.Logger
 }
 
 func NewServer(auth *AuthService) *Server {
-	return &Server{auth: auth, now: time.Now}
+	return NewServerWithAudit(auth, nil)
+}
+
+// NewServerWithAudit 使用注入的审计写入器；nil 表示丢弃审计（测试/未配置）。
+func NewServerWithAudit(auth *AuthService, logger *audit.Logger) *Server {
+	if logger == nil {
+		logger = audit.NewLogger(nil)
+	}
+	return &Server{auth: auth, now: time.Now, audit: logger}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -56,9 +67,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 type passwordRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Reauth   bool   `json:"reauth"`
+	Username  string `json:"username"`
+	Password  string `json:"password"`
+	Reauth    bool   `json:"reauth"`
+	RequestID string `json:"requestId"`
+	Origin    string `json:"origin"`
 }
 
 func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
@@ -66,16 +79,27 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
 	var challenge *LoginChallenge
 	var err error
+	event := "auth.login"
 	if req.Reauth {
-		challenge, err = s.auth.BeginReauth(r.Context(), req.Username, req.Password)
+		event = "auth.reauth"
+		challenge, err = s.auth.BeginReauthMeta(r.Context(), req.Username, req.Password, requestID, origin)
 	} else {
-		challenge, err = s.auth.AuthenticatePassword(r.Context(), req.Username, req.Password)
+		challenge, err = s.auth.AuthenticatePasswordMeta(r.Context(), req.Username, req.Password, requestID, origin)
 	}
 	if err != nil {
+		s.auditEvent(event, audit.OutcomeFailure, requestID, origin, "", string(MethodPassword), "", "", "", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
+	}
+	if req.Reauth && challenge.Complete {
+		s.auditEvent("auth.reauth", audit.OutcomeSuccess, requestID, origin, challenge.UserID, string(MethodPassword), "", "", "", "", "", nil)
+	} else if challenge.Complete {
+		s.auditEvent("auth.login", audit.OutcomeSuccess, requestID, origin, challenge.UserID, string(MethodPassword), "", "", "", "", "", nil)
+	} else {
+		s.auditEvent("auth.primary", audit.OutcomeSuccess, requestID, origin, challenge.UserID, string(MethodPassword), "", "", "", "", "", nil)
 	}
 	writeJSON(w, http.StatusOK, challenge)
 }
@@ -85,6 +109,8 @@ type factorRequest struct {
 	Code         string          `json:"code"`
 	ChallengeID  string          `json:"challengeId"`
 	Response     json.RawMessage `json:"response"`
+	RequestID    string          `json:"requestId"`
+	Origin       string          `json:"origin"`
 }
 
 func (s *Server) handleTOTP(w http.ResponseWriter, r *http.Request) {
@@ -92,11 +118,14 @@ func (s *Server) handleTOTP(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
 	result, grant, err := s.auth.CompleteTOTP(r.Context(), req.PendingToken, req.Code)
 	if err != nil {
+		s.auditEvent("auth.factor", audit.OutcomeFailure, requestID, origin, "", string(MethodTOTP), "", "", "", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
+	s.auditCompletion(result, grant, requestID, origin)
 	writeAuthCompletion(w, result, grant)
 }
 
@@ -105,11 +134,14 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
 	result, grant, err := s.auth.CompleteRecovery(r.Context(), req.PendingToken, req.Code)
 	if err != nil {
+		s.auditEvent("auth.factor", audit.OutcomeFailure, requestID, origin, "", string(MethodRecovery), "", "", "", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
+	s.auditCompletion(result, grant, requestID, origin)
 	writeAuthCompletion(w, result, grant)
 }
 
@@ -131,11 +163,14 @@ func (s *Server) handlePasskeyFinish(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
 	result, grant, err := s.auth.FinishPasskey(r.Context(), req.PendingToken, req.ChallengeID, req.Response)
 	if err != nil {
+		s.auditEvent("auth.factor", audit.OutcomeFailure, requestID, origin, "", string(MethodPasskey), "", "", "", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
+	s.auditCompletion(result, grant, requestID, origin)
 	writeAuthCompletion(w, result, grant)
 }
 
@@ -148,6 +183,8 @@ type managementRequest struct {
 	ID          string          `json:"id"`
 	Response    json.RawMessage `json:"response"`
 	Mode        string          `json:"mode"`
+	RequestID   string          `json:"requestId"`
+	Origin      string          `json:"origin"`
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -172,11 +209,14 @@ func (s *Server) handleTOTPBegin(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
 	enrollment, err := s.auth.BeginTOTPEnrollment(r.Context(), req.Token, req.UserID, req.Label)
 	if err != nil {
+		s.auditEvent("factor.totp.begin", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "totp", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
+	s.auditEvent("factor.totp.begin", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "", "", "totp", "", "", nil)
 	writeJSON(w, http.StatusOK, enrollment)
 }
 
@@ -185,12 +225,15 @@ func (s *Server) handleTOTPFinish(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	codes, err := s.auth.FinishTOTPEnrollment(r.Context(), req.Token, req.UserID, req.ChallengeID, req.Code)
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
+	codes, factorID, err := s.auth.FinishTOTPEnrollmentID(r.Context(), req.Token, req.UserID, req.ChallengeID, req.Code)
 	if err != nil {
+		s.auditEvent("factor.totp.register", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "totp", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"recoveryCodes": codes})
+	s.auditEvent("factor.totp.register", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "totp", factorID, "totp", factorID, "", nil)
+	writeJSON(w, http.StatusOK, map[string]any{"recoveryCodes": codes, "factorId": factorID})
 }
 
 func (s *Server) handlePasskeyList(w http.ResponseWriter, r *http.Request) {
@@ -211,11 +254,14 @@ func (s *Server) handlePasskeyEnrollBegin(w http.ResponseWriter, r *http.Request
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
 	options, challengeID, err := s.auth.BeginPasskeyEnrollment(r.Context(), req.Token, req.UserID, req.Label)
 	if err != nil {
+		s.auditEvent("factor.passkey.begin", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "passkey", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
+	s.auditEvent("factor.passkey.begin", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "", "", "passkey", "", "", nil)
 	writeJSON(w, http.StatusOK, map[string]any{"challengeId": challengeID, "options": options})
 }
 
@@ -224,12 +270,15 @@ func (s *Server) handlePasskeyEnrollFinish(w http.ResponseWriter, r *http.Reques
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	codes, err := s.auth.FinishPasskeyEnrollment(r.Context(), req.Token, req.UserID, req.ChallengeID, req.Response, req.Label)
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
+	codes, factorID, err := s.auth.FinishPasskeyEnrollmentID(r.Context(), req.Token, req.UserID, req.ChallengeID, req.Response, req.Label)
 	if err != nil {
+		s.auditEvent("factor.passkey.register", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "passkey", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"recoveryCodes": codes})
+	s.auditEvent("factor.passkey.register", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "passkey", factorID, "passkey", factorID, "", nil)
+	writeJSON(w, http.StatusOK, map[string]any{"recoveryCodes": codes, "factorId": factorID})
 }
 
 func (s *Server) handleTOTPVerify(w http.ResponseWriter, r *http.Request) {
@@ -237,11 +286,15 @@ func (s *Server) handleTOTPVerify(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := s.auth.VerifyTOTPWithManagement(r.Context(), req.Token, req.UserID, req.Code); err != nil {
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
+	factorID, err := s.auth.VerifyTOTPWithManagementID(r.Context(), req.Token, req.UserID, req.Code)
+	if err != nil {
+		s.auditEvent("factor.totp.verify", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "totp", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.auditEvent("factor.totp.verify", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "totp", factorID, "totp", factorID, "", nil)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "factorId": factorID})
 }
 
 func (s *Server) handlePasskeyVerifyBegin(w http.ResponseWriter, r *http.Request) {
@@ -262,11 +315,15 @@ func (s *Server) handlePasskeyVerifyFinish(w http.ResponseWriter, r *http.Reques
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := s.auth.FinishPasskeyVerification(r.Context(), req.Token, req.UserID, req.ChallengeID, req.Response); err != nil {
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
+	factorID, err := s.auth.FinishPasskeyVerificationID(r.Context(), req.Token, req.UserID, req.ChallengeID, req.Response)
+	if err != nil {
+		s.auditEvent("factor.passkey.verify", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "passkey", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.auditEvent("factor.passkey.verify", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "passkey", factorID, "passkey", factorID, "", nil)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "factorId": factorID})
 }
 
 func (s *Server) handleTOTPRename(w http.ResponseWriter, r *http.Request) {
@@ -274,11 +331,14 @@ func (s *Server) handleTOTPRename(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
 	if err := s.auth.RenameTOTPWithManagement(r.Context(), req.Token, req.UserID, req.ID, req.Label); err != nil {
+		s.auditEvent("factor.totp.rename", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "totp", req.ID, auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.auditEvent("factor.totp.rename", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "totp", req.ID, "totp", req.ID, "", nil)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "factorId": req.ID})
 }
 
 func (s *Server) handleTOTPDelete(w http.ResponseWriter, r *http.Request) {
@@ -286,11 +346,15 @@ func (s *Server) handleTOTPDelete(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := s.auth.DeleteTOTPWithManagement(r.Context(), req.Token, req.UserID); err != nil {
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
+	factorID, err := s.auth.DeleteTOTPWithManagementID(r.Context(), req.Token, req.UserID)
+	if err != nil {
+		s.auditEvent("factor.totp.delete", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "totp", factorID, auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.auditEvent("factor.totp.delete", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "totp", factorID, "totp", factorID, "", nil)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "factorId": factorID})
 }
 
 func (s *Server) handlePasskeyRename(w http.ResponseWriter, r *http.Request) {
@@ -298,16 +362,21 @@ func (s *Server) handlePasskeyRename(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
 	id, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(req.ID))
 	if err != nil || len(id) == 0 {
+		s.auditEvent("factor.passkey.rename", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "passkey", "", "invalid_factor_id", nil)
 		writeAuthError(w, fmt.Errorf("Passkey ID 非法"))
 		return
 	}
-	if err := s.auth.RenamePasskeyWithManagement(r.Context(), req.Token, req.UserID, id, req.Label); err != nil {
+	publicID, err := s.auth.RenamePasskeyWithManagementID(r.Context(), req.Token, req.UserID, id, req.Label)
+	if err != nil {
+		s.auditEvent("factor.passkey.rename", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "passkey", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.auditEvent("factor.passkey.rename", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "passkey", publicID, "passkey", publicID, "", nil)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "factorId": publicID})
 }
 
 func (s *Server) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
@@ -315,16 +384,21 @@ func (s *Server) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
 	id, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(req.ID))
 	if err != nil || len(id) == 0 {
+		s.auditEvent("factor.passkey.delete", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "passkey", "", "invalid_factor_id", nil)
 		writeAuthError(w, fmt.Errorf("Passkey ID 非法"))
 		return
 	}
-	if err := s.auth.DeletePasskeyWithManagement(r.Context(), req.Token, req.UserID, id); err != nil {
+	publicID, err := s.auth.DeletePasskeyWithManagementID(r.Context(), req.Token, req.UserID, id)
+	if err != nil {
+		s.auditEvent("factor.passkey.delete", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "passkey", publicID, auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.auditEvent("factor.passkey.delete", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "passkey", publicID, "passkey", publicID, "", nil)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "factorId": publicID})
 }
 
 func (s *Server) handleRecoveryRegenerate(w http.ResponseWriter, r *http.Request) {
@@ -332,11 +406,14 @@ func (s *Server) handleRecoveryRegenerate(w http.ResponseWriter, r *http.Request
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
 	codes, err := s.auth.RegenerateRecoveryCodes(r.Context(), req.Token, req.UserID)
 	if err != nil {
+		s.auditEvent("factor.recovery.regenerate", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "recovery", "", auditErrorReason(err), nil)
 		writeAuthError(w, err)
 		return
 	}
+	s.auditEvent("factor.recovery.regenerate", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "", "", "recovery", "", "", nil)
 	writeJSON(w, http.StatusOK, map[string]any{"recoveryCodes": codes})
 }
 
@@ -345,10 +422,14 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := s.auth.SetPolicyWithManagement(r.Context(), req.Token, req.UserID, PolicyMode(strings.TrimSpace(req.Mode))); err != nil {
+	requestID, origin := newAuditMeta(req.RequestID, req.Origin)
+	mode := strings.TrimSpace(req.Mode)
+	if err := s.auth.SetPolicyWithManagement(r.Context(), req.Token, req.UserID, PolicyMode(mode)); err != nil {
+		s.auditEvent("policy.change", audit.OutcomeFailure, requestID, origin, req.UserID, "", "", "", "policy", mode, auditErrorReason(err), map[string]string{"mode": mode})
 		writeAuthError(w, err)
 		return
 	}
+	s.auditEvent("policy.change", audit.OutcomeSuccess, requestID, origin, req.UserID, "", "", "", "policy", mode, "", map[string]string{"mode": mode})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -404,11 +485,16 @@ func writeAuthCompletion(w http.ResponseWriter, result *AuthResult, grant *Manag
 		response["userId"] = result.UserID
 		response["username"] = result.Username
 		response["method"] = result.Method
+		response["factorId"] = result.FactorID
+		response["requestId"] = result.RequestID
 	}
 	if grant != nil {
 		response["complete"] = true
 		response["managementToken"] = grant.Token
 		response["userId"] = grant.UserID
+		response["method"] = grant.Method
+		response["factorId"] = grant.FactorID
+		response["requestId"] = grant.RequestID
 		response["expires"] = grant.Expires
 	}
 	writeJSON(w, http.StatusOK, response)

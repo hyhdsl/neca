@@ -135,9 +135,11 @@ func (s *WebAuthnService) FinishRegistration(ctx context.Context, userID, challe
 		ID: credential.ID, RPID: s.cfg.RPID, UserID: userID,
 		CredentialJSON: encoded, Label: label,
 	}
-	if err := s.store.PutPasskey(ctx, record); err != nil {
+	publicID, err := s.store.PutPasskeyWithID(ctx, record)
+	if err != nil {
 		return nil, err
 	}
+	record.PublicID = publicID
 	return &record, nil
 }
 
@@ -160,35 +162,39 @@ func (s *WebAuthnService) BeginLogin(ctx context.Context, userID string) (*proto
 	return assertion, challengeID, nil
 }
 
-func (s *WebAuthnService) FinishLogin(ctx context.Context, userID, challengeID string, body []byte) error {
+func (s *WebAuthnService) FinishLogin(ctx context.Context, userID, challengeID string, body []byte) (string, error) {
 	session, ok := s.challenges.Take(challengeID, userID, "login")
 	if !ok {
-		return fmt.Errorf("Passkey 登录 challenge 无效或已过期")
+		return "", fmt.Errorf("Passkey 登录 challenge 无效或已过期")
 	}
 	user, err := s.loadUser(ctx, userID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	request, err := ceremonyRequest(ctx, body)
 	if err != nil {
-		return err
+		return "", err
 	}
 	credential, err := s.rp.FinishLogin(user, session, request)
 	if err != nil {
-		return fmt.Errorf("完成 Passkey 登录: %w", err)
+		return "", fmt.Errorf("完成 Passkey 登录: %w", err)
 	}
 	encoded, err := json.Marshal(credential)
 	if err != nil {
-		return err
+		return "", err
 	}
 	record := PasskeyRecord{
 		ID: credential.ID, RPID: s.cfg.RPID, UserID: userID,
 		CredentialJSON: encoded, Label: "Passkey",
 	}
-	if err := s.store.PutPasskey(ctx, record); err != nil {
-		return err
+	publicID, err := s.store.PutPasskeyWithID(ctx, record)
+	if err != nil {
+		return "", err
 	}
-	return s.store.TouchPasskey(ctx, userID, credential.ID)
+	if err := s.store.TouchPasskey(ctx, userID, credential.ID); err != nil {
+		return "", err
+	}
+	return publicID, nil
 }
 
 func ceremonyRequest(ctx context.Context, body []byte) (*http.Request, error) {

@@ -68,6 +68,7 @@ type Server struct {
 	necapRecovery     map[string]necapRecoveryFlash
 	necapReauths      map[string]necapReauthPending
 	necapPolicyProofs map[string]necapPolicyProof
+	necapAuditIDs     map[string]necapAuditID
 	translator        *webTranslator
 	translators       map[string]*webTranslator
 	now               func() time.Time
@@ -147,7 +148,8 @@ func New(opts Options) (*Server, error) {
 		necapUsers: map[string]string{}, necapAdmins: map[string]necapAdminGrant{},
 		necapSetups: map[string]necapSetup{}, necapRecovery: map[string]necapRecoveryFlash{},
 		necapReauths: map[string]necapReauthPending{}, necapPolicyProofs: map[string]necapPolicyProof{},
-		translator: defaultTranslator, translators: translators,
+		necapAuditIDs: map[string]necapAuditID{},
+		translator:    defaultTranslator, translators: translators,
 		sessions: newSessionManager(opts.SessionKey, idle, now),
 		limiter:  newLoginLimiter(), proofLimiter: newLoginLimiter(), audit: newAuditLogger(opts.Audit), now: now,
 		templates: templates, static: http.FileServer(http.FS(staticFS)),

@@ -62,6 +62,18 @@ In Settings → Security you can re-authenticate, manage the single TOTP with a 
 
 Before changing to a TOTP or Passkey policy, verify the corresponding factor on the Policy page: enter a current TOTP code, or complete a Passkey assertion. Verification updates in place without reloading the page. Choosing Any requires both TOTP and Passkey proofs; one factor is rejected.
 
+## Audit log
+
+From v1.7, Web and necap write versioned JSONL audit records, one event per line with `schema: 1`. The Web file is selected by `NECA_WEB_AUDIT_LOG`; the necap file by `NECA_NECAP_AUDIT_LOG`, with rotation controlled by `NECA_NECAP_AUDIT_MAX_BYTES` (default 10485760) and `NECA_NECAP_AUDIT_KEEP` (default 5).
+
+~~~json
+{"schema":1,"ts":"2026-11-29T06:00:00Z","service":"necap","event":"auth.login","outcome":"success","actor":{"user_id":"..."},"method":"passkey","factor":{"type":"passkey","id":"..."},"source":{"origin":"web","request_id":"..."}}
+~~~
+
+Common events are `auth.primary`, `auth.login`, `auth.reauth`, `factor.*` and `policy.change`. `factor.id` contains only a public UUID or TOTP ID, never a WebAuthn credential ID; passwords, codes, recovery codes, private keys and public keys are never written. Web records IP/CN; necap is reached over a Unix socket, so it records only `origin` and `request_id` and does not invent an IP. Web and CLI generate and propagate requestId values; direct CLI operations are also recorded by necap.
+
+The necap audit file is mode 0600; the Web file uses the deployed `web-secrets` permissions (typically 0660). Write failures go to stderr and do not block login, so monitor stderr and the audit file. JSONL can be shipped to a log collector or SIEM; the program itself does not send network requests. An existing whitespace-separated Web audit file is renamed to `.legacy-<timestamp>` at startup when possible; if the directory is not writable, the old content is kept and JSONL is appended, so rotate it manually.
+
 ## CLI
 
 After root/helper access and re-authentication:

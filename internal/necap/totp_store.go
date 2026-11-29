@@ -61,51 +61,58 @@ func (s *Store) TOTPStatus(ctx context.Context, userID string) (TOTPFactor, bool
 	return factor, true, nil
 }
 
-// VerifyTOTP 校验并消费 counter；成功后 last_counter 前移，旧 counter 立即失效。
+// VerifyTOTP 校验并消费 counter；保留旧调用签名。
 func (s *Store) VerifyTOTP(ctx context.Context, userID, code string, at time.Time) (bool, error) {
+	_, ok, err := s.VerifyTOTPID(ctx, userID, code, at)
+	return ok, err
+}
+
+// VerifyTOTPID 校验并消费 counter，成功时返回 TOTP 公开 ID。
+func (s *Store) VerifyTOTPID(ctx context.Context, userID, code string, at time.Time) (string, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	defer tx.Rollback()
+	var factorID string
 	var sealed []byte
 	var digits, period int
 	var algorithm string
 	var lastCounter uint64
 	var confirmed int
-	if err := tx.QueryRowContext(ctx, "SELECT secret_ciphertext, digits, period, algorithm, last_counter, confirmed FROM totp_factors WHERE user_id = ?", userID).
-		Scan(&sealed, &digits, &period, &algorithm, &lastCounter, &confirmed); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT id, secret_ciphertext, digits, period, algorithm, last_counter, confirmed FROM totp_factors WHERE user_id = ?", userID).
+		Scan(&factorID, &sealed, &digits, &period, &algorithm, &lastCounter, &confirmed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
+			return "", false, nil
 		}
-		return false, err
+		return "", false, err
 	}
 	if confirmed == 0 {
-		return false, nil
+		return "", false, nil
 	}
 	secret, err := OpenTOTP(s.key, userID, sealed)
 	if err != nil {
-		return false, fmt.Errorf("解密 TOTP 因子: %w", err)
+		return "", false, fmt.Errorf("解密 TOTP 因子: %w", err)
 	}
 	counter, ok := ValidateTOTP(secret, code, at, digits, period, DefaultTOTPSkew, algorithm)
 	if !ok || counter <= lastCounter {
-		return false, nil
+		return "", false, nil
 	}
 	result, err := tx.ExecContext(ctx, "UPDATE totp_factors SET last_counter = ? WHERE user_id = ? AND last_counter < ?", counter, userID, counter)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	changed, err := result.RowsAffected()
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if changed == 0 {
-		return false, nil
+		return "", false, nil
 	}
 	if err := tx.Commit(); err != nil {
-		return false, err
+		return "", false, err
 	}
-	return true, nil
+	return factorID, true, nil
 }
 
 func (s *Store) RenameTOTP(ctx context.Context, userID, id, label string) (bool, error) {

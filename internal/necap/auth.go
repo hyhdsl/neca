@@ -26,6 +26,7 @@ var (
 type AuthMethod string
 
 const (
+	MethodPassword AuthMethod = "password"
 	MethodTOTP     AuthMethod = "totp"
 	MethodPasskey  AuthMethod = "passkey"
 	MethodRecovery AuthMethod = "recovery"
@@ -38,26 +39,38 @@ type LoginChallenge struct {
 	PendingToken      string       `json:"pendingToken"`
 	Methods           []AuthMethod `json:"methods"`
 	RecoveryRemaining int          `json:"recoveryRemaining"`
+	Method            string       `json:"method,omitempty"`
+	FactorID          string       `json:"factorId,omitempty"`
+	RequestID         string       `json:"requestId,omitempty"`
 }
 
 type AuthResult struct {
-	UserID   string
-	Username string
-	Method   AuthMethod
+	UserID    string
+	Username  string
+	Method    AuthMethod
+	FactorID  string
+	RequestID string
+	Origin    string
 }
 
 type ManagementGrant struct {
-	Token   string
-	UserID  string
-	Expires time.Time
+	Token     string
+	UserID    string
+	Expires   time.Time
+	Method    AuthMethod
+	FactorID  string
+	RequestID string
+	Origin    string
 }
 
 type pendingAuth struct {
-	UserID   string
-	Username string
-	Purpose  string
-	Methods  map[AuthMethod]bool
-	Expires  time.Time
+	UserID    string
+	Username  string
+	Purpose   string
+	Methods   map[AuthMethod]bool
+	Expires   time.Time
+	RequestID string
+	Origin    string
 }
 
 type managementGrant struct {
@@ -121,15 +134,25 @@ func NewAuthService(cfg *RuntimeConfig, store *Store) (*AuthService, error) {
 
 // AuthenticatePassword 是 Web/CLI 第一阶段；policy=password 时直接完成。
 func (s *AuthService) AuthenticatePassword(ctx context.Context, username, password string) (*LoginChallenge, error) {
-	return s.beginPassword(ctx, username, password, "login")
+	return s.beginPassword(ctx, username, password, "login", "", "")
+}
+
+// AuthenticatePasswordMeta 在登录第一阶段携带审计上下文。
+func (s *AuthService) AuthenticatePasswordMeta(ctx context.Context, username, password, requestID, origin string) (*LoginChallenge, error) {
+	return s.beginPassword(ctx, username, password, "login", requestID, origin)
 }
 
 // BeginReauth 要求密码 + 已注册第二因素/恢复码，成功后发管理 token。
 func (s *AuthService) BeginReauth(ctx context.Context, username, password string) (*LoginChallenge, error) {
-	return s.beginPassword(ctx, username, password, "reauth")
+	return s.beginPassword(ctx, username, password, "reauth", "", "")
 }
 
-func (s *AuthService) beginPassword(ctx context.Context, username, password, purpose string) (*LoginChallenge, error) {
+// BeginReauthMeta 在再认证第一阶段携带审计上下文。
+func (s *AuthService) BeginReauthMeta(ctx context.Context, username, password, requestID, origin string) (*LoginChallenge, error) {
+	return s.beginPassword(ctx, username, password, "reauth", requestID, origin)
+}
+
+func (s *AuthService) beginPassword(ctx context.Context, username, password, purpose, requestID, origin string) (*LoginChallenge, error) {
 	user, err := s.store.VerifyPassword(ctx, username, password)
 	if err != nil {
 		return nil, err
@@ -143,13 +166,19 @@ func (s *AuthService) beginPassword(ctx context.Context, username, password, pur
 	}
 	if policy == PolicyPassword {
 		if purpose == "reauth" {
-			grant, err := s.issueManagement(user.ID)
+			grant, err := s.issueManagementWithProof(user.ID, MethodPassword, "", requestID, origin)
 			if err != nil {
 				return nil, err
 			}
-			return &LoginChallenge{Complete: true, UserID: user.ID, Username: user.Username, PendingToken: grant.Token}, nil
+			return &LoginChallenge{
+				Complete: true, UserID: user.ID, Username: user.Username, PendingToken: grant.Token,
+				Method: string(MethodPassword), RequestID: requestID,
+			}, nil
 		}
-		return &LoginChallenge{Complete: true, UserID: user.ID, Username: user.Username}, nil
+		return &LoginChallenge{
+			Complete: true, UserID: user.ID, Username: user.Username,
+			Method: string(MethodPassword), RequestID: requestID,
+		}, nil
 	}
 	methods, recovery, err := s.availableMethods(ctx, user.ID, policy)
 	if err != nil {
@@ -166,9 +195,13 @@ func (s *AuthService) beginPassword(ctx context.Context, username, password, pur
 	s.pending[token] = pendingAuth{
 		UserID: user.ID, Username: user.Username, Purpose: purpose,
 		Methods: methodSet(methods), Expires: s.now().Add(s.cfg.SessionDuration),
+		RequestID: requestID, Origin: origin,
 	}
 	s.mu.Unlock()
-	return &LoginChallenge{UserID: user.ID, Username: user.Username, PendingToken: token, Methods: methods, RecoveryRemaining: recovery}, nil
+	return &LoginChallenge{
+		UserID: user.ID, Username: user.Username, PendingToken: token, Methods: methods,
+		RecoveryRemaining: recovery, RequestID: requestID,
+	}, nil
 }
 
 func (s *AuthService) availableMethods(ctx context.Context, userID string, policy PolicyMode) ([]AuthMethod, int, error) {
@@ -216,7 +249,7 @@ func (s *AuthService) pendingFor(token string) (pendingAuth, bool) {
 	return pending, true
 }
 
-func (s *AuthService) finishPending(token string, method AuthMethod) (*AuthResult, *ManagementGrant, error) {
+func (s *AuthService) finishPending(token string, method AuthMethod, factorID string) (*AuthResult, *ManagementGrant, error) {
 	pending, ok := s.pendingFor(token)
 	if !ok {
 		return nil, nil, ErrPendingExpired
@@ -228,13 +261,16 @@ func (s *AuthService) finishPending(token string, method AuthMethod) (*AuthResul
 	delete(s.pending, token)
 	s.mu.Unlock()
 	if pending.Purpose == "reauth" {
-		grant, err := s.issueManagementWithProof(pending.UserID, method)
+		grant, err := s.issueManagementWithProof(pending.UserID, method, factorID, pending.RequestID, pending.Origin)
 		if err != nil {
 			return nil, nil, err
 		}
 		return nil, grant, nil
 	}
-	return &AuthResult{UserID: pending.UserID, Username: pending.Username, Method: method}, nil, nil
+	return &AuthResult{
+		UserID: pending.UserID, Username: pending.Username, Method: method,
+		FactorID: factorID, RequestID: pending.RequestID, Origin: pending.Origin,
+	}, nil, nil
 }
 
 // CompleteTOTP 完成 TOTP 登录/再认证；失败时保留 pending 供重试。
@@ -246,14 +282,14 @@ func (s *AuthService) CompleteTOTP(ctx context.Context, pendingToken, code strin
 	if !pending.Methods[MethodTOTP] {
 		return nil, nil, ErrInvalidFactor
 	}
-	ok, err := s.store.VerifyTOTP(ctx, pending.UserID, code, s.now())
+	factorID, ok, err := s.store.VerifyTOTPID(ctx, pending.UserID, code, s.now())
 	if err != nil {
 		return nil, nil, err
 	}
 	if !ok {
 		return nil, nil, ErrInvalidFactor
 	}
-	return s.finishPending(pendingToken, MethodTOTP)
+	return s.finishPending(pendingToken, MethodTOTP, factorID)
 }
 
 // CompleteRecovery 消费一次性恢复码完成登录/再认证。
@@ -272,7 +308,7 @@ func (s *AuthService) CompleteRecovery(ctx context.Context, pendingToken, code s
 	if !ok {
 		return nil, nil, ErrInvalidFactor
 	}
-	return s.finishPending(pendingToken, MethodRecovery)
+	return s.finishPending(pendingToken, MethodRecovery, "")
 }
 
 // BeginPasskey 启动 WebAuthn 登录；返回断言和 challenge ID。
@@ -300,17 +336,18 @@ func (s *AuthService) FinishPasskey(ctx context.Context, pendingToken, challenge
 	if !pending.Methods[MethodPasskey] {
 		return nil, nil, ErrInvalidFactor
 	}
-	if err := s.webauthn.FinishLogin(ctx, pending.UserID, challengeID, body); err != nil {
+	publicID, err := s.webauthn.FinishLogin(ctx, pending.UserID, challengeID, body)
+	if err != nil {
 		return nil, nil, ErrInvalidFactor
 	}
-	return s.finishPending(pendingToken, MethodPasskey)
+	return s.finishPending(pendingToken, MethodPasskey, publicID)
 }
 
 func (s *AuthService) issueManagement(userID string) (*ManagementGrant, error) {
-	return s.issueManagementWithProof(userID, "")
+	return s.issueManagementWithProof(userID, "", "", "", "")
 }
 
-func (s *AuthService) issueManagementWithProof(userID string, method AuthMethod) (*ManagementGrant, error) {
+func (s *AuthService) issueManagementWithProof(userID string, method AuthMethod, factorID, requestID, origin string) (*ManagementGrant, error) {
 	token, err := randomToken()
 	if err != nil {
 		return nil, err
@@ -323,7 +360,10 @@ func (s *AuthService) issueManagementWithProof(userID string, method AuthMethod)
 	s.mu.Lock()
 	s.management[token] = managementGrant{UserID: userID, Expires: expires, Proofs: proofs}
 	s.mu.Unlock()
-	return &ManagementGrant{Token: token, UserID: userID, Expires: expires}, nil
+	return &ManagementGrant{
+		Token: token, UserID: userID, Expires: expires,
+		Method: method, FactorID: factorID, RequestID: requestID, Origin: origin,
+	}, nil
 }
 
 func (s *AuthService) managementProofs(token, userID string) (map[AuthMethod]bool, error) {
@@ -408,17 +448,26 @@ func (s *AuthService) SetPolicyWithManagement(ctx context.Context, token, userID
 }
 
 func (s *AuthService) VerifyTOTPWithManagement(ctx context.Context, token, userID, code string) error {
+	_, err := s.VerifyTOTPWithManagementID(ctx, token, userID, code)
+	return err
+}
+
+// VerifyTOTPWithManagementID 同时返回被验证的 TOTP 公开 ID。
+func (s *AuthService) VerifyTOTPWithManagementID(ctx context.Context, token, userID, code string) (string, error) {
 	if err := s.RequireManagement(token, userID); err != nil {
-		return err
+		return "", err
 	}
-	ok, err := s.store.VerifyTOTP(ctx, userID, strings.TrimSpace(code), s.now())
+	factorID, ok, err := s.store.VerifyTOTPID(ctx, userID, strings.TrimSpace(code), s.now())
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !ok {
-		return ErrInvalidFactor
+		return "", ErrInvalidFactor
 	}
-	return s.markManagementProof(token, userID, MethodTOTP)
+	if err := s.markManagementProof(token, userID, MethodTOTP); err != nil {
+		return "", err
+	}
+	return factorID, nil
 }
 
 func (s *AuthService) BeginPasskeyVerification(ctx context.Context, token, userID string) (any, string, error) {
@@ -429,13 +478,23 @@ func (s *AuthService) BeginPasskeyVerification(ctx context.Context, token, userI
 }
 
 func (s *AuthService) FinishPasskeyVerification(ctx context.Context, token, userID, challengeID string, body []byte) error {
+	_, err := s.FinishPasskeyVerificationID(ctx, token, userID, challengeID, body)
+	return err
+}
+
+// FinishPasskeyVerificationID 同时返回被验证的 Passkey 公开 UUID。
+func (s *AuthService) FinishPasskeyVerificationID(ctx context.Context, token, userID, challengeID string, body []byte) (string, error) {
 	if err := s.RequireManagement(token, userID); err != nil {
-		return err
+		return "", err
 	}
-	if err := s.webauthn.FinishLogin(ctx, userID, challengeID, body); err != nil {
-		return err
+	publicID, err := s.webauthn.FinishLogin(ctx, userID, challengeID, body)
+	if err != nil {
+		return "", err
 	}
-	return s.markManagementProof(token, userID, MethodPasskey)
+	if err := s.markManagementProof(token, userID, MethodPasskey); err != nil {
+		return "", err
+	}
+	return publicID, nil
 }
 
 // BeginTOTPEnrollment 生成待确认 secret；明文 secret 不写数据库。
@@ -480,29 +539,37 @@ func (s *AuthService) BeginTOTPEnrollment(ctx context.Context, token, userID, la
 	}, nil
 }
 
-// FinishTOTPEnrollment 确认验证码并保存 TOTP；首次启用 2FA 时返回一次性恢复码。
+// FinishTOTPEnrollment 确认验证码并保存 TOTP；保留旧调用签名。
 func (s *AuthService) FinishTOTPEnrollment(ctx context.Context, token, userID, challengeID, code string) ([]string, error) {
+	codes, _, err := s.FinishTOTPEnrollmentID(ctx, token, userID, challengeID, code)
+	return codes, err
+}
+
+// FinishTOTPEnrollmentID 确认 TOTP 并返回公开 ID 与首次恢复码。
+func (s *AuthService) FinishTOTPEnrollmentID(ctx context.Context, token, userID, challengeID, code string) ([]string, string, error) {
 	if err := s.RequireManagement(token, userID); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	s.mu.Lock()
 	pending, ok := s.totpEnroll[challengeID]
 	if !ok || pending.UserID != userID || s.now().After(pending.Expires) {
 		delete(s.totpEnroll, challengeID)
 		s.mu.Unlock()
-		return nil, ErrPendingExpired
+		return nil, "", ErrPendingExpired
 	}
 	s.mu.Unlock()
 	if _, ok := ValidateTOTP(pending.Secret, code, s.now(), DefaultTOTPDigits, DefaultTOTPPeriod, DefaultTOTPSkew, "SHA1"); !ok {
-		return nil, ErrInvalidFactor
+		return nil, "", ErrInvalidFactor
 	}
 	if err := s.store.PutTOTP(ctx, userID, pending.ID, pending.Label, pending.Secret, DefaultTOTPDigits, DefaultTOTPPeriod, "SHA1", true); err != nil {
-		return nil, err
+		return nil, "", err
 	}
+	factorID := pending.ID
 	s.mu.Lock()
 	delete(s.totpEnroll, challengeID)
 	s.mu.Unlock()
-	return s.ensureRecoveryCodes(ctx, userID)
+	codes, err := s.ensureRecoveryCodes(ctx, userID)
+	return codes, factorID, err
 }
 
 func (s *AuthService) ensureRecoveryCodes(ctx context.Context, userID string) ([]string, error) {
@@ -603,63 +670,95 @@ func (s *AuthService) RenameTOTPWithManagement(ctx context.Context, token, userI
 }
 
 func (s *AuthService) RenamePasskeyWithManagement(ctx context.Context, token, userID string, id []byte, label string) error {
+	_, err := s.RenamePasskeyWithManagementID(ctx, token, userID, id, label)
+	return err
+}
+
+// RenamePasskeyWithManagementID 返回被重命名 Passkey 的公开 UUID。
+func (s *AuthService) RenamePasskeyWithManagementID(ctx context.Context, token, userID string, id []byte, label string) (string, error) {
 	if err := s.RequireManagement(token, userID); err != nil {
-		return err
+		return "", err
 	}
 	label, err := normalizeFactorLabel(label, "Passkey")
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(id) == 0 {
-		return fmt.Errorf("Passkey ID 为空")
+		return "", fmt.Errorf("Passkey ID 为空")
+	}
+	publicID, found, err := s.store.PasskeyPublicID(ctx, userID, id)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", fmt.Errorf("Passkey 不存在")
 	}
 	renamed, err := s.store.RenamePasskey(ctx, userID, id, label)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !renamed {
-		return fmt.Errorf("Passkey 不存在")
+		return "", fmt.Errorf("Passkey 不存在")
 	}
-	return nil
+	return publicID, nil
 }
 
 func (s *AuthService) DeleteTOTPWithManagement(ctx context.Context, token, userID string) error {
+	_, err := s.DeleteTOTPWithManagementID(ctx, token, userID)
+	return err
+}
+
+// DeleteTOTPWithManagementID 删除 TOTP 并返回原公开 ID。
+func (s *AuthService) DeleteTOTPWithManagementID(ctx context.Context, token, userID string) (string, error) {
 	if err := s.RequireManagement(token, userID); err != nil {
-		return err
+		return "", err
 	}
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
 	status, err := s.FactorStatus(ctx, userID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if status.Policy == PolicyTOTP || status.Policy == PolicyAny {
-		return fmt.Errorf("不能删除当前策略依赖的 TOTP；请先改为仅密码")
+		return "", fmt.Errorf("不能删除当前策略依赖的 TOTP；请先改为仅密码")
 	}
-	return s.store.DeleteTOTP(ctx, userID)
+	return status.TOTPID, s.store.DeleteTOTP(ctx, userID)
 }
 
 func (s *AuthService) DeletePasskeyWithManagement(ctx context.Context, token, userID string, id []byte) error {
+	_, err := s.DeletePasskeyWithManagementID(ctx, token, userID, id)
+	return err
+}
+
+// DeletePasskeyWithManagementID 删除 Passkey 并返回原公开 UUID。
+func (s *AuthService) DeletePasskeyWithManagementID(ctx context.Context, token, userID string, id []byte) (string, error) {
 	if err := s.RequireManagement(token, userID); err != nil {
-		return err
+		return "", err
 	}
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
 	status, err := s.FactorStatus(ctx, userID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if (status.Policy == PolicyPasskey || status.Policy == PolicyAny) && status.Passkeys <= 1 {
-		return fmt.Errorf("不能删除当前策略依赖的最后一个 Passkey；请先改为仅密码或添加另一个 Passkey")
+		return "", fmt.Errorf("不能删除当前策略依赖的最后一个 Passkey；请先改为仅密码或添加另一个 Passkey")
+	}
+	publicID, found, err := s.store.PasskeyPublicID(ctx, userID, id)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", fmt.Errorf("Passkey 不存在")
 	}
 	removed, err := s.store.DeletePasskey(ctx, userID, id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !removed {
-		return fmt.Errorf("Passkey 不存在")
+		return "", fmt.Errorf("Passkey 不存在")
 	}
-	return nil
+	return publicID, nil
 }
 
 func (s *AuthService) RegenerateRecoveryCodes(ctx context.Context, token, userID string) ([]string, error) {
@@ -684,13 +783,21 @@ func (s *AuthService) BeginPasskeyEnrollment(ctx context.Context, token, userID,
 }
 
 func (s *AuthService) FinishPasskeyEnrollment(ctx context.Context, token, userID, challengeID string, body []byte, label string) ([]string, error) {
+	codes, _, err := s.FinishPasskeyEnrollmentID(ctx, token, userID, challengeID, body, label)
+	return codes, err
+}
+
+// FinishPasskeyEnrollmentID 注册 Passkey 并返回公开 UUID 与首次恢复码。
+func (s *AuthService) FinishPasskeyEnrollmentID(ctx context.Context, token, userID, challengeID string, body []byte, label string) ([]string, string, error) {
 	if err := s.RequireManagement(token, userID); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if _, err := s.webauthn.FinishRegistration(ctx, userID, challengeID, body, label); err != nil {
-		return nil, err
+	record, err := s.webauthn.FinishRegistration(ctx, userID, challengeID, body, label)
+	if err != nil {
+		return nil, "", err
 	}
-	return s.ensureRecoveryCodes(ctx, userID)
+	codes, err := s.ensureRecoveryCodes(ctx, userID)
+	return codes, record.PublicID, err
 }
 
 func randomToken() (string, error) {

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/hyhdsl/neca/internal/audit"
 )
 
 const mfaCookieName = "neca_mfa"
@@ -21,6 +23,7 @@ type pendingMFA struct {
 	Next         string
 	Methods      map[string]bool
 	Expires      time.Time
+	RequestID    string
 }
 
 type necapChallengeResponse struct {
@@ -30,6 +33,9 @@ type necapChallengeResponse struct {
 	PendingToken      string   `json:"pendingToken"`
 	Methods           []string `json:"methods"`
 	RecoveryRemaining int      `json:"recoveryRemaining"`
+	Method            string   `json:"method"`
+	FactorID          string   `json:"factorId"`
+	RequestID         string   `json:"requestId"`
 }
 
 type necapCompleteResponse struct {
@@ -37,12 +43,19 @@ type necapCompleteResponse struct {
 	UserID          string `json:"userId"`
 	Username        string `json:"username"`
 	Method          string `json:"method"`
+	FactorID        string `json:"factorId"`
+	RequestID       string `json:"requestId"`
 	ManagementToken string `json:"managementToken"`
 }
 
 func (s *Server) necapCall(ctx context.Context, path string, payload any, out any) error {
 	if !s.necapEnabled || s.helperClient == nil {
 		return fmt.Errorf("necap 未启用")
+	}
+	if fields, ok := payload.(map[string]any); ok {
+		if _, exists := fields["origin"]; !exists {
+			fields["origin"] = "web"
+		}
 	}
 	status, body, err := s.helperClient.NeCap(ctx, path, payload)
 	if err != nil {
@@ -60,13 +73,15 @@ func (s *Server) necapCall(ctx context.Context, path string, payload any, out an
 }
 
 func (s *Server) handleNeCapLogin(w http.ResponseWriter, r *http.Request, clientCN, next, password string) {
+	requestID := randomToken(16)
 	var challenge necapChallengeResponse
 	err := s.necapCall(r.Context(), "/v1/auth/password", map[string]any{
-		"username": s.necapUsername, "password": password,
+		"username": s.necapUsername, "password": password, "requestId": requestID,
 	}, &challenge)
 	if err != nil {
 		s.limiter.fail(clientIP(r), s.now())
-		s.audit.log("login-failed", clientIP(r), clientCN, "necap")
+		s.audit.logEvent("auth.login", audit.OutcomeFailure,
+			auditAuthFields(clientIP(r), clientCN, "", "password", "", requestID), nil)
 		s.renderStatus(w, r, http.StatusUnauthorized, "login", pageData{
 			TitleKey: "web.login.title", Nav: "login", Login: true, Next: next,
 			Error: s.translatorFor(r).T("web.login.error"),
@@ -74,11 +89,12 @@ func (s *Server) handleNeCapLogin(w http.ResponseWriter, r *http.Request, client
 		return
 	}
 	if challenge.Complete {
-		s.completeWebLogin(w, r, clientCN, next, "password", challenge.UserID)
+		s.completeWebLogin(w, r, clientCN, next, "password", challenge.UserID, "", requestID)
 		return
 	}
 	if challenge.PendingToken == "" || len(challenge.Methods) == 0 {
-		s.audit.log("login-failed", clientIP(r), clientCN, "necap-no-factor")
+		s.audit.logEvent("auth.login", audit.OutcomeFailure,
+			auditAuthFields(clientIP(r), clientCN, "", "password", "", requestID), map[string]string{"reason": "no_factor"})
 		s.renderStatus(w, r, http.StatusUnauthorized, "login", pageData{
 			TitleKey: "web.login.title", Nav: "login", Login: true, Next: next,
 			Error: s.translatorFor(r).T("web.login.error"),
@@ -89,6 +105,7 @@ func (s *Server) handleNeCapLogin(w http.ResponseWriter, r *http.Request, client
 	pending := pendingMFA{
 		PendingToken: challenge.PendingToken, UserID: challenge.UserID, Username: challenge.Username,
 		ClientCN: clientCN, Next: next, Methods: methodMap(challenge.Methods), Expires: s.now().Add(5 * time.Minute),
+		RequestID: requestID,
 	}
 	s.pendingMu.Lock()
 	s.pending[token] = pending
@@ -140,14 +157,15 @@ func (s *Server) clearPending(w http.ResponseWriter, r *http.Request) {
 	clearMFACookie(w, s.secureCookies)
 }
 
-func (s *Server) completeWebLogin(w http.ResponseWriter, r *http.Request, clientCN, next, method, userID string) {
+func (s *Server) completeWebLogin(w http.ResponseWriter, r *http.Request, clientCN, next, method, userID, factorID, requestID string) {
 	if err := s.issueNeCapSession(w, clientCN, userID); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 	s.clearPending(w, r)
 	s.limiter.reset(clientIP(r))
-	s.audit.log("login-success", clientIP(r), clientCN, method)
+	s.audit.logEvent("auth.login", audit.OutcomeSuccess,
+		auditAuthFields(clientIP(r), clientCN, userID, method, factorID, requestID), nil)
 	s.redirect(w, r, next)
 }
 
@@ -196,14 +214,16 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 	var result necapCompleteResponse
 	err := s.necapCall(r.Context(), "/v1/auth/totp", map[string]any{
 		"pendingToken": pending.PendingToken, "code": strings.TrimSpace(r.FormValue("code")),
+		"requestId": pending.RequestID,
 	}, &result)
 	if err != nil || !result.Complete {
 		s.limiter.fail(clientIP(r), s.now())
-		s.audit.log("login-failed", clientIP(r), "", "totp")
+		s.audit.logEvent("auth.login", audit.OutcomeFailure,
+			auditAuthFields(clientIP(r), pending.ClientCN, "", "totp", "", pending.RequestID), nil)
 		s.redirectWithError(w, r, "totp")
 		return
 	}
-	s.completeWebLogin(w, r, pending.ClientCN, pending.Next, "totp", pending.UserID)
+	s.completeWebLogin(w, r, pending.ClientCN, pending.Next, "totp", pending.UserID, result.FactorID, pending.RequestID)
 }
 
 func (s *Server) handleLoginRecovery(w http.ResponseWriter, r *http.Request) {
@@ -223,14 +243,16 @@ func (s *Server) handleLoginRecovery(w http.ResponseWriter, r *http.Request) {
 	var result necapCompleteResponse
 	err := s.necapCall(r.Context(), "/v1/auth/recovery", map[string]any{
 		"pendingToken": pending.PendingToken, "code": strings.TrimSpace(r.FormValue("code")),
+		"requestId": pending.RequestID,
 	}, &result)
 	if err != nil || !result.Complete {
 		s.limiter.fail(clientIP(r), s.now())
-		s.audit.log("login-failed", clientIP(r), "", "recovery")
+		s.audit.logEvent("auth.login", audit.OutcomeFailure,
+			auditAuthFields(clientIP(r), pending.ClientCN, "", "recovery", "", pending.RequestID), nil)
 		s.redirectWithError(w, r, "recovery")
 		return
 	}
-	s.completeWebLogin(w, r, pending.ClientCN, pending.Next, "recovery", pending.UserID)
+	s.completeWebLogin(w, r, pending.ClientCN, pending.Next, "recovery", pending.UserID, "", pending.RequestID)
 }
 
 func (s *Server) redirectWithError(w http.ResponseWriter, r *http.Request, _ string) {
@@ -277,8 +299,10 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	var result necapCompleteResponse
 	if err := s.necapCall(r.Context(), "/v1/auth/passkey/finish", map[string]any{
 		"pendingToken": pending.PendingToken, "challengeId": request.ChallengeID, "response": request.Response,
+		"requestId": pending.RequestID,
 	}, &result); err != nil || !result.Complete {
-		s.audit.log("login-failed", clientIP(r), "", "passkey")
+		s.audit.logEvent("auth.login", audit.OutcomeFailure,
+			auditAuthFields(clientIP(r), pending.ClientCN, "", "passkey", "", pending.RequestID), nil)
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_passkey"})
 		return
 	}
@@ -288,7 +312,8 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	}
 	s.clearPending(w, r)
 	s.limiter.reset(clientIP(r))
-	s.audit.log("login-success", clientIP(r), "", "passkey")
+	s.audit.logEvent("auth.login", audit.OutcomeSuccess,
+		auditAuthFields(clientIP(r), pending.ClientCN, pending.UserID, "passkey", result.FactorID, pending.RequestID), nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": pending.Next})
 }
 

@@ -46,8 +46,14 @@ func (s *Store) WebAuthnHandle(ctx context.Context, rpID, userID string) ([]byte
 }
 
 func (s *Store) PutPasskey(ctx context.Context, record PasskeyRecord) error {
+	_, err := s.PutPasskeyWithID(ctx, record)
+	return err
+}
+
+// PutPasskeyWithID 保存 Passkey 并返回稳定公开 ID（不是 WebAuthn credential ID）。
+func (s *Store) PutPasskeyWithID(ctx context.Context, record PasskeyRecord) (string, error) {
 	if len(record.ID) == 0 || record.RPID == "" || record.UserID == "" || len(record.CredentialJSON) == 0 {
-		return fmt.Errorf("Passkey 凭据参数非法")
+		return "", fmt.Errorf("Passkey 凭据参数非法")
 	}
 	if record.Label == "" {
 		record.Label = "Passkey"
@@ -55,7 +61,7 @@ func (s *Store) PutPasskey(ctx context.Context, record PasskeyRecord) error {
 	if record.PublicID == "" {
 		publicID, err := randomID()
 		if err != nil {
-			return err
+			return "", err
 		}
 		record.PublicID = publicID
 	}
@@ -64,9 +70,29 @@ VALUES(?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET credential_json=excluded.credential_json, label=passkey_credentials.label, public_id=passkey_credentials.public_id`,
 		record.ID, record.PublicID, record.RPID, record.UserID, record.CredentialJSON, record.Label, s.now().UTC().Format(time.RFC3339Nano), nullableTime(record.LastUsedAt))
 	if err != nil {
-		return fmt.Errorf("保存 Passkey: %w", err)
+		return "", fmt.Errorf("保存 Passkey: %w", err)
 	}
-	return nil
+	var publicID string
+	if err := s.db.QueryRowContext(ctx, "SELECT public_id FROM passkey_credentials WHERE user_id = ? AND id = ?", record.UserID, record.ID).Scan(&publicID); err != nil {
+		return "", fmt.Errorf("读取 Passkey 公开 ID: %w", err)
+	}
+	return publicID, nil
+}
+
+// PasskeyPublicID 按 WebAuthn credential ID 查询公开 UUID。
+func (s *Store) PasskeyPublicID(ctx context.Context, userID string, id []byte) (string, bool, error) {
+	if len(id) == 0 {
+		return "", false, nil
+	}
+	var publicID string
+	err := s.db.QueryRowContext(ctx, "SELECT public_id FROM passkey_credentials WHERE user_id = ? AND id = ?", userID, id).Scan(&publicID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return publicID, true, nil
 }
 
 func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]PasskeyRecord, error) {

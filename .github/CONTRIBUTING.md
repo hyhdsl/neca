@@ -43,12 +43,12 @@
 - 预览版只保留 tag 与源码；不得在 GitHub Releases 界面创建或保留预览 Release；`release.yml` 对 `-preview` tag 跳过 Release 创建，`docker.yml` 跳过预览镜像推送。
 - tag 使用 **GPG 签名的 annotated tag**（`git tag -s`）；发布后不可移动、不可复用、不可强推。
 - 稳定 tag 只能从 `main` 或对应的 `release/x.y` 创建；tag 所在提交必须已有成功的 `build-and-test`。
-- 发布顺序：合并 PR → 确认 main/ release 分支 CI 成功 → 创建签名 tag → release 工作流创建 **draft** Release → 编辑双语标题/说明 → 发布 → release-policy 校验 → 验证镜像与部署。
+- 发布顺序：合并 PR → 确认 main/ release 分支 CI 成功 → 创建签名 tag → release 工作流创建 **draft** Release → 确认标题为 vX.Y.Z → 发布 → release-policy 校验 → 验证镜像与部署。
 - 旧稳定线补丁：从稳定 tag 建 `release/x.y` → 修复 PR → CI → patch tag → 发布 → 删除 release 分支；如修复同样适用于 main，另行 cherry-pick/PR。
 
 ## 工作流边界
 
 - `ci.yml`：PR 与功能分支门禁，含 commit/PR 双语策略、单元测试、race、漏洞、文档、交叉编译和 Docker/Compose 冒烟。
 - `release.yml`：tag 发布前校验 tag 格式、GPG 签名、来源分支、CI 结果；稳定 tag 创建 **draft** Release 资产。
-- `release-policy.yml`：Release 事件校验双语标题/说明、版本、资产与脱敏；自动删除预览 Release（保留 tag）。
+- `release-policy.yml`：Release 事件校验标题等于 vX.Y.Z；自动删除预览 Release（保留 tag）。
 - `docker.yml`：稳定 tag 校验 tag 与 CI 后推送 GHCR 双架构镜像；预览 tag 不推送镜像。

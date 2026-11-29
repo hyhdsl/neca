@@ -1,6 +1,6 @@
 name: release-policy
 
-# 发布策略：预览 tag 只保留 tag 与源码；稳定 Release 校验双语、版本、资产与脱敏。
+# 发布策略：预览 tag 只保留 tag 与源码；稳定 Release 只校验标题 vX.Y.Z。
 # 说明：Release 创建/编辑后触发；预览 Release 会被自动删除但保留 tag。
 
 on:

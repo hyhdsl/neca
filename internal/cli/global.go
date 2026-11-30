@@ -16,6 +16,8 @@ type globalOptions struct {
 	Version    bool
 	Config     string
 	ReloadMode string
+	Actor      string // v2 操作者：谁负责这次操作
+	Target     string // v2 操作对象：资产/租户标识
 }
 
 // parseGlobals 从任意位置提取通用开关，返回剩余参数。
@@ -51,6 +53,22 @@ func parseGlobals(args []string) ([]string, globalOptions, error) {
 			index++
 		case strings.HasPrefix(arg, "--reload-mode="):
 			opts.ReloadMode = strings.TrimPrefix(arg, "--reload-mode=")
+		case arg == "--actor":
+			if index+1 >= len(args) {
+				return nil, opts, fmt.Errorf("--actor 缺少值")
+			}
+			opts.Actor = strings.TrimSpace(args[index+1])
+			index++
+		case strings.HasPrefix(arg, "--actor="):
+			opts.Actor = strings.TrimSpace(strings.TrimPrefix(arg, "--actor="))
+		case arg == "--target":
+			if index+1 >= len(args) {
+				return nil, opts, fmt.Errorf("--target 缺少值")
+			}
+			opts.Target = strings.TrimSpace(args[index+1])
+			index++
+		case strings.HasPrefix(arg, "--target="):
+			opts.Target = strings.TrimSpace(strings.TrimPrefix(arg, "--target="))
 		case arg == "--lang":
 			if index+1 >= len(args) {
 				return nil, opts, fmt.Errorf("--lang 缺少值")

@@ -1,4 +1,4 @@
-// 本文件测试 neca schema v3 的迁移、固定组约束、会话版本与用户生命周期。
+// 本文件测试 neca schema v4 的迁移、主组/权利约束、会话版本与用户生命周期。
 package necap
 
 import (
@@ -70,7 +70,7 @@ func storeVersion(t *testing.T, path string) int {
 	return version
 }
 
-func TestSchemaV3MigrationAndRollbackBackup(t *testing.T) {
+func TestSchemaV4MigrationAndRollbackBackup(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "necap.db")
@@ -91,8 +91,8 @@ func TestSchemaV3MigrationAndRollbackBackup(t *testing.T) {
 	}
 	defer store.Close()
 
-	if got := storeVersion(t, dbPath); got != 3 {
-		t.Fatalf("迁移后 user_version = %d, want 3", got)
+	if got := storeVersion(t, dbPath); got != 4 {
+		t.Fatalf("迁移后 user_version = %d, want 4", got)
 	}
 	user, err := store.UserByUsername(ctx, "admin")
 	if err != nil || user == nil {
@@ -120,7 +120,7 @@ func TestSchemaV3MigrationAndRollbackBackup(t *testing.T) {
 	}
 }
 
-func TestUserGroupConstraints(t *testing.T) {
+func TestUserRoleConstraints(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
 	testUser(t, store, "root2")
@@ -128,26 +128,33 @@ func TestUserGroupConstraints(t *testing.T) {
 
 	groups, err := store.UserGroups(ctx, user.ID)
 	if err != nil || len(groups) != 1 || groups[0] != GroupAdministrator {
-		t.Fatalf("初始用户组 = %v err=%v, want [administrator]", groups, err)
+		t.Fatalf("初始主组 = %v err=%v, want [administrator]", groups, err)
 	}
-	if _, err := store.SetUserGroups(ctx, user.ID, []string{GroupReadOnly}); err != nil {
-		t.Fatalf("单独 read-only 应成功: %v", err)
+	if _, err := store.SetUserRole(ctx, user.ID, GroupRead, nil); err != nil {
+		t.Fatalf("设置 read 应成功: %v", err)
 	}
-	if _, err := store.SetUserGroups(ctx, user.ID, []string{GroupReadOnly, GroupCertIssue}); err == nil {
-		t.Fatal("read-only 与其他组合并应被拒绝")
+	if _, err := store.SetUserRole(ctx, user.ID, GroupExecutor, []string{"issue", "download"}); err != nil {
+		t.Fatalf("设置 executor 应成功: %v", err)
 	}
-	if _, err := store.SetUserGroups(ctx, user.ID, []string{"unknown"}); err == nil {
-		t.Fatal("未知组应被拒绝")
+	role, err := store.UserRole(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := store.SetUserGroups(ctx, user.ID, nil); err == nil {
-		t.Fatal("空组应被拒绝")
+	rights, err := store.UserRights(ctx, user.ID)
+	if err != nil || role != GroupExecutor || len(rights) != 2 || rights[0] != CapDownload || rights[1] != CapIssue {
+		t.Fatalf("executor = %q %v err=%v", role, rights, err)
 	}
-	if _, err := store.SetUserGroups(ctx, user.ID, []string{GroupCertIssue, GroupCertIssue}); err != nil {
-		t.Fatalf("重复组应被去重接受: %v", err)
+	if _, err := store.SetUserRole(ctx, user.ID, "unknown", nil); err == nil {
+		t.Fatal("未知主组应被拒绝")
 	}
-	groups, err = store.UserGroups(ctx, user.ID)
-	if err != nil || len(groups) != 1 || groups[0] != GroupCertIssue {
-		t.Fatalf("最终用户组 = %v err=%v, want [cert-issue]", groups, err)
+	if _, err := store.SetUserRole(ctx, user.ID, GroupExecutor, nil); err == nil {
+		t.Fatal("executor 空权利应被拒绝")
+	}
+	if _, err := store.SetUserRole(ctx, user.ID, GroupRead, []string{"issue"}); err == nil {
+		t.Fatal("read 带权利应被拒绝")
+	}
+	if _, err := store.SetUserRole(ctx, user.ID, GroupAdministrator, []string{"issue"}); err == nil {
+		t.Fatal("administrator 带权利应被拒绝")
 	}
 }
 
@@ -164,7 +171,7 @@ func TestBuiltinAdminProtection(t *testing.T) {
 	if _, err := store.SoftDeleteUser(ctx, builtin.ID); err == nil {
 		t.Fatal("内置管理员不可软删除")
 	}
-	if _, err := store.SetUserGroups(ctx, builtin.ID, []string{GroupReadOnly}); err == nil {
+	if _, err := store.SetUserRole(ctx, builtin.ID, GroupRead, nil); err == nil {
 		t.Fatal("内置管理员不可移除 administrator 组")
 	}
 }
@@ -177,10 +184,10 @@ func TestLastAdministratorProtection(t *testing.T) {
 	if admins, err := store.CountActiveAdministrators(ctx); err != nil || admins != 2 {
 		t.Fatalf("管理员数量 = %d err=%v, want 2", admins, err)
 	}
-	if _, err := store.SetUserGroups(ctx, first.ID, []string{GroupCertIssue}); err != nil {
+	if _, err := store.SetUserRole(ctx, first.ID, GroupExecutor, []string{"issue"}); err != nil {
 		t.Fatalf("移除多余管理员应成功: %v", err)
 	}
-	if _, err := store.SetUserGroups(ctx, second.ID, []string{GroupCertIssue}); err == nil {
+	if _, err := store.SetUserRole(ctx, second.ID, GroupExecutor, []string{"issue"}); err == nil {
 		t.Fatal("不能移除最后一个管理员的 administrator 组")
 	}
 	if _, err := store.DisableUser(ctx, second.ID); err == nil {
@@ -205,7 +212,7 @@ func TestSessionVersionInvalidatesSessions(t *testing.T) {
 	if err != nil || got == nil || got.ID != user.ID {
 		t.Fatalf("新会话应有效: got=%v err=%v", got, err)
 	}
-	if _, err := store.SetUserGroups(ctx, user.ID, []string{GroupCertIssue, GroupCertRevoke}); err != nil {
+	if _, err := store.SetUserRole(ctx, user.ID, GroupExecutor, []string{"issue", "revoke"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := store.ValidateSession(ctx, session.ID); err != nil || got != nil {
@@ -248,8 +255,8 @@ func TestSoftDeleteCooldownAndPurge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if groups, err := store.UserGroups(ctx, viewer.ID); err != nil || len(groups) != 1 || groups[0] != GroupReadOnly {
-		t.Fatalf("非管理员 role 应映射为 read-only: groups=%v err=%v", groups, err)
+	if groups, err := store.UserGroups(ctx, viewer.ID); err != nil || len(groups) != 1 || groups[0] != GroupRead {
+		t.Fatalf("read-only 旧 role 应映射为 read: groups=%v err=%v", groups, err)
 	}
 	deleted, err := store.SoftDeleteUser(ctx, viewer.ID)
 	if err != nil {

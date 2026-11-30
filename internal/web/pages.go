@@ -239,10 +239,6 @@ func (s *Server) handleSettingsHighRisk(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	update := helper.SettingsRequest{RequestID: newWriteRequestID()}
-	if value := r.FormValue("readOnly"); value == "true" || value == "false" {
-		parsed := value == "true"
-		update.ReadOnly = &parsed
-	}
 	if value := strings.TrimSpace(r.FormValue("idleTimeout")); value != "" {
 		update.IdleTimeout = &value
 	}
@@ -250,7 +246,7 @@ func (s *Server) handleSettingsHighRisk(w http.ResponseWriter, r *http.Request) 
 		parsed := value == "true"
 		update.ExportEnabled = &parsed
 	}
-	if update.ReadOnly == nil && update.IdleTimeout == nil && update.ExportEnabled == nil {
+	if update.IdleTimeout == nil && update.ExportEnabled == nil {
 		s.renderError(w, r, http.StatusBadRequest, "至少修改一个设置")
 		return
 	}
@@ -271,12 +267,8 @@ func (s *Server) handleSettingsHighRisk(w http.ResponseWriter, r *http.Request) 
 		s.renderError(w, r, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.audit.log("settings-high-risk", clientIP(r), "", "readOnly/idleTimeout/export updated")
-	notice := "updated"
-	if update.ReadOnly != nil && *update.ReadOnly {
-		notice = "readonly"
-	}
-	http.Redirect(w, r, "/settings/security?notice="+notice, http.StatusSeeOther)
+	s.audit.log("settings-high-risk", clientIP(r), "", "idleTimeout/export updated")
+	http.Redirect(w, r, "/settings/security?notice=updated", http.StatusSeeOther)
 }
 
 func (s *Server) handleNewCertPage(w http.ResponseWriter, r *http.Request) {

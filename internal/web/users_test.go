@@ -23,12 +23,14 @@ func TestSettingsUsersTemplateRenders(t *testing.T) {
 		Title: "用户与组", Nav: "settings-users", Lang: "zh-CN", Tr: translator,
 		Caps: allCapabilities(), NeCapEnabled: true, SettingsEnabled: true,
 		NeCapUsers: []necapAdminUser{
-			{ID: "u1", Username: "admin", Status: "active", IsBuiltin: true, Groups: []string{"administrator"}},
-			{ID: "u2", Username: "viewer", Status: "disabled", Groups: []string{"read-only"}},
+			{ID: "u1", Username: "admin", Status: "active", IsBuiltin: true, Role: "administrator", Groups: []string{"administrator"}},
+			{ID: "u2", Username: "viewer", Status: "disabled", Role: "read", Groups: []string{"read"}},
 		},
 		NeCapGroups: []necapAdminGroup{
-			{ID: "administrator", Description: "全部权限"},
-			{ID: "read-only", Description: "只读"},
+			{ID: "read", Description: "只读", Assignable: true, Capabilities: []string{"view"}},
+			{ID: "executor", Description: "执行者", Assignable: true, Capabilities: []string{"view", "download", "issue", "revoke", "unrevoke", "delete"}},
+			{ID: "administrator", Description: "全部权限", Assignable: true},
+			{ID: "write", Description: "派生组", Assignable: false, Virtual: true},
 		},
 		Version: "test", Path: "/settings/users", CSRF: "csrf", Now: time.Now(),
 	}
@@ -36,7 +38,7 @@ func TestSettingsUsersTemplateRenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := out.String()
-	for _, want := range []string{"admin", "viewer", "user-groups-save", "new-user-submit", "nav-settings-users", "read-only"} {
+	for _, want := range []string{"admin", "viewer", "user-edit-admin", "user-create-open", "new-user-submit", "nav-settings-users", "user-role-admin"} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("用户页缺少 %q", want)
 		}

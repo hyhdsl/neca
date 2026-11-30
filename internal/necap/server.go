@@ -63,7 +63,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/admin/groups", s.handleAdminGroups)
 	mux.HandleFunc("POST /v1/admin/users", s.handleAdminUsers)
 	mux.HandleFunc("POST /v1/admin/users/create", s.handleAdminCreateUser)
-	mux.HandleFunc("POST /v1/admin/users/groups", s.handleAdminSetGroups)
+	mux.HandleFunc("POST /v1/admin/users/role", s.handleAdminSetRole)
+	mux.HandleFunc("POST /v1/admin/users/groups", s.handleAdminSetRole)
 	mux.HandleFunc("POST /v1/admin/users/status", s.handleAdminSetStatus)
 	return mux
 }

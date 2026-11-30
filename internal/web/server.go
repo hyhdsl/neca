@@ -441,6 +441,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 
 func (s *Server) renderStatus(w http.ResponseWriter, r *http.Request, status int, name string, data pageData) {
 	data.ReadOnly = s.readOnly()
+	data.Writable = s.writable(r.Context())
+	data.HelperAvailable = s.helperAvailable(r)
 	data.TrashEnabled = s.cfg.Web.FeatureEnabled("trash")
 	data.SettingsEnabled = s.cfg.Web.FeatureEnabled("settings")
 	data.ExportEnabled = s.exportEnabled()

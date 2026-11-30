@@ -42,6 +42,7 @@ try {
   await login(page, "admin");
   check((await page.getByTestId("nav-settings-users").count()) === 1, "admin 应看到用户与组入口");
   check((await page.getByTestId("nav-downloads").count()) === 1, "admin 应看到下载入口");
+  const dashboardBadge = await page.getByTestId("readonly-badge").innerText();
   await shot(page, "admin-dashboard");
 
   await page.getByTestId("nav-settings").click();
@@ -50,8 +51,27 @@ try {
   const usersBody = await page.locator("body").innerText();
   check(usersBody.includes("admin"), "用户页应包含 admin");
   check(usersBody.includes("browser-issuer"), "用户页应包含 browser-issuer");
-  check((await page.getByTestId("user-groups-browser-issuer").count()) === 1, "browser-issuer 应有用户组表单");
+  const usersBadge = await page.getByTestId("readonly-badge").innerText();
+  check(usersBadge === dashboardBadge, "用户页的写模式徽标应与仪表盘一致");
+  check((await page.getByTestId("user-edit-browser-issuer").count()) === 1, "browser-issuer 应有编辑按钮");
+  await page.getByTestId("user-edit-browser-issuer").click();
+  check(await page.getByTestId("user-edit-form-browser-issuer").isVisible(), "编辑弹窗应打开");
+  check(await page.getByTestId("user-role-browser-issuer").isVisible(), "编辑弹窗应包含主组选择");
+  await shot(page, "admin-user-edit");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("user-create-open").click();
+  check(await page.getByTestId("new-user-role").isVisible(), "创建用户弹窗应打开");
+  await page.getByTestId("new-user-role").selectOption("executor");
+  const createIssue = page.locator('[data-testid="user-create-form"] input[name="rights"][value="issue"]');
+  const createDownload = page.locator('[data-testid="user-create-form"] input[name="rights"][value="download"]');
+  check(await createIssue.isVisible(), "executor 应显示可选权利");
+  await createIssue.check();
+  check(await createDownload.isChecked(), "勾选 issue 应默认勾选 download");
+  await shot(page, "admin-user-create");
+  await page.keyboard.press("Escape");
   await shot(page, "admin-users");
+  await page.goto(base + "/settings/security", { waitUntil: "domcontentloaded" });
+  check((await page.getByTestId("setting-readonly").count()) === 0, "安全页不应再提供 Web 写模式开关");
   await logout(page);
 
   await login(page, "browser-viewer");

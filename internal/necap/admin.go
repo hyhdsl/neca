@@ -107,12 +107,30 @@ func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) (*actor, b
 	return act, true
 }
 
+// requireEditUser 要求用户/组管理能力（仅 administrator）。
+func (s *Server) requireEditUser(w http.ResponseWriter, r *http.Request) (*actor, bool) {
+	act, ok := s.requireActor(w, r)
+	if !ok {
+		return nil, false
+	}
+	if !HasCapability(act.Caps, CapEditUser) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "message": ErrForbidden.Error()})
+		return nil, false
+	}
+	return act, true
+}
+
 func (s *Server) handleAdminWhoami(w http.ResponseWriter, r *http.Request) {
 	act, ok := s.requireActor(w, r)
 	if !ok {
 		return
 	}
-	groups, err := s.store().UserGroups(r.Context(), act.User.ID)
+	role, err := s.store().UserRole(r.Context(), act.User.ID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
+		return
+	}
+	rights, err := s.store().UserRights(r.Context(), act.User.ID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
 		return
@@ -123,39 +141,54 @@ func (s *Server) handleAdminWhoami(w http.ResponseWriter, r *http.Request) {
 		"displayName":    act.User.DisplayName,
 		"isBuiltin":      act.User.IsBuiltin,
 		"sessionVersion": act.User.SessionVersion,
-		"groups":         groups,
+		"role":           role,
+		"groups":         []string{role},
+		"executorRights": rights,
+		"write":          IsWriteRole(role),
 		"capabilities":   act.Caps,
 	})
 }
 
 type adminGroupInfo struct {
-	ID          string `json:"id"`
-	Description string `json:"description"`
+	ID           string       `json:"id"`
+	Description  string       `json:"description"`
+	Assignable   bool         `json:"assignable"`
+	Virtual      bool         `json:"virtual"`
+	Capabilities []Capability `json:"capabilities"`
 }
 
 func (s *Server) handleAdminGroups(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	if _, ok := s.requireEditUser(w, r); !ok {
 		return
 	}
-	groups := make([]adminGroupInfo, 0, len(fixedGroupIDs))
-	for _, id := range fixedGroupIDs {
-		groups = append(groups, adminGroupInfo{ID: id, Description: FixedGroupDescription(id)})
+	groups := []adminGroupInfo{
+		{ID: GroupRead, Description: FixedGroupDescription(GroupRead), Assignable: true, Capabilities: CapabilitiesForRole(GroupRead, nil)},
+		{ID: GroupExecutor, Description: FixedGroupDescription(GroupExecutor), Assignable: true, Capabilities: CapabilitiesForRole(GroupExecutor, ExecutorRights())},
+		{ID: GroupAdministrator, Description: FixedGroupDescription(GroupAdministrator), Assignable: true, Capabilities: CapabilitiesForRole(GroupAdministrator, nil)},
+		{ID: GroupWrite, Description: "派生组：executor 与 administrator，不可分配", Assignable: false, Virtual: true, Capabilities: []Capability{}},
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"groups": groups})
 }
 
 type adminUserInfo struct {
-	ID             string   `json:"id"`
-	Username       string   `json:"username"`
-	DisplayName    string   `json:"displayName"`
-	Status         string   `json:"status"`
-	IsBuiltin      bool     `json:"isBuiltin"`
-	SessionVersion int64    `json:"sessionVersion"`
-	Groups         []string `json:"groups"`
+	ID             string       `json:"id"`
+	Username       string       `json:"username"`
+	DisplayName    string       `json:"displayName"`
+	Status         string       `json:"status"`
+	IsBuiltin      bool         `json:"isBuiltin"`
+	SessionVersion int64        `json:"sessionVersion"`
+	Role           string       `json:"role"`
+	Groups         []string     `json:"groups"`
+	ExecutorRights []Capability `json:"executorRights"`
+	Write          bool         `json:"write"`
 }
 
 func (s *Server) userInfo(ctx context.Context, user *User) (*adminUserInfo, error) {
-	groups, err := s.store().UserGroups(ctx, user.ID)
+	role, err := s.store().UserRole(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	rights, err := s.store().UserRights(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -166,12 +199,15 @@ func (s *Server) userInfo(ctx context.Context, user *User) (*adminUserInfo, erro
 		Status:         string(user.Status),
 		IsBuiltin:      user.IsBuiltin,
 		SessionVersion: user.SessionVersion,
-		Groups:         groups,
+		Role:           role,
+		Groups:         []string{role},
+		ExecutorRights: rights,
+		Write:          IsWriteRole(role),
 	}, nil
 }
 
 func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	if _, ok := s.requireEditUser(w, r); !ok {
 		return
 	}
 	users, err := s.store().ListUsers(r.Context())
@@ -194,11 +230,45 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 type adminCreateUserRequest struct {
 	Username string   `json:"username"`
 	Password string   `json:"password"`
+	Role     string   `json:"role"`
+	Rights   []string `json:"rights"`
 	Groups   []string `json:"groups"`
 }
 
+func resolveAdminRole(reqRole string, reqRights, reqGroups []string) (string, []string, error) {
+	if strings.TrimSpace(reqRole) != "" {
+		role, err := NormalizeRole(reqRole)
+		if err != nil {
+			return "", nil, err
+		}
+		caps, err := NormalizeExecutorRights(reqRights)
+		if err != nil {
+			return "", nil, err
+		}
+		if role != GroupExecutor && len(caps) > 0 {
+			return "", nil, errors.New("只有 executor 可以设置 executor 权利")
+		}
+		if role == GroupExecutor && len(caps) == 0 {
+			return "", nil, errors.New("executor 至少需要一个权利")
+		}
+		rights := make([]string, 0, len(caps))
+		for _, cap := range caps {
+			rights = append(rights, string(cap))
+		}
+		return role, rights, nil
+	}
+	if len(reqGroups) > 0 {
+		role, rights := legacyGroupsToRole(reqGroups, "", false)
+		if role == GroupExecutor && len(rights) == 0 {
+			return "", nil, errors.New("executor 至少需要一个权利")
+		}
+		return role, rights, nil
+	}
+	return "", nil, errors.New("必须指定 role 或 groups")
+}
+
 func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	if _, ok := s.requireEditUser(w, r); !ok {
 		return
 	}
 	var req adminCreateUserRequest
@@ -214,8 +284,9 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "密码至少 8 个字符"})
 		return
 	}
-	if len(req.Groups) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "必须指定至少一个用户组"})
+	role, rights, err := resolveAdminRole(req.Role, req.Rights, req.Groups)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_role", "message": err.Error()})
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -223,15 +294,14 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
 		return
 	}
-	// 先以 read-only 创建，再按请求设置目标组，避免遗留 role 语义影响授权。
-	user, err := s.store().CreateUser(r.Context(), username, hash, "read-only")
+	user, err := s.store().CreateUser(r.Context(), username, hash, GroupRead)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "create_failed", "message": err.Error()})
 		return
 	}
-	version, err := s.store().SetUserGroups(r.Context(), user.ID, req.Groups)
+	version, err := s.store().SetUserRole(r.Context(), user.ID, role, rights)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_groups", "message": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_role", "message": err.Error()})
 		return
 	}
 	updated, err := s.store().UserByID(r.Context(), user.ID)
@@ -247,22 +317,29 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"user": info, "sessionVersion": version})
 }
 
-type adminSetGroupsRequest struct {
+type adminSetRoleRequest struct {
 	UserID string   `json:"userId"`
+	Role   string   `json:"role"`
+	Rights []string `json:"rights"`
 	Groups []string `json:"groups"`
 }
 
-func (s *Server) handleAdminSetGroups(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+func (s *Server) handleAdminSetRole(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireEditUser(w, r); !ok {
 		return
 	}
-	var req adminSetGroupsRequest
+	var req adminSetRoleRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	version, err := s.store().SetUserGroups(r.Context(), strings.TrimSpace(req.UserID), req.Groups)
+	role, rights, err := resolveAdminRole(req.Role, req.Rights, req.Groups)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_groups", "message": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_role", "message": err.Error()})
+		return
+	}
+	version, err := s.store().SetUserRole(r.Context(), strings.TrimSpace(req.UserID), role, rights)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_role", "message": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sessionVersion": version})
@@ -274,7 +351,7 @@ type adminSetStatusRequest struct {
 }
 
 func (s *Server) handleAdminSetStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	if _, ok := s.requireEditUser(w, r); !ok {
 		return
 	}
 	var req adminSetStatusRequest

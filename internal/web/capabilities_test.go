@@ -40,7 +40,7 @@ func TestCapabilitiesAPIReportsUserCapabilities(t *testing.T) {
 	}
 	resp.Body.Close()
 	caps, _ := full["capabilities"].([]any)
-	if len(caps) != 7 {
+	if len(caps) != 8 {
 		t.Fatalf("单管理员模式能力 = %v", full["capabilities"])
 	}
 

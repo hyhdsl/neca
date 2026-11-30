@@ -106,7 +106,7 @@ login_as issuer
 login_as viewer
 
 echo "[2/7] 能力矩阵"
-[ "$(caps_of "$ROOT/jar-admin")" = "admin,delete,download,issue,revoke,unrevoke,view" ] || fail "admin 能力异常: $(caps_of "$ROOT/jar-admin")"
+[ "$(caps_of "$ROOT/jar-admin")" = "admin,delete,download,edit-user,issue,revoke,unrevoke,view" ] || fail "admin 能力异常: $(caps_of "$ROOT/jar-admin")"
 [ "$(caps_of "$ROOT/jar-issuer")" = "download,issue,view" ] || fail "issuer 能力异常: $(caps_of "$ROOT/jar-issuer")"
 [ "$(caps_of "$ROOT/jar-viewer")" = "view" ] || fail "viewer 能力异常: $(caps_of "$ROOT/jar-viewer")"
 
@@ -140,7 +140,7 @@ user_id() {
 VIEWER_ID=$(user_id viewer)
 [ -n "$VIEWER_ID" ] || fail "未找到 viewer 用户 ID"
 curl -fsS --unix-socket "$NECAP_SOCK" -H 'Content-Type: application/json' -H "X-Neca-Session: $ADMIN_TOKEN" \
-  -X POST "http://necap/v1/admin/users/groups" -d "{\"userId\":\"$VIEWER_ID\",\"groups\":[\"cert-issue\"]}" >/dev/null
+  -X POST "http://necap/v1/admin/users/role" -d "{\"userId\":\"$VIEWER_ID\",\"role\":\"executor\",\"rights\":[\"issue\",\"download\"]}" >/dev/null
 CODE=$(http_code -b "$ROOT/jar-viewer" "$BASE/")
 case "$CODE" in 303|401|302) ;; *) fail "改组后旧会话未立即失效: $CODE" ;; esac
 login_as viewer

@@ -90,7 +90,7 @@ PY
 
 echo "[4/8] 用 v2.0.0 打开同一数据库（自动迁移）"
 start_server "$NEW_BIN"
-[ "$(db_version "$DB")" = "3" ] || fail "迁移后 user_version 不是 3"
+[ "$(db_version "$DB")" = "4" ] || fail "迁移后 user_version 不是 4"
 python3 - "$DB" <<'PY'
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
@@ -103,7 +103,8 @@ groups = {row[0] for row in db.execute(
     "SELECT group_id FROM user_groups WHERE user_id=(SELECT id FROM users WHERE username='admin')")}
 assert groups == {"administrator"}, f"admin groups={groups!r}"
 fixed = {row[0] for row in db.execute("SELECT id FROM groups")}
-assert len(fixed) == 6, f"固定组数量={len(fixed)} {fixed!r}"
+assert fixed == {"read", "executor", "administrator"}, f"固定组={fixed!r}"
+assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='user_rights'").fetchone()
 assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone()
 PY
 

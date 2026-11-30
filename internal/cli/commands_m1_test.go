@@ -10,24 +10,29 @@ import (
 
 // TestParseExportArgs 校验 export 参数组合与错误。
 func TestParseExportArgs(t *testing.T) {
+	const fpr = "0123456789ABCDEF0123456789ABCDEF01234567"
 	tests := []struct {
 		name     string
 		args     []string
 		wantKind core.ExportKind
 		wantOut  string
+		wantGPG  []string
+		wantHome string
 		wantErr  bool
 	}{
-		{"issued", []string{"issued"}, core.ExportIssued, "", false},
-		{"revoked with out", []string{"revoked", "--out", "/tmp/a.csv"}, core.ExportRevoked, "/tmp/a.csv", false},
-		{"out first", []string{"--out", "/tmp/b.csv", "issued"}, core.ExportIssued, "/tmp/b.csv", false},
-		{"missing type", []string{"--out", "/tmp/a.csv"}, "", "", true},
-		{"duplicate type", []string{"issued", "revoked"}, "", "", true},
-		{"missing out value", []string{"issued", "--out"}, "", "", true},
-		{"unknown arg", []string{"issued", "extra"}, "", "", true},
+		{"issued", []string{"issued"}, core.ExportIssued, "", nil, "", false},
+		{"revoked with out", []string{"revoked", "--out", "/tmp/a.csv"}, core.ExportRevoked, "/tmp/a.csv", nil, "", false},
+		{"out first", []string{"--out", "/tmp/b.csv", "issued"}, core.ExportIssued, "/tmp/b.csv", nil, "", false},
+		{"encrypted", []string{"issued", "--gpg-recipient", fpr, "--gpg-homedir", "/tmp/gpg"}, core.ExportIssued, "", []string{fpr}, "/tmp/gpg", false},
+		{"missing type", []string{"--out", "/tmp/a.csv"}, "", "", nil, "", true},
+		{"duplicate type", []string{"issued", "revoked"}, "", "", nil, "", true},
+		{"missing out value", []string{"issued", "--out"}, "", "", nil, "", true},
+		{"missing recipient value", []string{"issued", "--gpg-recipient"}, "", "", nil, "", true},
+		{"unknown arg", []string{"issued", "extra"}, "", "", nil, "", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			kind, out, err := parseExportArgs(tc.args)
+			parsed, err := parseExportArgs(tc.args)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatal("应当报错")
@@ -37,8 +42,13 @@ func TestParseExportArgs(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parseExportArgs() error = %v", err)
 			}
-			if kind != tc.wantKind || out != tc.wantOut {
-				t.Fatalf("got (%q, %q), want (%q, %q)", kind, out, tc.wantKind, tc.wantOut)
+			if parsed.Kind != tc.wantKind || parsed.OutPath != tc.wantOut || parsed.GPGHome != tc.wantHome || len(parsed.Recipients) != len(tc.wantGPG) {
+				t.Fatalf("got %+v, want kind=%q out=%q gpg=%v home=%q", parsed, tc.wantKind, tc.wantOut, tc.wantGPG, tc.wantHome)
+			}
+			for i := range parsed.Recipients {
+				if parsed.Recipients[i] != tc.wantGPG[i] {
+					t.Fatalf("recipients = %v, want %v", parsed.Recipients, tc.wantGPG)
+				}
 			}
 		})
 	}

@@ -186,6 +186,7 @@ func newBuiltinRegistry() *Registry {
 	// no longer registered as top-level commands.
 	registry.MustRegister(backendCommand(newCertCommand(), "cert", true))
 	registry.MustRegister(backendCommand(newPkiCommand(), "pki", true))
+	registry.MustRegister(backendCommand(newBackupCommand(), "backup", true))
 	registry.MustRegister(backendCommand(newTrashCommand(), "trash", true))
 	registry.MustRegister(backendCommand(newConfigCommand(), "config", true))
 	registry.MustRegister(backendCommand(newWebCommand(), "web", true))

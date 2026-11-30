@@ -148,13 +148,13 @@ func newVerifyCommand() Command {
 	}
 }
 
-// newExportCommand 构造 neca export issued|revoked [--out F]。
+// newExportCommand 构造 neca cert export issued|revoked [--out F] [--gpg-recipient FPR]。
 func newExportCommand() Command {
 	return Command{
 		Name:    "export",
-		Summary: "导出证书清单 CSV（issued | revoked）",
+		Summary: "导出证书清单 CSV（issued | revoked；可 GPG 公钥加密）",
 		Run: func(env Env) int {
-			kind, outPath, err := parseExportArgs(env.Args)
+			parsed, err := parseExportArgs(env.Args)
 			if err != nil {
 				return usageFail(env, "%v", err)
 			}
@@ -162,55 +162,82 @@ func newExportCommand() Command {
 			if err != nil {
 				return fail(env, err)
 			}
-			result, err := core.ExportCerts(context.Background(), deps.cfg, deps.store, deps.oss, kind, outPath)
+			result, err := core.ExportCertsWithOptions(context.Background(), deps.cfg, deps.store, deps.oss, parsed.Kind, parsed.OutPath, core.ExportOptions{
+				GPG: core.GPGEncryptOptions{Recipients: parsed.Recipients, HomeDir: parsed.GPGHome},
+			})
 			if err != nil {
 				return fail(env, err)
 			}
 			if env.JSON {
-				return emitJSON(env, "export", "", nil, map[string]any{"kind": string(kind), "path": result.Path})
+				return emitJSON(env, "export", "", nil, map[string]any{
+					"kind": string(parsed.Kind), "path": result.Path, "encrypted": result.Encrypted, "recipients": result.Recipients,
+				})
 			}
 			label := "已签发"
-			if kind == core.ExportRevoked {
+			if parsed.Kind == core.ExportRevoked {
 				label = "已吊销"
 			}
-			fmt.Fprintf(env.Stdout, "[OK]   已导出%s证书: %s\n", label, result.Path)
+			suffix := ""
+			if result.Encrypted {
+				suffix = "（GPG 公钥加密）"
+			}
+			fmt.Fprintf(env.Stdout, "[OK]   已导出%s证书%s: %s\n", label, suffix, result.Path)
 			return ExitOK
 		},
 	}
 }
 
-// parseExportArgs 解析 export 的位置参数与 --out。
+// exportArgs 是 export 子命令的参数。
+type exportArgs struct {
+	Kind       core.ExportKind
+	OutPath    string
+	Recipients []string
+	GPGHome    string
+}
+
+// parseExportArgs 解析 export 的位置参数、--out 与 GPG 选项。
 //
-// 语法：export issued|revoked [--out 文件]；两种顺序都接受。
-func parseExportArgs(args []string) (core.ExportKind, string, error) {
-	var kind core.ExportKind
-	outPath := ""
+// 语法：export issued|revoked [--out 文件] [--gpg-recipient 指纹]... [--gpg-homedir 目录]。
+func parseExportArgs(args []string) (exportArgs, error) {
+	var parsed exportArgs
 	for index := 0; index < len(args); index++ {
 		switch args[index] {
 		case "issued":
-			if kind != "" {
-				return "", "", fmt.Errorf("导出类型只能指定一次")
+			if parsed.Kind != "" {
+				return exportArgs{}, fmt.Errorf("导出类型只能指定一次")
 			}
-			kind = core.ExportIssued
+			parsed.Kind = core.ExportIssued
 		case "revoked":
-			if kind != "" {
-				return "", "", fmt.Errorf("导出类型只能指定一次")
+			if parsed.Kind != "" {
+				return exportArgs{}, fmt.Errorf("导出类型只能指定一次")
 			}
-			kind = core.ExportRevoked
+			parsed.Kind = core.ExportRevoked
 		case "--out":
 			if index+1 >= len(args) {
-				return "", "", fmt.Errorf("--out 缺少文件路径")
+				return exportArgs{}, fmt.Errorf("--out 缺少文件路径")
 			}
-			outPath = args[index+1]
+			parsed.OutPath = args[index+1]
+			index++
+		case "--gpg-recipient":
+			if index+1 >= len(args) {
+				return exportArgs{}, fmt.Errorf("--gpg-recipient 缺少公钥指纹")
+			}
+			parsed.Recipients = append(parsed.Recipients, args[index+1])
+			index++
+		case "--gpg-homedir":
+			if index+1 >= len(args) {
+				return exportArgs{}, fmt.Errorf("--gpg-homedir 缺少目录")
+			}
+			parsed.GPGHome = args[index+1]
 			index++
 		default:
-			return "", "", fmt.Errorf("未知参数: %s（用法: export issued|revoked [--out 文件]）", args[index])
+			return exportArgs{}, fmt.Errorf("未知参数: %s（用法: export issued|revoked [--out 文件] [--gpg-recipient 指纹]...）", args[index])
 		}
 	}
-	if kind == "" {
-		return "", "", fmt.Errorf("缺少导出类型（issued 或 revoked）")
+	if parsed.Kind == "" {
+		return exportArgs{}, fmt.Errorf("缺少导出类型（issued 或 revoked）")
 	}
-	return kind, outPath, nil
+	return parsed, nil
 }
 
 // newIndexCommand 构造 neca index sync。

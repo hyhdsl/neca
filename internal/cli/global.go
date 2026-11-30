@@ -96,6 +96,8 @@ func isWriteCommand(name string, args []string) bool {
 			return true
 		}
 		return false
+	case "backup":
+		return len(args) > 0 && args[0] == "create"
 	case "pki":
 		if len(args) == 0 {
 			return false
@@ -133,6 +135,8 @@ func isWriteCommand(name string, args []string) bool {
 // guessCN 提取第一个位置参数，供 JSON 信封使用。
 func guessCN(name string, args []string) string {
 	switch name {
+	case "backup":
+		return ""
 	case "cert":
 		// cert <subcommand> [CN...]
 		args = args[1:]

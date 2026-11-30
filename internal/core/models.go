@@ -46,9 +46,11 @@ const (
 
 // ExportResult 是 export 命令的结构化结果。
 type ExportResult struct {
-	Kind  ExportKind // 导出类型
-	Path  string     // 实际写出的 CSV 路径
-	Count int        // 数据行数
+	Kind       ExportKind // 导出类型
+	Path       string     // 实际写出的 CSV 路径
+	Count      int        // 数据行数
+	Encrypted  bool       // 是否经 GPG 公钥加密
+	Recipients []string   // 加密接收者指纹（公开信息）
 }
 
 // SyncResult 是 index sync 的结构化结果。

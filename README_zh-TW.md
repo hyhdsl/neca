@@ -18,7 +18,7 @@
 
 **Neko's Efficient Certificate Administrator（neca，亦寫作 NECA）** 是面向 strongSwan IKEv2 的輕量憑證管理工具。一個 Go CLI、一個選用且預設唯讀的 Web 面板，以及一條受控的 root helper 寫入邊界。
 
-🌐 [首頁](https://neca.nekobiglazyer.work) · 🇨🇳 [簡體中文文件](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v1.7.3](https://github.com/hyhdsl/neca/releases/tag/v1.7.3)
+🌐 [首頁](https://neca.nekobiglazyer.work) · 🇨🇳 [簡體中文文件](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v2.0.0](https://github.com/hyhdsl/neca/releases/tag/v2.0.0)
 
 ## ✨ 特性
 
@@ -42,7 +42,7 @@
 固定版本標籤，先 dry-run，再簽發：
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.7.3
+docker pull ghcr.io/hyhdsl/neca:v2.0.0
 neca version
 neca cert list
 neca cert issue alice --platforms windows,android --zip --dry-run
@@ -59,7 +59,7 @@ neca cert import-batch ./batch --password-dir ./secrets --dry-run
 從 v1.5.1 起，正式 Release 提供 GPG 簽章的 <code>checksums.txt.asc</code> 與公鑰 <code>neca-gpg-key.asc</code>。Release 資產由專用 Ed25519 發布金鑰簽章，Git tag 使用既有個人 neca 金鑰，兩條鏈相互獨立。Git tag 簽章存在歷史缺口：v1.6.0、v1.7.0 與 v1.7 preview tags 未簽章，不要對 v1.7.0 使用 <code>git tag -v</code>；詳細說明見 GPG 驗證。
 
 ~~~bash
-gh release download v1.7.0 --repo hyhdsl/neca --pattern checksums.txt --pattern checksums.txt.asc --pattern neca-gpg-key.asc
+gh release download v2.0.0 --repo hyhdsl/neca --pattern checksums.txt --pattern checksums.txt.asc --pattern neca-gpg-key.asc
 gpg --import neca-gpg-key.asc
 gpg --fingerprint E514EB7C153AA24A3E4241F846CC03EE21F66795
 gpg --verify checksums.txt.asc checksums.txt
@@ -92,7 +92,7 @@ neca web readonly off
 
 部署設定位於 <code>/opt/ipsec/config/neca.json</code>；Web 透過設定目錄掛載感知 SIGHUP 熱重載。Web 預設只監聽回送位址，建議先連上 VPN，再從 VPN 內經穩定網域名稱存取面板；公網或一般內網存取屬於受支援但非建議的部署方式，必須由部署者於同一主機以 TLS 反向代理轉送到回送連接埠，並自行承擔 TLS、存取控制、限流與稽核責任。應用程式本身始終只綁定回送位址，不允許直接監聽 <code>0.0.0.0</code>。
 
-> **v2.0.0 變更**：Web 預設啟用且預設可寫；Web 不再提供寫入模式開關，寫入模式僅由 CLI `neca web readonly on|off` 管理，全域寫入鎖保留。RBAC 改為主群組 `read` / `executor` / `administrator`：executor 按使用者勾選 `download` / `issue` / `revoke` / `unrevoke` / `delete`（`download` 僅使用者憑證）；administrator 自動擁有全部 executor/read 權限及 `edit-user` / `admin`；`write` 是衍生群組，不儲存、不可分配。schema 升至 v4。`cert-issue` 群組只簽發使用者憑證（含 VPN 用戶端憑證），Web TLS/VPN 伺服器/CA 憑證仍僅 administrator/root。v2.0.0-rc 只保留簽章 tag/原始碼，不建立 Release、不推送 Docker。v1.7 維護到 v2.0.0 正式發布為止，正式發布後不再提供安全修復；安全問題透過儲存庫 Security Advisory 記錄。
+> **v2.0.0 變更**：Web 預設啟用且預設可寫；Web 不再提供寫入模式開關，寫入模式僅由 CLI `neca web readonly on|off` 管理，全域寫入鎖保留。RBAC 改為主群組 `read` / `executor` / `administrator`：executor 按使用者勾選 `download` / `issue` / `revoke` / `unrevoke` / `delete`（`download` 僅使用者憑證）；administrator 自動擁有全部 executor/read 權限及 `edit-user` / `admin`；`write` 是衍生群組，不儲存、不可分配。schema 升至 v4。`cert-issue` 群組只簽發使用者憑證（含 VPN 用戶端憑證），Web TLS/VPN 伺服器/CA 憑證仍僅 administrator/root。v2.0.0-rc 只保留簽章 tag/原始碼，不建立 Release、不推送 Docker。v1.7 已於 v2.0.0 正式發布後停止安全維護；安全問題透過儲存庫 Security Advisory 記錄。
 
 ## 📚 說明文件
 
@@ -121,11 +121,11 @@ docker compose run -T --rm dev make test     # go test -race ./...
 
 ## 📌 狀態
 
-- **目前穩定版**：v1.7.3
-- **下一版本**：v2.0.0（先 RC；schema v4、多使用者/RBAC：read/executor/administrator + write 衍生群組、CLI 目標拆分、Web 預設可寫且寫入模式由 CLI 管理、download 僅使用者憑證）
-- **分支**：v2-dev 臨時整合；release/1.7 安全維護；v2.0 發布前 main 保持 v1.7.x
-- **邊界**：v1.7 仍是單一管理員；v2.0.0 已實作多使用者/RBAC；Web API 仍為實驗性介面，升級前請備份並閱讀 v2 文件
-- **安全視窗**：v1.7 維護到 v2.0.0 正式發布為止，發布後不再接收修復；不設公開安全承諾
+- **目前穩定版**：v2.0.0
+- **下一版本**：v2.1（規劃中；安全/體驗維護，範圍待確認）
+- **分支**：main 為 v2 主線；v2-dev 與 release/1.7 已於 v2.0.0 發布後退役
+- **邊界**：v2.0.0 實作多使用者/RBAC；v1.7 為單一管理員且已停止安全維護；Web API 仍為實驗性介面，升級前請備份並閱讀 v2 文件
+- **安全視窗**：v1.7 已停止接收修復；v2.0.x 接受安全修復；不設公開安全承諾
 
 ## ⚖️ 授權條款與致謝
 

@@ -3,7 +3,7 @@
 **README 语言 / Language：** [简体中文（当前）](README.md) · [繁體中文](README_zh-TW.md) · [English](README_EN.md)
 
 > [!NOTE]
-> 本文件为**中文主版本**。其他语言版本已按 v1.7.x 同步；v2.0.0 变更仍以中文版本为权威。英文翻译：[README_EN.md](README_EN.md)。
+> 本文件为**中文主版本**。其他语言版本正在按 v2.0.0 同步；v2.0.0 变更仍以中文版本为权威。英文翻译：[README_EN.md](README_EN.md)。
 
 > [!WARNING]
 > **AI 披露（使用前必读）**：本项目的代码、调试、测试、CI/构建/部署脚本、文档和帮助站内容主要由 AI 编程助手完成；人类维护者负责需求、审查、功能验收与生产操作。完整边界见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)。
@@ -18,7 +18,7 @@
 
 **Neko's Efficient Certificate Administrator（neca，亦写作 NECA）** 是面向 strongSwan IKEv2 的轻量证书管理工具。一个 Go CLI、一个可选且默认只读的 Web 面板，以及一条受控的 root helper 写边界。
 
-🌐 [主页](https://neca.nekobiglazyer.work) · 🇨🇳 [中文文档](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v1.7.3](https://github.com/hyhdsl/neca/releases/tag/v1.7.3)
+🌐 [主页](https://neca.nekobiglazyer.work) · 🇨🇳 [中文文档](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v2.0.0](https://github.com/hyhdsl/neca/releases/tag/v2.0.0)
 
 ## ✨ 特性
 
@@ -39,7 +39,7 @@
 固定版本标签，先 dry-run，再签发：
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.7.3
+docker pull ghcr.io/hyhdsl/neca:v2.0.0
 neca version
 neca cert list
 neca cert issue alice --platforms windows,android --zip --dry-run
@@ -56,7 +56,7 @@ neca cert import-batch ./batch --password-dir ./secrets --dry-run
 从 v1.5.1 起，正式 Release 提供 GPG 签名的 <code>checksums.txt.asc</code> 与公钥 <code>neca-gpg-key.asc</code>。Release 资产由专用 Ed25519 发布密钥签名，Git tag 使用既有个人 neca 密钥，两条链相互独立。Git tag 签名存在历史缺口：v1.6.0、v1.7.0 及 v1.7 preview tags 未签名，不要对 v1.7.0 使用 <code>git tag -v</code>；详细说明见 GPG 验证。
 
 ~~~bash
-gh release download v1.7.0 --repo hyhdsl/neca --pattern checksums.txt --pattern checksums.txt.asc --pattern neca-gpg-key.asc
+gh release download v2.0.0 --repo hyhdsl/neca --pattern checksums.txt --pattern checksums.txt.asc --pattern neca-gpg-key.asc
 gpg --import neca-gpg-key.asc
 gpg --fingerprint E514EB7C153AA24A3E4241F846CC03EE21F66795
 gpg --verify checksums.txt.asc checksums.txt
@@ -89,7 +89,7 @@ neca web readonly off
 
 部署配置位于 <code>/opt/ipsec/config/neca.json</code>；Web 通过配置目录挂载感知 SIGHUP 热重载。Web 默认只监听回环地址，推荐先连接 VPN，再从 VPN 内经稳定域名访问面板；公网或普通内网访问属于受支持但非推荐的部署方式，必须由部署者在同一主机上用 TLS 反向代理转发到回环端口，并自行承担 TLS、访问控制、限流与审计责任。应用自身始终只绑回环，不允许直接监听 <code>0.0.0.0</code>。
 
-> **v2.0.0 变更**：Web 默认启用且默认可写；Web 不再提供写模式开关，写模式只由 CLI `neca web readonly on|off` 管理，全局写锁保留。RBAC 改为主组 `read` / `executor` / `administrator`：executor 按用户勾选 `download` / `issue` / `revoke` / `unrevoke` / `delete`（`download` 仅用户证书）；administrator 自动拥有全部 executor/read 权利及 `edit-user` / `admin`；`write` 是派生组，不存储、不可分配。schema 升至 v4。`cert-issue` 组只签发用户证书（含 VPN 客户端证书），Web TLS/VPN 服务器/CA 证书仅 administrator/root。v2.0.0-rc 只保留签名 tag/源码，不创建 Release、不推送 Docker。v1.7 维护到 v2.0.0 正式发布为止，正式发布后不再提供安全修复；安全问题通过仓库 Security Advisory 记录。
+> **v2.0.0 变更**：Web 默认启用且默认可写；Web 不再提供写模式开关，写模式只由 CLI `neca web readonly on|off` 管理，全局写锁保留。RBAC 改为主组 `read` / `executor` / `administrator`：executor 按用户勾选 `download` / `issue` / `revoke` / `unrevoke` / `delete`（`download` 仅用户证书）；administrator 自动拥有全部 executor/read 权利及 `edit-user` / `admin`；`write` 是派生组，不存储、不可分配。schema 升至 v4。`cert-issue` 组只签发用户证书（含 VPN 客户端证书），Web TLS/VPN 服务器/CA 证书仅 administrator/root。v2.0.0-rc 只保留签名 tag/源码，不创建 Release、不推送 Docker。v1.7 已于 v2.0.0 正式发布后停止安全维护；安全问题通过仓库 Security Advisory 记录。
 
 ## 📚 文档
 
@@ -118,11 +118,11 @@ docker compose run -T --rm dev make test     # go test -race ./...
 
 ## 📌 状态
 
-- **当前稳定版**：v1.7.3
-- **下一版本**：v2.0.0（先 RC；schema v4、多用户/RBAC：read/executor/administrator + write 派生、CLI 目标拆分、Web 默认可写且写模式由 CLI 管理、download 仅用户证书）
-- **分支**：v2-dev 临时集成；release/1.7 安全维护；v2.0 发布前 main 保持 v1.7.x
-- **边界**：v1.7 仍是单管理员；v2.0.0 已实现多用户/RBAC；Web API 仍标记为实验性接口，升级前请备份并阅读 v2 文档
-- **安全窗口**：v1.7 维护到 v2.0.0 正式发布为止，发布后不再接收修复；不设公开安全承诺
+- **当前稳定版**：v2.0.0
+- **下一版本**：v2.1（规划中；安全/体验维护，具体范围待确认）
+- **分支**：main 为 v2 主线；v2-dev 与 release/1.7 已在 v2.0.0 发布后退役
+- **边界**：v2.0.0 实现多用户/RBAC；v1.7 为单管理员且已停止安全维护；Web API 仍标记为实验性接口，升级前请备份并阅读 v2 文档
+- **安全窗口**：v1.7 已停止接收修复；v2.0.x 接受安全修复；不设公开安全承诺
 
 ## ⚖️ 许可与致谢
 

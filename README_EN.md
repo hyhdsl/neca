@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > This English README is a convenience translation. The [Chinese README](README.md) is the **authoritative version**; this translation may lag behind and is not guaranteed to be current. Other language versions will be updated separately on a scheduled basis. Normally, only the Chinese README is kept up to date.
 >
-> Translation status: synchronized with the v1.7.x line; the Chinese README remains authoritative for v2.0.0 changes.
+> Translation status: v2.0.0 updates are in progress; the Chinese README remains authoritative for v2.0.0 changes.
 
 > [!WARNING]
 > **AI disclosure (read before use)**: Code, debugging, tests, CI/build/deploy scripts, documentation and help-site content are primarily produced by an AI coding assistant; the human maintainer is responsible for requirements, review, functional acceptance and production operations. See [AI-DISCLOSURE_EN.md](AI-DISCLOSURE_EN.md) for the full scope.
@@ -20,7 +20,7 @@
 
 **Neko's Efficient Certificate Administrator (neca, also written NECA)** is a lightweight certificate manager for strongSwan IKEv2. One Go CLI, an optional web panel that is read-only by default, and a controlled root-helper write boundary.
 
-🌐 [Home](https://neca.nekobiglazyer.work) · 🇨🇳 [Chinese docs](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v1.7.3](https://github.com/hyhdsl/neca/releases/tag/v1.7.3)
+🌐 [Home](https://neca.nekobiglazyer.work) · 🇨🇳 [Chinese docs](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v2.0.0](https://github.com/hyhdsl/neca/releases/tag/v2.0.0)
 
 ## ✨ Features
 
@@ -41,7 +41,7 @@
 Pin the version, dry-run first, then issue:
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.7.3
+docker pull ghcr.io/hyhdsl/neca:v2.0.0
 neca version
 neca cert list
 neca cert issue alice --platforms windows,android --zip --dry-run
@@ -58,7 +58,7 @@ When deploying, mount <code>/opt/ipsec</code> into the container and run it thro
 From v1.5.1 onward, official releases include a GPG-signed <code>checksums.txt.asc</code> and <code>neca-gpg-key.asc</code>. Release assets use a dedicated Ed25519 key; Git tags use the existing personal neca key. The chains are independent. The tag signature chain has a historical gap: v1.6.0, v1.7.0 and v1.7 preview tags are unsigned; do not use <code>git tag -v</code> on v1.7.0. See GPG verification for details.
 
 ~~~bash
-gh release download v1.7.0 --repo hyhdsl/neca --pattern checksums.txt --pattern checksums.txt.asc --pattern neca-gpg-key.asc
+gh release download v2.0.0 --repo hyhdsl/neca --pattern checksums.txt --pattern checksums.txt.asc --pattern neca-gpg-key.asc
 gpg --import neca-gpg-key.asc
 gpg --fingerprint E514EB7C153AA24A3E4241F846CC03EE21F66795
 gpg --verify checksums.txt.asc checksums.txt
@@ -91,7 +91,7 @@ neca web readonly off
 
 Deployment config lives at <code>/opt/ipsec/config/neca.json</code>; the web container sees SIGHUP reloads through the config-directory mount. The panel listens on loopback only by default. The recommended path is to connect to the VPN first and reach the panel through a stable domain inside the VPN; public Internet or ordinary internal-network access is supported but not recommended, and requires the deployer to forward it to the loopback port with a TLS reverse proxy on the same host — the deployer owns TLS, access control, rate limiting and auditing. The application itself always binds loopback only and must never listen on <code>0.0.0.0</code>.
 
-> **v2.0.0 changes:** the Web panel will be enabled and writable by default; the Web no longer exposes a write-mode toggle, which is managed only by the CLI `neca web readonly on|off` (the global write lock stays). RBAC uses primary groups `read` / `executor` / `administrator`: executor selects `download` / `issue` / `revoke` / `unrevoke` / `delete` (`download` is limited to user certificates); administrator automatically has all executor/read rights plus `edit-user` / `admin`; `write` is a derived, non-assignable group. Schema moves to v4. The `cert-issue` group issues user certificates only, including VPN client certificates; Web TLS, VPN server and CA certificates remain administrator/root only. v2.0.0-rc keeps signed tags/source only: no GitHub Release and no Docker image. v1.7 is maintained until v2.0.0 ships and stops receiving security fixes once the stable release lands; security reports go through the repository Security Advisory.
+> **v2.0.0 changes:** the Web panel will be enabled and writable by default; the Web no longer exposes a write-mode toggle, which is managed only by the CLI `neca web readonly on|off` (the global write lock stays). RBAC uses primary groups `read` / `executor` / `administrator`: executor selects `download` / `issue` / `revoke` / `unrevoke` / `delete` (`download` is limited to user certificates); administrator automatically has all executor/read rights plus `edit-user` / `admin`; `write` is a derived, non-assignable group. Schema moves to v4. The `cert-issue` group issues user certificates only, including VPN client certificates; Web TLS, VPN server and CA certificates remain administrator/root only. v2.0.0-rc keeps signed tags/source only: no GitHub Release and no Docker image. v1.7 stopped receiving security fixes after v2.0.0 shipped; security reports go through the repository Security Advisory.
 
 ## 📚 Documentation
 
@@ -120,11 +120,11 @@ Common checks: <code>make check-docs</code>, <code>make check-locales</code>, <c
 
 ## 📌 Status
 
-- **Current stable**: v1.7.3
-- **Next**: v2.0.0 (RC first; schema v4, multi-user/RBAC with read/executor/administrator and derived write group, CLI actor/target split, Web writable by default with CLI-managed write mode, download limited to user certificates)
-- **Branches**: v2-dev temporary integration; release/1.7 security maintenance; main remains v1.7.x until v2.0 ships
-- **Boundaries**: v1.7 remains single-admin; v2.0.0 implements multi-user/RBAC; the Web API is still experimental, so back up and read the v2 docs before upgrading
-- **Security window**: v1.7 is maintained until v2.0.0 ships; no fixes after the stable release, and no public security commitment
+- **Current stable**: v2.0.0
+- **Next**: v2.1 (planned; maintenance and experience work, scope to be confirmed)
+- **Branches**: main is the v2 line; v2-dev and release/1.7 were retired after v2.0.0 shipped
+- **Boundaries**: v2.0.0 implements multi-user/RBAC; v1.7 remains single-admin and is no longer maintained; the Web API is still experimental, so back up and read the v2 docs before upgrading
+- **Security window**: v1.7 no longer receives fixes; v2.0.x receives security fixes; no public security commitment
 
 ## ⚖️ License and acknowledgements
 

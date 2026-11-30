@@ -131,15 +131,25 @@ CODE=$(http_code -c "$ROOT/jar-bad" -b "$ROOT/jar-bad" -X POST \
   --data-urlencode "csrf_token=$csrf" --data-urlencode "username=issuer" --data-urlencode "password=$PASS" "$BASE/login")
 [ "$CODE" = "429" ] || fail "issuer 应被限流，实际 $CODE"
 
-echo "[5/7] 停用用户后会话失效（等待 31s 能力缓存过期）"
-VIEWER_ID=$(curl -fsS --unix-socket "$NECAP_SOCK" -H 'Content-Type: application/json' -H "X-Neca-Session: $ADMIN_TOKEN" \
-  -X POST "http://necap/v1/admin/users" -d '{}' | python3 -c 'import json,sys; print([u["id"] for u in json.load(sys.stdin)["users"] if u["username"]=="viewer"][0])')
+echo "[5/7] 改组与停用立即失效（无缓存等待）"
+user_id() {
+  curl -fsS --unix-socket "$NECAP_SOCK" -H 'Content-Type: application/json' -H "X-Neca-Session: $ADMIN_TOKEN" \
+    -X POST "http://necap/v1/admin/users" -d '{}' | python3 -c "import json,sys; print([u['id'] for u in json.load(sys.stdin)['users'] if u['username']=='$1'][0])"
+}
+VIEWER_ID=$(user_id viewer)
 [ -n "$VIEWER_ID" ] || fail "未找到 viewer 用户 ID"
 curl -fsS --unix-socket "$NECAP_SOCK" -H 'Content-Type: application/json' -H "X-Neca-Session: $ADMIN_TOKEN" \
-  -X POST "http://necap/v1/admin/users/status" -d "{\"userId\":\"$VIEWER_ID\",\"status\":\"disabled\"}" >/dev/null
-sleep 31
+  -X POST "http://necap/v1/admin/users/groups" -d "{\"userId\":\"$VIEWER_ID\",\"groups\":[\"cert-issue\"]}" >/dev/null
 CODE=$(http_code -b "$ROOT/jar-viewer" "$BASE/")
-case "$CODE" in 303|401|302) ;; *) fail "停用后旧会话仍可访问: $CODE" ;; esac
+case "$CODE" in 303|401|302) ;; *) fail "改组后旧会话未立即失效: $CODE" ;; esac
+login_as viewer
+[ "$(caps_of "$ROOT/jar-viewer")" = "download,issue,view" ] || fail "改组后能力未更新: $(caps_of "$ROOT/jar-viewer")"
+ISSUER_ID=$(user_id issuer)
+[ -n "$ISSUER_ID" ] || fail "未找到 issuer 用户 ID"
+curl -fsS --unix-socket "$NECAP_SOCK" -H 'Content-Type: application/json' -H "X-Neca-Session: $ADMIN_TOKEN" \
+  -X POST "http://necap/v1/admin/users/status" -d "{\"userId\":\"$ISSUER_ID\",\"status\":\"disabled\"}" >/dev/null
+CODE=$(http_code -b "$ROOT/jar-issuer" "$BASE/")
+case "$CODE" in 303|401|302) ;; *) fail "停用后旧会话未立即失效: $CODE" ;; esac
 
 echo "[6/7] 可信代理未启用安全 Cookie 时必须拒绝启动"
 kill "$NECAD_PID" 2>/dev/null || true

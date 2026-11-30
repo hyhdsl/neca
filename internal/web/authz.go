@@ -22,9 +22,6 @@ const (
 	capAdmin    = "admin"
 )
 
-// capabilityCacheTTL 是能力缓存的有效期；过期后再向 necap 校验一次。
-const capabilityCacheTTL = 30 * time.Second
-
 // capabilitySet 是能力集合；nil 表示没有任何能力（默认拒绝）。
 type capabilitySet map[string]bool
 
@@ -98,15 +95,15 @@ func (s *Server) capabilitiesForRequest(sessionID string) capabilitySet {
 }
 
 // refreshCapabilities 通过 necap whoami 刷新能力；会话被吊销时返回 errSessionExpired。
-func (s *Server) refreshCapabilities(ctx context.Context, sessionID string, force bool) error {
+//
+// 每次受保护请求都会调用它，因此改组、停用或删除用户会在下一次请求立即生效，
+// 不再保留 30s 能力缓存窗口。成本是每条请求一次本地 Unix socket 往返。
+func (s *Server) refreshCapabilities(ctx context.Context, sessionID string) error {
 	if !s.necapEnabled || s.helperClient == nil {
 		return nil
 	}
 	record, ok := s.sessionAuthz(sessionID)
 	if !ok || record.Token == "" {
-		return nil
-	}
-	if !force && s.now().Sub(record.CheckedAt) < capabilityCacheTTL {
 		return nil
 	}
 	token := record.Token
@@ -204,7 +201,7 @@ func (s *Server) authorize(next http.Handler) http.Handler {
 			return
 		}
 		if s.necapEnabled {
-			if err := s.refreshCapabilities(r.Context(), claims.ID, false); err != nil {
+			if err := s.refreshCapabilities(r.Context(), claims.ID); err != nil {
 				if errors.Is(err, errSessionExpired) {
 					s.sessions.revoke(claims)
 					clearSessionCookie(w, s.secureCookies)

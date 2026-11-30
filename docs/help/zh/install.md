@@ -94,7 +94,7 @@ docker compose -f docker-compose.neca.yml --profile web up -d web
 如果 `/opt/ipsec/pki/ca` 已存在，脚本还会设置组继承并修正 `index.txt` 为
 `root:neca-web 0640`，避免 Web 读取索引时报 permission denied。
 
-默认端口是 `127.0.0.1:18080`。修改 `web.listen` 后必须重启 `neca-web`。
+默认只监听 `127.0.0.1:18080`，应用不允许直接监听 `0.0.0.0`。修改 `web.listen` 后必须重启 `neca-web`。推荐先连接 VPN 再从 VPN 内经稳定域名访问；公网或普通内网访问需由部署者在同一主机上用 TLS 反向代理转发到回环端口，并自行承担 TLS、访问控制、限流与审计责任。
 
 ### A5. 可选：开启 Web 写能力
 
@@ -119,7 +119,7 @@ neca web status
 neca doctor
 ~~~
 
-可选 Web 已启动时，通过 OpenSSH 本地转发打开面板并确认登录页、证书列表和下载入口。
+可选 Web 已启动时，从 VPN 内经稳定域名或用 OpenSSH 本地转发打开面板，确认登录页、证书列表和下载入口。
 
 ## 方式 B：Linux 二进制安装（B1–B4）
 

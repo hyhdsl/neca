@@ -27,8 +27,7 @@ occupied, choose another loopback port and restart `neca-web`.
 
 ## Can I expose Web to the Internet?
 
-Not recommended. Use OpenSSH forwarding. If public access is required, use native IKEv2
-plus a TLS reverse proxy and consider mTLS; never bind directly to `0.0.0.0`.
+Not by exposing the application directly. The panel listens on loopback only by default and the application always binds loopback, so it must never listen on `0.0.0.0`. The recommended path is to connect to the VPN first and reach the panel through a stable domain inside the VPN; public Internet or ordinary internal-network access is supported but not recommended, and requires the deployer to forward it to the loopback port with a TLS reverse proxy on the same host, owning TLS, access control, rate limiting and auditing.
 
 ## Is multi-user/RBAC supported?
 
@@ -36,8 +35,7 @@ No. The current model is a single administrator. Multi-user support is a later p
 
 ## Is Passkey supported?
 
-Only the interface and feature flag exist. No login route is registered. Enabling it
-requires HTTPS, a stable RP ID and a separate security review.
+Yes. Since v1.7, Passkey is implemented as a necap second factor; the password stays the first factor with a fallback. A public HTTPS entry point needs a matching RP ID/Origin and re-enrollment, and Passkeys enrolled on the localhost entry cannot be reused.
 
 ## Why not SQLite?
 

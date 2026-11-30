@@ -36,6 +36,7 @@ type Options struct {
 	SessionKey       []byte
 	ProxySecret      string
 	SecureCookies    bool
+	TrustedProxies   []string // 可信反向代理 CIDR/IP；启用时必须同时开启 SecureCookies
 	AllowNonLoopback bool
 	Audit            io.Writer
 	Now              func() time.Time
@@ -52,6 +53,7 @@ type Server struct {
 	passwordHash      []byte
 	proxySecret       []byte
 	secureCookies     bool
+	trustedProxies    []*net.IPNet
 	allowNonLoopback  bool
 	sessions          *sessionManager
 	limiter           *loginLimiter
@@ -156,6 +158,11 @@ func New(opts Options) (*Server, error) {
 		limiter:  newLoginLimiter(), proofLimiter: newLoginLimiter(), audit: newAuditLogger(opts.Audit), now: now,
 		templates: templates, static: http.FileServer(http.FS(staticFS)),
 	}
+	trustedProxies, err := validateProxyOptions(opts.TrustedProxies, opts.SecureCookies)
+	if err != nil {
+		return nil, coreUsage("Web 启动", "%v", err)
+	}
+	server.trustedProxies = trustedProxies
 	if server.necapUsername == "" {
 		server.necapUsername = "admin"
 	}
@@ -215,7 +222,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerExportRoutes(mux)
 	s.registerAPIRoutes(mux)
 
-	return s.securityHeaders(s.readOnlyGuard(s.authenticate(s.authorize(mux))))
+	return s.securityHeaders(s.realIPMiddleware(s.readOnlyGuard(s.authenticate(s.authorize(mux)))))
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {

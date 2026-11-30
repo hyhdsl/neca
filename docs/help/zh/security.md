@@ -47,24 +47,23 @@ Web 进程固定 UID/GID 10001，非 root。CLI 以 root 执行 CA 操作。lite
 - 写操作交给 root helper；helper 只接受白名单操作。
 - Web 侧 `readOnly` 与 helper 侧 `readOnly` 双重检查。
 - UI 隐藏按钮不是安全边界；服务端必须拒绝。
-- 默认只监听 `127.0.0.1`，不发布公网端口。
+- 应用始终只监听 `127.0.0.1`（代码强制），不发布端口；不允许直接监听 `0.0.0.0`。
 
 ## 网络访问
 
-推荐顺序：
+Web 默认只监听回环地址。推荐先连接 VPN，再从 VPN 内经稳定域名访问面板。公网或普通
+内网访问属于受支持但非推荐的部署方式，必须由部署者在同一主机上用 TLS 反向代理转发到
+回环端口，并自行承担 TLS、访问控制、限流与审计责任。
 
-1. 系统原生 OpenSSH 本地转发；
-2. 系统原生 IKEv2 连接 VPN 后访问；
-3. 反向代理 TLS + 可选 mTLS。
-
-不要引入 Tailscale/WireGuard 等第三方 VPN 客户端作为本项目的前提。若使用反向
-代理，必须限制来源、校验代理共享密钥与客户端 CN，并防止伪造头。
+- 应用自身始终只绑回环，不允许直接监听 `0.0.0.0`。
+- 反向代理必须限制来源、校验代理共享密钥与客户端 CN，并防止伪造头。
+- 不要引入 Tailscale/WireGuard 等第三方 VPN 客户端作为本项目的前提。
 
 ## 会话与密钥轮换
 
 - 空闲超时默认 30m；绝对上限 24h。
 - 修改 `readOnly` / `idleTimeout` 后发送 SIGHUP（`docker kill --signal=HUP neca-web`）；`web.listen`/`adminCNs`/passkey 仍需重启。
-- Passkey 当前仅有配置和接口预留，未注册登录路由。
+- Passkey 已作为 necap 第二因素实现；公网 HTTPS 入口需要配置匹配的 RP ID/Origin 并重新注册，localhost 入口的旧 Passkey 不能复用。
 - 轮换 `session.key` 会使现有会话失效；在维护窗口执行。
 - 管理员密码通过 `neca web hash-password` 生成哈希，不要写进 `neca.env`。
 - 若部署流程生成了初始密码文件，它只应短期存在；首次登录后删除或转移到密码管理器。
@@ -114,7 +113,7 @@ Web 进程固定 UID/GID 10001，非 root。CLI 以 root 执行 CA 操作。lite
 
 - [ ] `ca.key` 仍为 `0600 root:root`
 - [ ] Web 未挂载 `ca.key` / 客户端私钥 / `docker.sock`
-- [ ] Web 未发布公网端口
+- [ ] Web 只监听回环（未直接监听 `0.0.0.0`）；如需外部访问已配置 TLS 反向代理与访问控制
 - [ ] `readOnly=true` 或已明确开启写能力
 - [ ] helper socket 仅 `root:neca-web` 可访问
 - [ ] 初始密码文件已处理

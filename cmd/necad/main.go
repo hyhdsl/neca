@@ -80,8 +80,9 @@ func main() {
 		Config: cfg, Store: core.NewFileIndexStore(cfg.IndexFile, cfg.LockFile),
 		OpenSSL: core.NewOpenSSL(runner), PasswordHash: passwordHash, SessionKey: sessionKey,
 		ProxySecret: proxySecret, SecureCookies: parseBool(os.Getenv("NECA_WEB_SECURE_COOKIES")),
-		HelperSocket: strings.TrimSpace(os.Getenv("NECA_WEB_HELPER_SOCKET")),
-		NeCapEnabled: necapEnabled, NeCapUsername: strings.TrimSpace(os.Getenv("NECA_NECAP_USERNAME")),
+		TrustedProxies: splitTrustedProxies(os.Getenv("NECA_WEB_TRUSTED_PROXIES")),
+		HelperSocket:   strings.TrimSpace(os.Getenv("NECA_WEB_HELPER_SOCKET")),
+		NeCapEnabled:   necapEnabled, NeCapUsername: strings.TrimSpace(os.Getenv("NECA_NECAP_USERNAME")),
 		Audit: audit,
 	})
 	if err != nil {
@@ -172,6 +173,14 @@ func readSessionKey() ([]byte, error) {
 		return decoded, nil
 	}
 	return []byte(raw), nil
+}
+
+// splitTrustedProxies 解析逗号分隔的可信反向代理列表；空值返回 nil。
+func splitTrustedProxies(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	return strings.Split(raw, ",")
 }
 
 func openAudit(cfg *core.Config) (interface{ Write([]byte) (int, error) }, func(), error) {

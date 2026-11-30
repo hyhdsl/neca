@@ -89,9 +89,9 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web --profile web
 neca web readonly off
 ~~~
 
-Deployment config lives at <code>/opt/ipsec/config/neca.json</code>; the web container sees SIGHUP reloads through the config-directory mount. OpenSSH local forwarding remains the recommended default; do not expose the panel publicly without an access design.
+Deployment config lives at <code>/opt/ipsec/config/neca.json</code>; the web container sees SIGHUP reloads through the config-directory mount. The panel listens on loopback only by default. The recommended path is to connect to the VPN first and reach the panel through a stable domain inside the VPN; public Internet or ordinary internal-network access is supported but not recommended, and requires the deployer to forward it to the loopback port with a TLS reverse proxy on the same host — the deployer owns TLS, access control, rate limiting and auditing. The application itself always binds loopback only and must never listen on <code>0.0.0.0</code>.
 
-> **v2.0.0 plan:** the Web panel will be enabled and writable by default (v1.7 defaults to disabled and read-only); the global write lock stays available to freeze writes. The `cert-issue` group will only issue user certificates, including VPN client certificates — Web TLS, VPN server and CA certificates remain administrator/root only. v2.0.0-rc keeps signed tags/source only: no GitHub Release and no Docker image. v1.7 receives security-only fixes for 6 months after v2.0.0; security reports go through the repository Security Advisory.
+> **v2.0.0 plan:** the Web panel will be enabled and writable by default (v1.7 defaults to disabled and read-only); the global write lock stays available to freeze writes. The `cert-issue` group will only issue user certificates, including VPN client certificates — Web TLS, VPN server and CA certificates remain administrator/root only. v2.0.0-rc keeps signed tags/source only: no GitHub Release and no Docker image. v1.7 is maintained until v2.0.0 ships and stops receiving security fixes once the stable release lands; security reports go through the repository Security Advisory.
 
 ## 📚 Documentation
 
@@ -124,7 +124,7 @@ Common checks: <code>make check-docs</code>, <code>make check-locales</code>, <c
 - **Next**: v2.0.0 (RC first; schema v3, multi-user/RBAC, CLI actor/target split, Web writable by default, global write lock + read-only group, cert-issue limited to user certificates)
 - **Branches**: v2-dev temporary integration; release/1.7 security maintenance; main remains v1.7.x until v2.0 ships
 - **Boundaries**: v1.7 remains single-admin; v2 multi-user/authorization is not implemented; the Web API is experimental
-- **Security window**: v1.7 gets security-only fixes for 6 months after v2.0.0; no public security commitment
+- **Security window**: v1.7 is maintained until v2.0.0 ships; no fixes after the stable release, and no public security commitment
 
 ## ⚖️ License and acknowledgements
 

@@ -3,7 +3,7 @@
 ## 定位
 
 Web 面板是可选组件，默认**只读**，用于查看证书、验证 p12、查看下载与管理会话。
-它不替代 strongSwan，也不默认暴露公网。
+它不替代 strongSwan，默认只监听回环地址，不直接对公网提供服务。
 
 | 组件 | 角色 | 权限 |
 |---|---|---|
@@ -58,15 +58,14 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web logs -f web
 
 ### 4. 访问
 
-默认通过系统原生 OpenSSH 本地转发：
+Web 默认只监听回环地址。推荐先连接 VPN，再从 VPN 内经稳定域名访问面板；也可以使用系统原生 OpenSSH 本地转发：
 
 ~~~bash
 ssh -L 18080:127.0.0.1:18080 root@<SERVER>
 # 浏览器打开 http://127.0.0.1:18080
 ~~~
 
-不要把 `127.0.0.1:18080` 直接改成 `0.0.0.0`
-暴露到公网；如确需反向代理，见下一节。
+公网或普通内网访问属于受支持但非推荐的部署方式，必须由部署者在同一主机上用 TLS 反向代理转发到回环端口，并自行承担 TLS、访问控制、限流与审计责任。应用自身始终只绑回环，不允许直接监听 `0.0.0.0`；反向代理见下一节。
 
 ## 登录与会话
 
@@ -153,7 +152,17 @@ X-Neca-Client-CN:   <已验证的管理员证书 CN>
 
 necad 只接受来自回环代理的请求，并清除客户端伪造头。TLS 终止后设置
 `NECA_WEB_SECURE_COOKIES=1` 并重启 web；OpenSSH 本地转发 HTTP 时保持未设置。
-本次生产未启用公网域名/TLS/mTLS，保留为后续可选项。
+公网或普通内网访问必须由部署者在同一主机上终止 TLS 并转发到回环端口；证书、访问控制、
+限流与审计由部署者负责，本文档不提供具体域名配置。
+
+### 公网/普通内网反向代理（受支持，非推荐）
+
+- 应用仍只绑回环；反向代理监听受控地址（公网入口只开放 HTTPS 端口），并只转发到 `127.0.0.1`。
+- TLS 在反向代理终止时必须设置 `NECA_WEB_SECURE_COOKIES=1`；配置可信代理但未开启安全 Cookie 时 necad 拒绝启动。
+- 设置 `NECA_WEB_TRUSTED_PROXIES=127.0.0.1/32`（同机代理）：只有来自可信网段的请求才会解析 `X-Forwarded-For`，真实客户端 IP 用于审计与登录限流；入站伪造的 `X-Neca-Real-IP` 会被清除。
+- 反向代理必须覆盖写入单跳 `X-Forwarded-For`，不要透传客户端自带的链；公网入口建议同时限制来源、启用速率限制并保留访问日志。
+- Passkey 公网入口需要与 DNS 一致的 RP ID/Origin（HTTPS）；localhost 注册的 Passkey 不能复用。
+- TLS 证书续期、访问控制、限流阈值与审计留存由部署者负责。
 
 ## 语言与主题
 
@@ -173,8 +182,8 @@ necad 只接受来自回环代理的请求，并清除客户端伪造头。TLS �
 - helper 是唯一 root 写边界；拿到 helper 等价于拿到高权限，必须限制 socket 访问。
 - helper 幂等缓存默认落盘到 `/run/neca/web-helper-cache.json`（0600，TTL 24h）；
   文件损坏时忽略并重建，不会阻塞写操作。
-- 默认不发布端口；优先 SSH 隧道。
-- Passkey 仅保留接口与配置开关，当前未注册登录路由。
+- 应用只绑回环，不发布端口；推荐 VPN 内访问，公网或普通内网访问由部署者自管 TLS 反向代理。
+- Passkey 已作为 necap 第二因素实现；公网 HTTPS 入口需要配置匹配的 RP ID/Origin 并重新注册，localhost 入口的旧 Passkey 不能复用。
 - SIGHUP 支持 readOnly/idleTimeout 热重载；listen/adminCNs/passkey 变更需重启。
 
 ## 排障入口

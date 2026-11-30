@@ -78,7 +78,7 @@ func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	registry := newBuiltinRegistry()
 	env := Env{
-		Origin: OriginCLI, RequestID: core.NewAuditRequestID(),
+		Origin: OriginCLI, RequestID: core.NewAuditRequestID(), Actor: opts.Actor, Target: opts.Target,
 		Stdin: stdin, Stdout: stdout, Stderr: stderr,
 		JSON: opts.JSON, DryRun: opts.DryRun, Yes: opts.Yes, Quiet: opts.Quiet,
 		Lang: lang, Started: time.Now(),
@@ -186,6 +186,7 @@ func newBuiltinRegistry() *Registry {
 	// no longer registered as top-level commands.
 	registry.MustRegister(backendCommand(newCertCommand(), "cert", true))
 	registry.MustRegister(backendCommand(newPkiCommand(), "pki", true))
+	registry.MustRegister(backendCommand(newBackupCommand(), "backup", true))
 	registry.MustRegister(backendCommand(newTrashCommand(), "trash", true))
 	registry.MustRegister(backendCommand(newConfigCommand(), "config", true))
 	registry.MustRegister(backendCommand(newWebCommand(), "web", true))

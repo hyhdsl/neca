@@ -90,9 +90,9 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web --profile web
 neca web readonly off
 ~~~
 
-部署設定位於 <code>/opt/ipsec/config/neca.json</code>；Web 透過設定目錄掛載感知 SIGHUP 熱重載。預設仍建議使用 OpenSSH 本機轉送，不直接暴露公網。
+部署設定位於 <code>/opt/ipsec/config/neca.json</code>；Web 透過設定目錄掛載感知 SIGHUP 熱重載。Web 預設只監聽回送位址，建議先連上 VPN，再從 VPN 內經穩定網域名稱存取面板；公網或一般內網存取屬於受支援但非建議的部署方式，必須由部署者於同一主機以 TLS 反向代理轉送到回送連接埠，並自行承擔 TLS、存取控制、限流與稽核責任。應用程式本身始終只綁定回送位址，不允許直接監聽 <code>0.0.0.0</code>。
 
-> **v2.0.0 計畫**：Web 預設啟用且預設可寫（v1.7 預設關閉且唯讀）；全域寫入鎖保留用於凍結寫入。`cert-issue` 群組只簽發使用者憑證（含 VPN 用戶端憑證），Web TLS/VPN 伺服器/CA 憑證仍僅 administrator/root。v2.0.0-rc 只保留簽章 tag/原始碼，不建立 Release、不推送 Docker。v1.7 維護至 v2.0.0 正式發布為止（發布後不再接收安全修復）；安全問題透過儲存庫 Security Advisory 記錄。
+> **v2.0.0 變更**：Web 預設啟用且預設可寫；Web 不再提供寫入模式開關，寫入模式僅由 CLI `neca web readonly on|off` 管理，全域寫入鎖保留。RBAC 改為主群組 `read` / `executor` / `administrator`：executor 按使用者勾選 `download` / `issue` / `revoke` / `unrevoke` / `delete`（`download` 僅使用者憑證）；administrator 自動擁有全部 executor/read 權限及 `edit-user` / `admin`；`write` 是衍生群組，不儲存、不可分配。schema 升至 v4。`cert-issue` 群組只簽發使用者憑證（含 VPN 用戶端憑證），Web TLS/VPN 伺服器/CA 憑證仍僅 administrator/root。v2.0.0-rc 只保留簽章 tag/原始碼，不建立 Release、不推送 Docker。v1.7 維護到 v2.0.0 正式發布為止，正式發布後不再提供安全修復；安全問題透過儲存庫 Security Advisory 記錄。
 
 ## 📚 說明文件
 
@@ -122,10 +122,10 @@ docker compose run -T --rm dev make test     # go test -race ./...
 ## 📌 狀態
 
 - **目前穩定版**：v1.7.3
-- **下一版本**：v2.0.0（先 RC；schema v3、多使用者/RBAC、CLI 目標拆分、Web 預設可寫、全域寫入鎖 + read-only 群組、cert-issue 僅使用者憑證）
+- **下一版本**：v2.0.0（先 RC；schema v4、多使用者/RBAC：read/executor/administrator + write 衍生群組、CLI 目標拆分、Web 預設可寫且寫入模式由 CLI 管理、download 僅使用者憑證）
 - **分支**：v2-dev 臨時整合；release/1.7 安全維護；v2.0 發布前 main 保持 v1.7.x
-- **邊界**：v1.7 仍是單一管理員；v2 多使用者/權限模型尚未實作；Web API 為實驗性介面
-- **安全視窗**：v1.7 維護至 v2.0.0 正式發布為止，不設公開安全承諾
+- **邊界**：v1.7 仍是單一管理員；v2.0.0 已實作多使用者/RBAC；Web API 仍為實驗性介面，升級前請備份並閱讀 v2 文件
+- **安全視窗**：v1.7 維護到 v2.0.0 正式發布為止，發布後不再接收修復；不設公開安全承諾
 
 ## ⚖️ 授權條款與致謝
 

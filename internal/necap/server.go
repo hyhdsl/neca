@@ -59,6 +59,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/factors/passkey/delete", s.handlePasskeyDelete)
 	mux.HandleFunc("POST /v1/factors/recovery/regenerate", s.handleRecoveryRegenerate)
 	mux.HandleFunc("POST /v1/factors/policy", s.handlePolicy)
+	mux.HandleFunc("POST /v1/admin/whoami", s.handleAdminWhoami)
+	mux.HandleFunc("POST /v1/admin/groups", s.handleAdminGroups)
+	mux.HandleFunc("POST /v1/admin/users", s.handleAdminUsers)
+	mux.HandleFunc("POST /v1/admin/users/create", s.handleAdminCreateUser)
+	mux.HandleFunc("POST /v1/admin/users/role", s.handleAdminSetRole)
+	mux.HandleFunc("POST /v1/admin/users/groups", s.handleAdminSetRole)
+	mux.HandleFunc("POST /v1/admin/users/status", s.handleAdminSetStatus)
 	return mux
 }
 
@@ -101,6 +108,11 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.auditEvent("auth.primary", audit.OutcomeSuccess, requestID, origin, challenge.UserID, string(MethodPassword), "", "", "", "", "", nil)
 	}
+	if challenge.Complete {
+		if token, err := s.StartSession(r.Context(), r, challenge.UserID); err == nil {
+			challenge.SessionToken = token
+		}
+	}
 	writeJSON(w, http.StatusOK, challenge)
 }
 
@@ -126,6 +138,7 @@ func (s *Server) handleTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditCompletion(result, grant, requestID, origin)
+	s.attachSession(r.Context(), r, result)
 	writeAuthCompletion(w, result, grant)
 }
 
@@ -142,6 +155,7 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditCompletion(result, grant, requestID, origin)
+	s.attachSession(r.Context(), r, result)
 	writeAuthCompletion(w, result, grant)
 }
 
@@ -171,6 +185,7 @@ func (s *Server) handlePasskeyFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditCompletion(result, grant, requestID, origin)
+	s.attachSession(r.Context(), r, result)
 	writeAuthCompletion(w, result, grant)
 }
 
@@ -487,6 +502,9 @@ func writeAuthCompletion(w http.ResponseWriter, result *AuthResult, grant *Manag
 		response["method"] = result.Method
 		response["factorId"] = result.FactorID
 		response["requestId"] = result.RequestID
+		if result.SessionToken != "" {
+			response["sessionToken"] = result.SessionToken
+		}
 	}
 	if grant != nil {
 		response["complete"] = true

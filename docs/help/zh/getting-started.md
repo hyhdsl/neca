@@ -90,7 +90,7 @@ neca pki downloads clean --expired
 
 ## 5. 可选：打开 Web 面板
 
-Web 默认只读，监听回环地址。部署环境通常通过 SSH 本地转发访问：
+Web 默认只读，只监听回环地址。推荐先连接 VPN 再从 VPN 内经稳定域名访问，也可以使用系统原生 OpenSSH 本地转发：
 
 ~~~bash
 ssh -L 18080:127.0.0.1:18080 root@<SERVER>

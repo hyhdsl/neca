@@ -92,8 +92,9 @@ neca pki downloads clean --expired
 
 ## 5. Optional Web panel
 
-The Web panel is read-only by default and listens on loopback. Production usually
-uses an SSH tunnel:
+The Web panel is read-only by default and listens on loopback only. Connect to the VPN
+first and reach the panel through a stable domain inside the VPN, or use a native OpenSSH
+local forward:
 
 ~~~bash
 ssh -L 18080:127.0.0.1:18080 root@<SERVER>

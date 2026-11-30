@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hyhdsl/neca/internal/core/ports"
@@ -20,12 +21,30 @@ var exportIssuedHeader = []string{"CN", "序列号", "状态", "生效", "到期
 // 但存在证书文件时实际写入的是 p12 路径（需逐字节兼容）。
 var exportRevokedHeader = []string{"CN", "序列号", "状态", "生效", "到期", "剩余天数", "SAN", "平台", "SHA256指纹", "说明"}
 
+// ExportOptions 控制导出时的可选 GPG 公钥加密。
+type ExportOptions struct {
+	GPG GPGEncryptOptions
+}
+
 // ExportCerts 把 index 中 V/R 状态的证书导出为 CSV。
 //
 // outPath 为空时按旧脚本命名规则生成 EXPORT_DIR/certs-<kind>-YYYYmmdd-HHMMSS.csv。
 func ExportCerts(ctx context.Context, cfg *Config, store ports.IndexStore, oss *OpenSSL, kind ExportKind, outPath string) (*ExportResult, error) {
+	return ExportCertsWithOptions(ctx, cfg, store, oss, kind, outPath, ExportOptions{})
+}
+
+// ExportCertsWithOptions 导出 CSV，并可在写入前用 GPG 公钥加密。
+func ExportCertsWithOptions(ctx context.Context, cfg *Config, store ports.IndexStore, oss *OpenSSL, kind ExportKind, outPath string, opts ExportOptions) (*ExportResult, error) {
 	if kind != ExportIssued && kind != ExportRevoked {
 		return nil, usagef("导出", "未知导出类型: %s", kind)
+	}
+	encrypted := len(opts.GPG.Recipients) > 0
+	if encrypted {
+		recipients, err := NormalizeGPGRecipients(opts.GPG.Recipients)
+		if err != nil {
+			return nil, err
+		}
+		opts.GPG.Recipients = recipients
 	}
 
 	rows, err := store.Load(ctx)
@@ -46,7 +65,14 @@ func ExportCerts(ctx context.Context, cfg *Config, store ports.IndexStore, oss *
 	}
 
 	if outPath == "" {
-		outPath = filepath.Join(cfg.ExportDir, fmt.Sprintf("certs-%s-%s.csv", kind, time.Now().Format("20060102-150405")))
+		suffix := ".csv"
+		if encrypted {
+			suffix = ".csv.gpg"
+		}
+		outPath = filepath.Join(cfg.ExportDir, fmt.Sprintf("certs-%s-%s%s", kind, time.Now().Format("20060102-150405"), suffix))
+	}
+	if encrypted && !strings.HasSuffix(strings.ToLower(outPath), ".gpg") {
+		return nil, usagef("导出", "加密导出路径必须以 .gpg 结尾: %s", outPath)
 	}
 
 	csvRows := make([][]string, 0, len(serials))
@@ -67,10 +93,22 @@ func ExportCerts(ctx context.Context, cfg *Config, store ports.IndexStore, oss *
 		csvRows = append(csvRows, row)
 	}
 
-	if err := WriteCSVFile(outPath, header, csvRows); err != nil {
+	if encrypted {
+		writer, err := NewGPGEncryptWriter(ctx, opts.GPG, outPath)
+		if err != nil {
+			return nil, err
+		}
+		if err := WriteCSV(writer, header, csvRows); err != nil {
+			writer.Abort()
+			return nil, runtimef("导出", "加密 CSV: %v", err)
+		}
+		if err := writer.Close(); err != nil {
+			return nil, err
+		}
+	} else if err := WriteCSVFile(outPath, header, csvRows); err != nil {
 		return nil, err
 	}
-	return &ExportResult{Kind: kind, Path: outPath, Count: len(csvRows)}, nil
+	return &ExportResult{Kind: kind, Path: outPath, Count: len(csvRows), Encrypted: encrypted, Recipients: opts.GPG.Recipients}, nil
 }
 
 // exportRow 读取单张证书并生成一行导出数据。

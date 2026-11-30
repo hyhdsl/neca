@@ -15,12 +15,27 @@
 | `--lang zh-CN\|zh-TW\|en-US` | 覆盖本次命令语言；未指定时读取配置 |
 | `--config <文件>` | 本次命令使用指定配置文件（等价设置 `NECA_CONFIG`） |
 | `--reload-mode creds\|restart` | 覆盖 CRL 重载方式（等价设置 `NECA_RELOAD_MODE`） |
+| `--actor <名称>` | v2：记录本次操作的责任人（默认操作系统用户） |
+| `--target <标识>` | v2：记录操作对象（资产/租户）；证书命令仍以 CN 与序列号为目标 |
 | `--version` / `-V` | 显示版本、提交号、构建时间与平台 |
 | `-h` / `--help` | 显示当前层帮助 |
 
 `--dry-run` 只拦截会写状态的命令：cert 的 issue/reissue/revoke/unrevoke/trash/platform/package/export，pki index sync、pki downloads clean，trash restore/purge，以及 web 的 readonly on/off、idle-timeout 修改、export on/off、lock、lockdown。只读命令不受影响。`cert import` 是例外：`--dry-run` 由命令自身执行只读校验并输出计划，不写入。
 
 **退出码**：`0` 成功（允许附带 WARN）；`1` 用法错误；`2` 运行期失败；`3` 前置条件不满足（证书已存在、缺 CA、helper 不可用、权限不足等）。
+
+### 操作者、目标与 root 边界（v2）
+
+~~~bash
+neca --actor alice --target vpn-gw-01 cert issue TMP01 --platforms windows
+neca --actor alice cert revoke TMP01
+~~~
+
+- `--actor` 记录“谁负责这次操作”；默认取当前操作系统用户，通过 sudo 执行时建议显式填写真实操作者。
+- `--target` 记录操作对象（资产、租户或网关标识），写入审计 `detail.target`；证书操作仍优先使用序列号作为证书目标。
+- 审计 JSONL 同时记录 `detail.os_user`、`detail.root`、`detail.actor_explicit`，可区分登录身份、实际执行身份与 root 提权。
+
+**root 边界**：只有 `neca web readonly on|off`、`neca web idle-timeout <时长>`、`neca web export on|off`、`neca web lock`、`neca web lockdown` 与 `neca pass`（necap 因素管理）要求 root。证书签发、吊销、解除吊销、删除、导入导出与回收站操作都不要求 root；以 root 执行时审计会标记 `detail.root=true`，请配合 `--actor` 保留真实责任人，不要用 root 日常签发证书。
 
 ## 顶层命令
 

@@ -15,12 +15,27 @@
 | `--lang zh-CN\|zh-TW\|en-US` | 覆寫本次指令語言；未指定時讀取設定 |
 | `--config <檔案>` | 本次指令使用指定的設定檔（等同設定 `NECA_CONFIG`） |
 | `--reload-mode creds\|restart` | 覆寫 CRL 重新載入方式（等同設定 `NECA_RELOAD_MODE`） |
+| `--actor <名稱>` | v2：記錄本次操作的負責人（預設作業系統使用者） |
+| `--target <識別>` | v2：記錄操作對象（資產/租戶）；憑證指令仍以 CN 與序號為目標 |
 | `--version` / `-V` | 顯示版本、提交號、建置時間與平台 |
 | `-h` / `--help` | 顯示目前層級的說明 |
 
 `--dry-run` 只攔截會寫入狀態的指令：cert 的 issue/reissue/revoke/unrevoke/trash/platform/package/export，pki index sync、pki downloads clean，trash restore/purge，以及 web 的 readonly on/off、idle-timeout 修改、export on/off、lock、lockdown。唯讀指令不受影響。
 
 **結束代碼**：`0` 成功（允許附帶 WARN）；`1` 用法錯誤；`2` 執行期失敗；`3` 前置條件不滿足（憑證已存在、缺少 CA、helper 不可用、權限不足等）。
+
+### 操作者、目標與 root 邊界（v2）
+
+~~~bash
+neca --actor alice --target vpn-gw-01 cert issue TMP01 --platforms windows
+neca --actor alice cert revoke TMP01
+~~~
+
+- `--actor` 記錄「誰負責這次操作」；預設取目前作業系統使用者，透過 sudo 執行時建議明確填寫真實操作者。
+- `--target` 記錄操作對象（資產、租戶或閘道識別），寫入稽核 `detail.target`；憑證操作仍優先使用序號作為憑證目標。
+- 稽核 JSONL 同時記錄 `detail.os_user`、`detail.root`、`detail.actor_explicit`，可區分登入身分、實際執行身分與 root 提權。
+
+**root 邊界**：只有 `neca web readonly on|off`、`neca web idle-timeout <時長>`、`neca web export on|off`、`neca web lock`、`neca web lockdown` 與 `neca pass`（necap 因素管理）要求 root。憑證簽發、吊銷、解除吊銷、刪除、匯入匯出與回收站操作都不要求 root；以 root 執行時稽核會標記 `detail.root=true`，請搭配 `--actor` 保留真實負責人，不要用 root 日常簽發憑證。
 
 ## 頂層指令
 

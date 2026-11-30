@@ -32,18 +32,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := clientIP(r)
 	now := s.now()
-	if !s.limiter.allow(ip, now) {
+	limitKey := loginLimitKey(ip, r.FormValue("username"))
+	if !s.limiter.allow(limitKey, now) {
 		s.audit.log("login-blocked", ip, clientCN, "rate-limit")
 		http.Error(w, "登录失败次数过多，请稍后再试", http.StatusTooManyRequests)
 		return
 	}
 	password := r.FormValue("password")
 	if s.necapEnabled {
-		s.handleNeCapLogin(w, r, clientCN, next, password)
+		s.handleNeCapLogin(w, r, clientCN, next, r.FormValue("username"), password)
 		return
 	}
 	if !s.checkPassword(password) {
-		s.limiter.fail(ip, now)
+		s.limiter.fail(limitKey, now)
 		s.audit.log("login-failed", ip, clientCN, "password")
 		s.renderStatus(w, r, http.StatusUnauthorized, "login", pageData{
 			TitleKey: "web.login.title", Nav: "login", Login: true, Next: next,
@@ -51,7 +52,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	s.limiter.reset(ip)
+	s.limiter.reset(limitKey)
 	token, _, err := s.sessions.issue(clientCN)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -73,6 +74,10 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.sessions.revoke(claims)
+	s.pendingMu.Lock()
+	delete(s.necapSessions, claims.ID)
+	delete(s.necapUsers, claims.ID)
+	s.pendingMu.Unlock()
 	clearSessionCookie(w, s.secureCookies)
 	s.audit.log("logout", clientIP(r), claims.ClientCN, "")
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -138,11 +143,22 @@ func (s *Server) handleCertDetail(w http.ResponseWriter, r *http.Request) {
 	if verifyErr != nil {
 		report = &core.VerifyReport{CN: cn, Warnings: []string{verifyErr.Error()}}
 	}
-	s.render(w, r, "cert_detail", pageData{
+	data := pageData{
 		TitleKey: "web.detail.title", TitleArg: cn, Nav: "certs", Cert: cert, Verify: report,
 		Writable: s.writable(r.Context()), HelperAvailable: s.helperAvailable(r),
 		NoticeKey: noticeKey(r.URL.Query().Get("notice")),
-	})
+	}
+	// 查看与下载分离：只有 download 能力才列出该证书的包；详情页元数据仍对 view 开放。
+	if claims, ok := sessionClaimsFrom(r.Context()); ok && s.capabilitiesForRequest(claims.ID).has(capDownload) {
+		if views, err := s.downloadViews(); err == nil {
+			for _, view := range views {
+				if view.CN == cn {
+					data.Downloads = append(data.Downloads, view)
+				}
+			}
+		}
+	}
+	s.render(w, r, "cert_detail", data)
 }
 
 func (s *Server) handleDownloads(w http.ResponseWriter, r *http.Request) {
@@ -223,10 +239,6 @@ func (s *Server) handleSettingsHighRisk(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	update := helper.SettingsRequest{RequestID: newWriteRequestID()}
-	if value := r.FormValue("readOnly"); value == "true" || value == "false" {
-		parsed := value == "true"
-		update.ReadOnly = &parsed
-	}
 	if value := strings.TrimSpace(r.FormValue("idleTimeout")); value != "" {
 		update.IdleTimeout = &value
 	}
@@ -234,7 +246,7 @@ func (s *Server) handleSettingsHighRisk(w http.ResponseWriter, r *http.Request) 
 		parsed := value == "true"
 		update.ExportEnabled = &parsed
 	}
-	if update.ReadOnly == nil && update.IdleTimeout == nil && update.ExportEnabled == nil {
+	if update.IdleTimeout == nil && update.ExportEnabled == nil {
 		s.renderError(w, r, http.StatusBadRequest, "至少修改一个设置")
 		return
 	}
@@ -255,12 +267,8 @@ func (s *Server) handleSettingsHighRisk(w http.ResponseWriter, r *http.Request) 
 		s.renderError(w, r, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.audit.log("settings-high-risk", clientIP(r), "", "readOnly/idleTimeout/export updated")
-	notice := "updated"
-	if update.ReadOnly != nil && *update.ReadOnly {
-		notice = "readonly"
-	}
-	http.Redirect(w, r, "/settings/security?notice="+notice, http.StatusSeeOther)
+	s.audit.log("settings-high-risk", clientIP(r), "", "idleTimeout/export updated")
+	http.Redirect(w, r, "/settings/security?notice=updated", http.StatusSeeOther)
 }
 
 func (s *Server) handleNewCertPage(w http.ResponseWriter, r *http.Request) {

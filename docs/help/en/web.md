@@ -4,7 +4,7 @@
 
 The Web panel is optional and read-only by default. It provides certificate review,
 p12 verification, protected downloads and session management. It does not replace
-strongSwan and is not exposed directly to the Internet.
+strongSwan and listens on loopback only by default.
 
 | Component | Role | Access |
 |---|---|---|
@@ -58,14 +58,14 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web logs -f web
 
 ### Access
 
-Use an OpenSSH local forward:
+The panel listens on loopback only by default. The recommended path is to connect to the VPN first and reach the panel through a stable domain inside the VPN; a native OpenSSH local forward also works:
 
 ~~~bash
 ssh -L 18080:127.0.0.1:18080 root@<SERVER>
 # Open http://127.0.0.1:18080
 ~~~
 
-Do not bind to `0.0.0.0` or expose the port publicly.
+Public Internet or ordinary internal-network access is supported but not recommended: the deployer must forward it to the loopback port with a TLS reverse proxy on the same host and owns TLS, access control, rate limiting and auditing. The application always binds loopback only and must never listen on `0.0.0.0`. See the next section for the reverse proxy.
 
 ## Authentication and sessions
 
@@ -136,7 +136,18 @@ X-Neca-Client-CN:   <verified administrator certificate CN>
 
 necad accepts only loopback proxy requests and rejects forged headers. Set
 `NECA_WEB_SECURE_COOKIES=1` after TLS termination. When using OpenSSH forwarding, leave it
-unset; no public TLS/mTLS endpoint is required by this configuration.
+unset. Public or ordinary internal-network access must terminate TLS on the same host and
+forward to the loopback port; certificates, access control, rate limiting and auditing are
+the deployer's responsibility, and this guide does not prescribe a specific domain setup.
+
+### Public or internal-network reverse proxy (supported, not recommended)
+
+- The app still binds loopback only; the reverse proxy listens on a controlled address (only the HTTPS port is public) and forwards to `127.0.0.1`.
+- When TLS terminates at the proxy you must set `NECA_WEB_SECURE_COOKIES=1`; necad refuses to start with trusted proxies configured but secure cookies disabled.
+- Set `NECA_WEB_TRUSTED_PROXIES=127.0.0.1/32` (same-host proxy): only requests from trusted networks get `X-Forwarded-For` parsed, and the real client IP is used for auditing and login rate limiting; an inbound spoofed `X-Neca-Real-IP` is discarded.
+- The proxy must overwrite (not append to) a single-hop `X-Forwarded-For`; for public entry points also restrict sources, enable rate limiting and keep access logs.
+- Passkeys on a public entry need a matching HTTPS RP ID/Origin; credentials registered for localhost cannot be reused.
+- TLS renewal, access control, rate-limit thresholds and audit retention are the deployer's responsibility.
 
 ## Language and theme
 
@@ -150,11 +161,15 @@ unset; no public TLS/mTLS endpoint is required by this configuration.
 - Web runs as UID/GID 10001, read-only root filesystem, `no-new-privileges` and
   `cap_drop: ALL`.
 - It does not mount `ca.key`, client private keys or `docker.sock`.
+
+In v2 multi-user mode, viewing and downloading are separate: the `view` capability covers certificate metadata and the p12 check, while package downloads and CSV exports require `download`. Issuing, revoking, unrevoking and deleting require `issue`/`revoke`/`unrevoke`/`delete`. The Web UI hides entries by capability and the server rejects unauthorized requests.
+
+Administrators can create users, assign fixed groups and disable or enable accounts under Settings → Users & groups; changing groups or status invalidates that user's existing Web session immediately.
 - The helper is the only root write boundary; protect its socket.
 - The helper idempotency cache persists at `/run/neca/web-helper-cache.json`
   (0600, 24h TTL); corrupt files are ignored and rebuilt without blocking writes.
-- No public port; prefer SSH tunneling.
-- Passkey is only an interface/feature flag and has no login route yet.
+- The app binds loopback only and publishes no port; prefer VPN access, and the deployer owns the TLS reverse proxy for public or ordinary internal-network access.
+- Passkey is implemented as a necap second factor; a public HTTPS entry point needs a matching RP ID/Origin and re-enrollment, and Passkeys enrolled on the localhost entry cannot be reused.
 - SIGHUP hot reload is implemented for readOnly/idleTimeout; web.listen/adminCNs/passkey changes require a restart.
 
 ## Related

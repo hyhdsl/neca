@@ -33,7 +33,7 @@ func TestIssuePageNavAndPlatforms(t *testing.T) {
 	}
 	var out bytes.Buffer
 	err = templates["cert_new"].ExecuteTemplate(&out, "layout.html", pageData{
-		Title: "签发", Nav: "issue", Lang: "zh-CN", Tr: translator, Writable: true,
+		Title: "签发", Nav: "issue", Lang: "zh-CN", Tr: translator, Writable: true, Caps: allCapabilities(),
 		Days: 365, PlatformChoices: buildPlatformChoices(core.DefaultPlatforms()), P12Profile: "compat",
 		Version: "test", Path: "/certs/new", CSRF: "test", Now: time.Now(),
 	})
@@ -69,7 +69,7 @@ func TestSettingsTemplatesRender(t *testing.T) {
 		var out bytes.Buffer
 		err := templates[name].ExecuteTemplate(&out, "layout.html", pageData{
 			Title: "设置", Nav: name, Lang: "zh-CN", Tr: translator,
-			Web: webConfig, Writable: true, HelperAvailable: true,
+			Web: webConfig, Writable: true, HelperAvailable: true, Caps: allCapabilities(),
 			TrashEnabled: true, SettingsEnabled: true, TrashRetention: "不限时",
 			IdleTimeoutOptions: []string{"30m"},
 			Version:            "test", Path: "/settings", CSRF: "test", Now: time.Now(),
@@ -89,8 +89,8 @@ func TestSettingsTemplatesRender(t *testing.T) {
 		}
 		switch name {
 		case "settings_security":
-			if !strings.Contains(html, "high-risk-dialog") || !strings.Contains(html, "high-risk-save") || !strings.Contains(html, "readonly-warning") {
-				t.Fatal("security page is missing save dialog or read-only warning")
+			if !strings.Contains(html, "high-risk-dialog") || !strings.Contains(html, "high-risk-save") || !strings.Contains(html, "setting-idle-timeout") {
+				t.Fatal("security page is missing save dialog or idle timeout field")
 			}
 		case "settings_about":
 			if !strings.Contains(html, "github.com/hyhdsl/neca") || !strings.Contains(html, "neca.nekobiglazyer.work") || !strings.Contains(html, "AGPL-3.0-only") {
@@ -115,7 +115,7 @@ func TestSecurityReadOnlyFallback(t *testing.T) {
 	var out bytes.Buffer
 	err = templates["settings_security"].ExecuteTemplate(&out, "layout.html", pageData{
 		Title: "安全", Nav: "settings-security", Lang: "zh-CN", Tr: translator,
-		Web: webConfig, Writable: false, HelperAvailable: true,
+		Web: webConfig, Writable: false, HelperAvailable: true, Caps: allCapabilities(),
 		SettingsEnabled: true, IdleTimeoutOptions: []string{"30m"},
 		Version: "test", Path: "/settings/security", CSRF: "test", Now: time.Now(),
 	})
@@ -129,7 +129,7 @@ func TestSecurityReadOnlyFallback(t *testing.T) {
 	if !strings.Contains(html, "Web 当前为只读模式") {
 		t.Fatal("read-only fallback explanation is missing")
 	}
-	if !strings.Contains(html, "是") {
-		t.Fatal("read-only current value is missing")
+	if !strings.Contains(html, "CLI") {
+		t.Fatal("CLI-managed read-only note is missing")
 	}
 }

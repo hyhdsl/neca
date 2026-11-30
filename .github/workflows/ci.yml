@@ -95,6 +95,10 @@ jobs:
         timeout-minutes: 3
         run: sudo env BIN="${{ github.workspace }}/dist" bash scripts/necap-e2e.sh
 
+      - name: v2 多用户 Web E2E
+        timeout-minutes: 5
+        run: sudo env BIN="${{ github.workspace }}/dist" bash scripts/v2-e2e.sh
+
       - name: 冒烟测试（version 子命令）
         run: |
           ./dist/neca-linux-amd64 version

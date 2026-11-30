@@ -103,7 +103,7 @@ func (s *Server) issueNeCapSession(w http.ResponseWriter, r *http.Request, clien
 	}
 	if necapToken != "" {
 		// 登录时同步拉取一次能力；失败时保持空能力，由中间件按 TTL 重试。
-		_ = s.refreshCapabilities(r.Context(), claims.ID, true)
+		_ = s.refreshCapabilities(r.Context(), claims.ID)
 	}
 	return claims, nil
 }

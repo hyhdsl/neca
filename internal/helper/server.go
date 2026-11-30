@@ -103,7 +103,7 @@ func (s *Server) handleNeCap(w http.ResponseWriter, r *http.Request) {
 		writeHelperJSON(w, http.StatusBadRequest, Response{OK: false, Protocol: ProtocolVersion, Error: &Error{Code: "bad_request", Message: "necap 请求格式错误"}})
 		return
 	}
-	status, body, err := s.necap.Forward(r.Context(), req.Path, req.Payload)
+	status, body, err := s.necap.Forward(r.Context(), req.Path, req.Payload, req.Session)
 	if err != nil {
 		writeHelperJSON(w, http.StatusBadGateway, Response{OK: false, Protocol: ProtocolVersion, Error: &Error{Code: "necap_error", Message: err.Error()}})
 		return

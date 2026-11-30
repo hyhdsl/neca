@@ -39,7 +39,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	password := r.FormValue("password")
 	if s.necapEnabled {
-		s.handleNeCapLogin(w, r, clientCN, next, password)
+		s.handleNeCapLogin(w, r, clientCN, next, r.FormValue("username"), password)
 		return
 	}
 	if !s.checkPassword(password) {
@@ -73,6 +73,10 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.sessions.revoke(claims)
+	s.pendingMu.Lock()
+	delete(s.necapSessions, claims.ID)
+	delete(s.necapUsers, claims.ID)
+	s.pendingMu.Unlock()
 	clearSessionCookie(w, s.secureCookies)
 	s.audit.log("logout", clientIP(r), claims.ClientCN, "")
 	http.Redirect(w, r, "/login", http.StatusSeeOther)

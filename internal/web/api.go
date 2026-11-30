@@ -26,11 +26,34 @@ func writeJSONError(w http.ResponseWriter, status int, code, message string) {
 func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	state := s.helperState(r.Context())
 	writable := !s.readOnly() && state.Available && !state.ReadOnly
-	operations := []string{"read"}
-	if writable {
-		operations = append(operations, "issue", "revoke", "unrevoke", "reissue")
+	claims, hasSession := sessionClaimsFrom(r.Context())
+	caps := capabilitySet{}
+	if hasSession {
+		caps = s.capabilitiesForRequest(claims.ID)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	// operations 同时考虑会话能力与全局写锁：能力是“允许做什么”，writable 是“现在能不能写”。
+	operations := make([]string, 0, 7)
+	if caps.has(capView) {
+		operations = append(operations, "read")
+	}
+	if caps.has(capDownload) {
+		operations = append(operations, "download")
+	}
+	if writable {
+		if caps.has(capIssue) {
+			operations = append(operations, "issue", "reissue")
+		}
+		if caps.has(capRevoke) {
+			operations = append(operations, "revoke")
+		}
+		if caps.has(capUnrevoke) {
+			operations = append(operations, "unrevoke")
+		}
+		if caps.has(capDelete) {
+			operations = append(operations, "delete")
+		}
+	}
+	payload := map[string]any{
 		"webEnabled": s.cfg.Web.Enabled,
 		"readOnly":   s.readOnly(),
 		"writable":   writable,
@@ -38,10 +61,15 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"passkey": map[string]any{
 			"enabled": s.cfg.Web.Passkey.Enabled, "implemented": false,
 		},
-		"operations": operations,
-		"m6a":        true,
-		"m6b":        true,
-	})
+		"operations":   operations,
+		"capabilities": caps.list(),
+		"m6a":          true,
+		"m6b":          true,
+	}
+	if hasSession {
+		payload["username"] = claims.Username
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) handleAPICerts(w http.ResponseWriter, r *http.Request) {

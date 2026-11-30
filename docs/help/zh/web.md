@@ -166,6 +166,8 @@ necad 只接受来自回环代理的请求，并清除客户端伪造头。TLS �
 
 - Web 容器非 root、只读根文件系统、`no-new-privileges`、`cap_drop: ALL`。
 - 不挂载 `ca.key`、客户端私钥、`docker.sock`。
+
+在 v2 多用户模式中，查看与下载分离：`view` 能力可查看证书元数据与 p12 校验结果；证书包下载与 CSV 导出需要 `download` 能力。签发、吊销、解除吊销、删除分别需要 `issue`/`revoke`/`unrevoke`/`delete`。Web 同时按能力隐藏入口并在服务端拒绝越权请求。
 - helper 是唯一 root 写边界；拿到 helper 等价于拿到高权限，必须限制 socket 访问。
 - helper 幂等缓存默认落盘到 `/run/neca/web-helper-cache.json`（0600，TTL 24h）；
   文件损坏时忽略并重建，不会阻塞写操作。

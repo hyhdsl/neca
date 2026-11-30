@@ -70,6 +70,8 @@
   "web.table.action": "操作",
   "web.table.detail": "詳細資料",
   "web.detail.p12": "p12 檢查",
+  "web.detail.packages": "憑證包下載",
+  "web.detail.packages_empty": "暫無可下載的憑證包；可重新簽發後再下載。",
   "web.detail.verify_empty": "沒有可顯示的檢查結果。",
   "web.detail.readonly": "目前為唯讀，或 root helper 無法使用；簽發/撤銷/重新簽發請使用 CLI，或由 root 啟用 helper。",
   "web.detail.back": "返回憑證清單",

@@ -70,6 +70,8 @@
   "web.table.action": "操作",
   "web.table.detail": "详情",
   "web.detail.p12": "p12 检查",
+  "web.detail.packages": "证书包下载",
+  "web.detail.packages_empty": "暂无可下载的证书包；可重新签发后再下载。",
   "web.detail.verify_empty": "没有可显示的检查结果。",
   "web.detail.readonly": "当前为只读，或 root helper 不可用；签发/吊销/重签请使用 CLI 或由 root 启用 helper。",
   "web.detail.back": "返回证书列表",

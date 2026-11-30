@@ -142,11 +142,22 @@ func (s *Server) handleCertDetail(w http.ResponseWriter, r *http.Request) {
 	if verifyErr != nil {
 		report = &core.VerifyReport{CN: cn, Warnings: []string{verifyErr.Error()}}
 	}
-	s.render(w, r, "cert_detail", pageData{
+	data := pageData{
 		TitleKey: "web.detail.title", TitleArg: cn, Nav: "certs", Cert: cert, Verify: report,
 		Writable: s.writable(r.Context()), HelperAvailable: s.helperAvailable(r),
 		NoticeKey: noticeKey(r.URL.Query().Get("notice")),
-	})
+	}
+	// 查看与下载分离：只有 download 能力才列出该证书的包；详情页元数据仍对 view 开放。
+	if claims, ok := sessionClaimsFrom(r.Context()); ok && s.capabilitiesForRequest(claims.ID).has(capDownload) {
+		if views, err := s.downloadViews(); err == nil {
+			for _, view := range views {
+				if view.CN == cn {
+					data.Downloads = append(data.Downloads, view)
+				}
+			}
+		}
+	}
+	s.render(w, r, "cert_detail", data)
 }
 
 func (s *Server) handleDownloads(w http.ResponseWriter, r *http.Request) {

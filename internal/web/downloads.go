@@ -95,7 +95,11 @@ func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, entry cor
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	s.audit.log("download", clientIP(r), "", "id="+downloadID(entry.Path)+" cn="+entry.CN)
+	user := ""
+	if claims, ok := sessionClaimsFrom(r.Context()); ok {
+		user = claims.Username
+	}
+	s.audit.log("download", clientIP(r), user, "id="+downloadID(entry.Path)+" cn="+entry.CN)
 	http.ServeContent(w, r, name, info.ModTime(), file)
 }
 

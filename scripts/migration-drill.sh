@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 作用：演练 necap schema v2（v1.7.3）到 v3（v2.0.0）的自动迁移、旧会话失效与回滚边界。
+# 作用：演练 necap schema v2（v1.7.3）到 v4（v2.0.0）的自动迁移、旧会话失效与回滚边界。
 # 用法：OLD_BIN=v1.7.3 的 necap NEW_BIN=v2 的 necap NECA_BIN=neca lite 二进制 bash scripts/migration-drill.sh
 # 说明：只在临时目录操作，不读取生产数据；失败时保留现场日志，成功时自动清理。
 set -euo pipefail
@@ -98,7 +98,7 @@ status, builtin, sv = db.execute(
     "SELECT status, is_builtin, session_version FROM users WHERE username='admin'").fetchone()
 assert status == "active", f"admin status={status!r}"
 assert builtin == 1, f"admin is_builtin={builtin!r}"
-assert sv == 0, f"admin session_version={sv!r}"
+assert sv == 1, f"admin session_version={sv!r} (迁移必须失效旧会话)"
 groups = {row[0] for row in db.execute(
     "SELECT group_id FROM user_groups WHERE user_id=(SELECT id FROM users WHERE username='admin')")}
 assert groups == {"administrator"}, f"admin groups={groups!r}"
@@ -108,7 +108,7 @@ assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='u
 assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone()
 PY
 
-echo "[5/8] 迁移后旧密码仍可登录；v1.7.3 旧授权不能作为 v3 会话"
+echo "[5/8] 迁移后旧密码仍可登录；迁移前会话必须失效"
 NEW_AUTH=$(necap_post /v1/auth/password "{\"username\":\"admin\",\"password\":\"$PASS\",\"requestId\":\"drill-v3\"}")
 NEW_TOKEN=$(printf '%s' "$NEW_AUTH" | json_field sessionToken)
 [ -n "$NEW_TOKEN" ] || fail "迁移后登录未返回 sessionToken"
@@ -124,13 +124,13 @@ NEW_CODE=$(curl -sS -o /dev/null -w '%{http_code}' --unix-socket "$SOCK" \
 [ "$NEW_CODE" = "200" ] || fail "新会话 whoami 失败: HTTP $NEW_CODE"
 stop_server
 
-echo "[6/8] v1.7.3 二进制打开 v3 数据库必须拒绝"
+echo "[6/8] v1.7.3 二进制打开 v4 数据库必须拒绝"
 set +e
 timeout 10 "$OLD_BIN" serve -config "$CFG" > "$ROOT/old-on-v3.log" 2>&1
 OLD_ON_V3=$?
 set -e
-[ "$OLD_ON_V3" -ne 0 ] || fail "v1.7.3 未拒绝 v3 数据库"
-grep -q "schemaVersion=3" "$ROOT/old-on-v3.log" || fail "v1.7.3 拒绝信息缺少 schemaVersion=3"
+[ "$OLD_ON_V3" -ne 0 ] || fail "v1.7.3 未拒绝 v4 数据库"
+grep -q "schemaVersion=4" "$ROOT/old-on-v3.log" || fail "v1.7.3 拒绝信息缺少 schemaVersion=4"
 
 echo "[7/8] 回滚：恢复快照后 v1.7.3 可启动并登录"
 rm -f "$DB-wal" "$DB-shm"

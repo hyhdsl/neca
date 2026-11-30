@@ -4,8 +4,8 @@
 
 ## Supported versions
 
-- v2.0.x receives security fixes after v2.0.0 ships.
-- v1.7.x is maintained until v2.0.0 ships and then stops; security fixes only, no new features. Back up the database, master.key, config and certificate material before upgrading.
+- v2.0.x (v2.0.0 released) receives security fixes.
+- v1.7.x stopped receiving security fixes after v2.0.0 shipped; upgrade to v2.0.x. Back up the database, master.key, config and certificate material before upgrading.
 - Earlier versions are not guaranteed; upgrade after reviewing the release notes.
 
 ## Deployment boundary

@@ -1,44 +1,25 @@
-{{/* 本模板渲染用户与组管理页。 */}}
+{{/* 本模板渲染用户与组管理页（编辑/创建弹窗）。 */}}
 {{define "content"}}
 {{if .Notice}}<div class="alert ok" role="status" data-testid="users-notice">{{.Notice}}</div>{{end}}
 <section class="panel">
-  <div class="panel-head"><h2>{{.T "web.users.title"}}</h2></div>
+  <div class="panel-head">
+    <h2>{{.T "web.users.title"}}</h2>
+    <button type="button" class="button primary" data-dialog-open="user-create-dialog" data-testid="user-create-open">{{.T "web.users.create_open"}}</button>
+  </div>
   <p class="muted">{{.T "web.users.desc"}}</p>
   {{if .NeCapUsers}}
-  <div class="table-wrap">
-    <table>
-      <thead><tr><th>{{.T "web.users.username"}}</th><th>{{.T "web.users.status"}}</th><th>{{.T "web.users.groups"}}</th><th>{{.T "web.table.action"}}</th></tr></thead>
+  <div class="table-wrap users-table-wrap" data-testid="users-table-wrap">
+    <table class="users-table" data-testid="users-table">
+      <thead><tr><th>{{.T "web.users.username"}}</th><th>{{.T "web.users.status"}}</th><th>{{.T "web.users.role"}}</th><th>{{.T "web.users.rights"}}</th><th>{{.T "web.table.action"}}</th></tr></thead>
       <tbody>
       {{range .NeCapUsers}}
         <tr>
           <td>{{.Username}}{{if .IsBuiltin}} <span class="status muted">{{$.T "web.users.builtin"}}</span>{{end}}</td>
           <td><span class="status {{statusClass .Status}}">{{.Status}}</span></td>
-          <td>{{if .Groups}}{{join .Groups ", "}}{{else}}-{{end}}</td>
+          <td>{{.Role}}</td>
+          <td>{{if .ExecutorRights}}{{join .ExecutorRights ", "}}{{else}}-{{end}}</td>
           <td>
-            <form method="post" action="/settings/users/groups" class="inline-form" data-testid="user-groups-form-{{.Username}}">
-              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-              <input type="hidden" name="userId" value="{{.ID}}">
-              <select name="groups" multiple aria-label="{{$.T "web.users.groups"}}" data-testid="user-groups-{{.Username}}">
-                {{$groups := .Groups}}
-                {{range $.NeCapGroups}}<option value="{{.ID}}" {{if hasGroup $groups .ID}}selected{{end}}>{{.ID}}</option>{{end}}
-              </select>
-              <button type="submit" class="button secondary" data-testid="user-groups-save">{{$.T "web.users.update_groups"}}</button>
-            </form>
-            {{if eq .Status "active"}}
-            <form method="post" action="/settings/users/status" class="inline-form">
-              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-              <input type="hidden" name="userId" value="{{.ID}}">
-              <input type="hidden" name="status" value="disabled">
-              <button type="submit" class="button danger" data-testid="user-disable">{{$.T "web.users.disable"}}</button>
-            </form>
-            {{else if eq .Status "disabled"}}
-            <form method="post" action="/settings/users/status" class="inline-form">
-              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-              <input type="hidden" name="userId" value="{{.ID}}">
-              <input type="hidden" name="status" value="active">
-              <button type="submit" class="button secondary" data-testid="user-enable">{{$.T "web.users.enable"}}</button>
-            </form>
-            {{end}}
+            {{if .IsBuiltin}}<span class="muted" data-testid="user-locked-{{.Username}}">—</span>{{else}}<button type="button" class="button secondary" data-dialog-open="user-edit-{{.ID}}" data-testid="user-edit-{{.Username}}">{{$.T "web.users.edit"}}</button>{{end}}
           </td>
         </tr>
       {{end}}
@@ -49,21 +30,74 @@
   <div class="empty" data-testid="users-empty">{{.T "web.users.empty"}}</div>
   {{end}}
 </section>
-<section class="panel">
-  <div class="panel-head"><h2>{{.T "web.users.create"}}</h2></div>
-  <form method="post" action="/settings/users/create" class="stack" data-testid="user-create-form">
+
+{{range .NeCapUsers}}
+{{if not .IsBuiltin}}
+<dialog id="user-edit-{{.ID}}" class="confirm-dialog" aria-labelledby="user-edit-title-{{.ID}}">
+  <h3 id="user-edit-title-{{.ID}}">{{$.T "web.users.edit"}} · {{.Username}}</h3>
+  {{$rights := .ExecutorRights}}
+  <form method="post" action="/settings/users/groups" class="stack" data-user-form data-testid="user-edit-form-{{.Username}}">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="userId" value="{{.ID}}">
+    <label>{{$.T "web.users.role"}}
+      <select name="role" required data-testid="user-role-{{.Username}}" data-user-role>
+        <option value="read" {{if eq .Role "read"}}selected{{end}}>read</option>
+        <option value="executor" {{if eq .Role "executor"}}selected{{end}}>executor</option>
+        <option value="administrator" {{if eq .Role "administrator"}}selected{{end}}>administrator</option>
+      </select>
+    </label>
+    <div data-executor-rights {{if ne .Role "executor"}}hidden{{end}}>
+      <p class="muted small">{{$.T "web.users.rights_desc"}}</p>
+      {{range $.NeCapGroups}}{{if eq .ID "executor"}}{{range .Capabilities}}{{if ne . "view"}}<label class="check"><input type="checkbox" name="rights" value="{{.}}" {{if hasGroup $rights .}}checked{{end}} data-user-right> {{.}}</label>{{end}}{{end}}{{end}}{{end}}
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="button secondary" data-dialog-close>{{$.T "web.users.cancel"}}</button>
+      <button type="submit" class="button primary" data-testid="user-save-{{.Username}}">{{$.T "web.users.save"}}</button>
+    </div>
+  </form>
+  {{if eq .Status "active"}}
+  <form method="post" action="/settings/users/status" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="userId" value="{{.ID}}">
+    <input type="hidden" name="status" value="disabled">
+    <button type="submit" class="button danger" data-testid="user-disable">{{$.T "web.users.disable"}}</button>
+  </form>
+  {{else if eq .Status "disabled"}}
+  <form method="post" action="/settings/users/status" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="userId" value="{{.ID}}">
+    <input type="hidden" name="status" value="active">
+    <button type="submit" class="button secondary" data-testid="user-enable">{{$.T "web.users.enable"}}</button>
+  </form>
+  {{end}}
+</dialog>
+{{end}}
+{{end}}
+
+<dialog id="user-create-dialog" class="confirm-dialog" aria-labelledby="user-create-title">
+  <h3 id="user-create-title">{{.T "web.users.create"}}</h3>
+  <form method="post" action="/settings/users/create" class="stack" data-user-form data-testid="user-create-form">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <label for="new-username">{{.T "web.users.username"}}</label>
     <input id="new-username" name="username" required minlength="3" maxlength="64" data-testid="new-user-username">
     <label for="new-password">{{.T "web.users.password"}}</label>
     <input id="new-password" name="password" type="password" required minlength="8" autocomplete="new-password" data-testid="new-user-password">
-    <fieldset>
-      <legend>{{.T "web.users.groups"}}</legend>
-      {{range .NeCapGroups}}
-      <label class="check"><input type="checkbox" name="groups" value="{{.ID}}"> {{.ID}} <span class="muted small">{{.Description}}</span></label>
-      {{end}}
-    </fieldset>
-    <button type="submit" class="button primary" data-testid="new-user-submit">{{.T "web.users.create_submit"}}</button>
+    <label>{{.T "web.users.role"}}
+      <select name="role" required data-user-role data-testid="new-user-role">
+        <option value="read" selected>read</option>
+        <option value="executor">executor</option>
+        <option value="administrator">administrator</option>
+      </select>
+    </label>
+    <div data-executor-rights hidden>
+      <p class="muted small">{{.T "web.users.rights_desc"}}</p>
+      {{range .NeCapGroups}}{{if eq .ID "executor"}}{{range .Capabilities}}{{if ne . "view"}}<label class="check"><input type="checkbox" name="rights" value="{{.}}" data-user-right> {{.}}</label>{{end}}{{end}}{{end}}{{end}}
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="button secondary" data-dialog-close>{{.T "web.users.cancel"}}</button>
+      <button type="submit" class="button primary" data-testid="new-user-submit">{{.T "web.users.create_submit"}}</button>
+    </div>
   </form>
-</section>
+</dialog>
+<script src="/static/users.js?v={{.Version}}" defer></script>
 {{end}}

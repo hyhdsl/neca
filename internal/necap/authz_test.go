@@ -1,4 +1,4 @@
-// 本文件测试 v2 能力矩阵、组并集与证书 profile 授权。
+// 本文件测试 v4 主组/executor 权利能力矩阵与证书 profile 授权。
 package necap
 
 import (
@@ -6,71 +6,84 @@ import (
 	"testing"
 )
 
-func TestCapabilityMatrixPerGroup(t *testing.T) {
+func sameCaps(got, want []Capability) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestCapabilityMatrixPerRole(t *testing.T) {
 	cases := []struct {
-		group string
-		want  []Capability
+		role   string
+		rights []Capability
+		want   []Capability
 	}{
-		{GroupAdministrator, []Capability{CapView, CapDownload, CapIssue, CapRevoke, CapUnrevoke, CapDelete, CapAdmin}},
-		{GroupCertIssue, []Capability{CapView, CapDownload, CapIssue}},
-		{GroupCertRevoke, []Capability{CapView, CapRevoke}},
-		{GroupCertUnrevoke, []Capability{CapView, CapUnrevoke}},
-		{GroupCertDelete, []Capability{CapView, CapDelete}},
-		{GroupReadOnly, []Capability{CapView}},
+		{GroupRead, nil, []Capability{CapView}},
+		{GroupExecutor, []Capability{CapIssue, CapDownload}, []Capability{CapView, CapDownload, CapIssue}},
+		{GroupExecutor, []Capability{CapRevoke}, []Capability{CapView, CapRevoke}},
+		{GroupAdministrator, nil, []Capability{CapView, CapDownload, CapIssue, CapRevoke, CapUnrevoke, CapDelete, CapEditUser, CapAdmin}},
 	}
 	for _, tt := range cases {
-		got := CapabilitiesForGroups([]string{tt.group})
-		if len(got) != len(tt.want) {
-			t.Fatalf("%s 能力 = %v, want %v", tt.group, got, tt.want)
-		}
-		for i := range got {
-			if got[i] != tt.want[i] {
-				t.Fatalf("%s 能力 = %v, want %v", tt.group, got, tt.want)
-			}
+		got := CapabilitiesForRole(tt.role, tt.rights)
+		if !sameCaps(got, tt.want) {
+			t.Fatalf("%s/%v 能力 = %v, want %v", tt.role, tt.rights, got, tt.want)
 		}
 	}
 }
 
-func TestCapabilitiesUnionAndUnknownGroups(t *testing.T) {
-	got := CapabilitiesForGroups([]string{GroupCertIssue, GroupCertRevoke, "unknown-group"})
-	want := []Capability{CapView, CapDownload, CapIssue, CapRevoke}
-	if len(got) != len(want) {
-		t.Fatalf("并集 = %v, want %v", got, want)
+func TestExecutorRightsValidation(t *testing.T) {
+	got, err := NormalizeExecutorRights([]string{"issue", "download", "issue"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i := range got {
-		if got[i] != want[i] {
-			t.Fatalf("并集 = %v, want %v", got, want)
-		}
+	if !sameCaps(got, []Capability{CapDownload, CapIssue}) {
+		t.Fatalf("规范化权利 = %v", got)
 	}
-	if HasCapability(got, CapDelete) || HasCapability(got, CapAdmin) {
-		t.Fatalf("cert-issue+cert-revoke 不应获得 delete/admin: %v", got)
+	if _, err := NormalizeExecutorRights([]string{"edit-user"}); err == nil {
+		t.Fatal("edit-user 不得作为 executor 权利")
 	}
-	if caps := CapabilitiesForGroups(nil); len(caps) != 0 {
-		t.Fatalf("空组不应有权限: %v", caps)
+	if _, err := NormalizeExecutorRights([]string{"bogus"}); err == nil {
+		t.Fatal("未知权利应被拒绝")
+	}
+	if _, err := NormalizeRole(GroupWrite); err == nil {
+		t.Fatal("write 不得作为主组")
+	}
+	if !IsWriteRole(GroupExecutor) || !IsWriteRole(GroupAdministrator) || IsWriteRole(GroupRead) {
+		t.Fatal("write 派生判断错误")
 	}
 }
 
 func TestCertProfileAuthorization(t *testing.T) {
-	issueCaps := CapabilitiesForGroups([]string{GroupCertIssue})
+	issueCaps := CapabilitiesForRole(GroupExecutor, []Capability{CapIssue})
 	if !CanIssueProfile(issueCaps, CertProfileUser) {
-		t.Fatal("cert-issue 必须能签发用户证书")
+		t.Fatal("executor issue 必须能签发用户证书")
 	}
-	if CanIssueProfile(issueCaps, CertProfileServer) {
-		t.Fatal("cert-issue 不得签发服务器证书")
+	if CanIssueProfile(issueCaps, CertProfileServer) || CanIssueProfile(issueCaps, CertProfileCA) {
+		t.Fatal("executor 不得签发服务器/CA 证书")
 	}
-	if CanIssueProfile(issueCaps, CertProfileCA) {
-		t.Fatal("cert-issue 不得签发 CA 证书")
+	downloadCaps := CapabilitiesForRole(GroupExecutor, []Capability{CapDownload})
+	if !CanDownloadProfile(downloadCaps, CertProfileUser) {
+		t.Fatal("executor download 应能下载用户证书")
 	}
-	adminCaps := CapabilitiesForGroups([]string{GroupAdministrator})
+	if CanDownloadProfile(downloadCaps, CertProfileServer) || CanDownloadProfile(downloadCaps, CertProfileCA) {
+		t.Fatal("executor 不得下载服务器/CA 证书包")
+	}
+	adminCaps := CapabilitiesForRole(GroupAdministrator, nil)
 	for _, profile := range []CertProfile{CertProfileUser, CertProfileServer, CertProfileCA} {
-		if !CanIssueProfile(adminCaps, profile) {
-			t.Fatalf("administrator 必须能签发 %s", profile)
+		if !CanIssueProfile(adminCaps, profile) || !CanDownloadProfile(adminCaps, profile) {
+			t.Fatalf("administrator 必须能签发/下载 %s", profile)
 		}
 	}
-	readOnlyCaps := CapabilitiesForGroups([]string{GroupReadOnly})
+	readCaps := CapabilitiesForRole(GroupRead, nil)
 	for _, profile := range []CertProfile{CertProfileUser, CertProfileServer, CertProfileCA} {
-		if CanIssueProfile(readOnlyCaps, profile) {
-			t.Fatalf("read-only 不得签发 %s", profile)
+		if CanIssueProfile(readCaps, profile) || CanDownloadProfile(readCaps, profile) {
+			t.Fatalf("read 不得签发/下载 %s", profile)
 		}
 	}
 	if !ValidCertProfile(CertProfileUser) || ValidCertProfile(CertProfile("bogus")) {
@@ -78,7 +91,7 @@ func TestCertProfileAuthorization(t *testing.T) {
 	}
 }
 
-func TestStoreCapabilitiesFollowGroups(t *testing.T) {
+func TestStoreCapabilitiesFollowRole(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
 	testUser(t, store, "root2")
@@ -88,10 +101,10 @@ func TestStoreCapabilitiesFollowGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !RequiresAdmin(caps) {
-		t.Fatalf("administrator 应具备 admin 能力: %v", caps)
+	if !RequiresAdmin(caps) || !HasCapability(caps, CapEditUser) {
+		t.Fatalf("administrator 应具备 admin/edit-user: %v", caps)
 	}
-	if _, err := store.SetUserGroups(ctx, user.ID, []string{GroupCertIssue, GroupCertDelete}); err != nil {
+	if _, err := store.SetUserRole(ctx, user.ID, GroupExecutor, []string{"issue", "delete"}); err != nil {
 		t.Fatal(err)
 	}
 	caps, err = store.Capabilities(ctx, user.ID)
@@ -99,9 +112,15 @@ func TestStoreCapabilitiesFollowGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !HasCapability(caps, CapIssue) || !HasCapability(caps, CapDelete) {
-		t.Fatalf("cert-issue+cert-delete 能力不足: %v", caps)
+		t.Fatalf("executor 能力不足: %v", caps)
 	}
-	if HasCapability(caps, CapAdmin) || HasCapability(caps, CapRevoke) {
-		t.Fatalf("不应获得 admin/revoke: %v", caps)
+	if HasCapability(caps, CapAdmin) || HasCapability(caps, CapDownload) {
+		t.Fatalf("不应获得 admin/download: %v", caps)
+	}
+	if _, err := store.SetUserRole(ctx, user.ID, GroupRead, []string{"issue"}); err == nil {
+		t.Fatal("read 不得设置 executor 权利")
+	}
+	if _, err := store.SetUserRole(ctx, user.ID, GroupExecutor, nil); err == nil {
+		t.Fatal("executor 至少需要一个权利")
 	}
 }

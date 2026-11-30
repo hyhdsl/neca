@@ -89,8 +89,8 @@ func TestSettingsTemplatesRender(t *testing.T) {
 		}
 		switch name {
 		case "settings_security":
-			if !strings.Contains(html, "high-risk-dialog") || !strings.Contains(html, "high-risk-save") || !strings.Contains(html, "readonly-warning") {
-				t.Fatal("security page is missing save dialog or read-only warning")
+			if !strings.Contains(html, "high-risk-dialog") || !strings.Contains(html, "high-risk-save") || !strings.Contains(html, "setting-idle-timeout") {
+				t.Fatal("security page is missing save dialog or idle timeout field")
 			}
 		case "settings_about":
 			if !strings.Contains(html, "github.com/hyhdsl/neca") || !strings.Contains(html, "neca.nekobiglazyer.work") || !strings.Contains(html, "AGPL-3.0-only") {
@@ -129,7 +129,7 @@ func TestSecurityReadOnlyFallback(t *testing.T) {
 	if !strings.Contains(html, "Web 当前为只读模式") {
 		t.Fatal("read-only fallback explanation is missing")
 	}
-	if !strings.Contains(html, "是") {
-		t.Fatal("read-only current value is missing")
+	if !strings.Contains(html, "CLI") {
+		t.Fatal("CLI-managed read-only note is missing")
 	}
 }

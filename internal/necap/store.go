@@ -17,7 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const CurrentStoreVersion = 3
+const CurrentStoreVersion = 4
 
 // PolicyMode 是密码之外的第二因素策略；密码始终是第一阶段。
 type PolicyMode string
@@ -172,6 +172,11 @@ func (s *Store) migrate(ctx context.Context) error {
 			}
 		}
 	}
+	if version < 4 {
+		if err := migrateV4(ctx, tx, s.now().UTC()); err != nil {
+			return fmt.Errorf("迁移 necap schema v4: %w", err)
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", CurrentStoreVersion)); err != nil {
 		return fmt.Errorf("写入 necap schema 版本: %w", err)
 	}
@@ -272,9 +277,6 @@ func (s *Store) CreateUser(ctx context.Context, username string, passwordHash []
 	if username == "" || len(passwordHash) == 0 {
 		return nil, fmt.Errorf("用户名和密码哈希不能为空")
 	}
-	if role == "" {
-		role = "admin"
-	}
 	id, err := randomID()
 	if err != nil {
 		return nil, err
@@ -285,12 +287,31 @@ func (s *Store) CreateUser(ctx context.Context, username string, passwordHash []
 		return nil, err
 	}
 	defer tx.Rollback()
-	// v2 的 role 是单管理员遗留字段：admin 映射为 administrator 组，其他值映射为 read-only。
-	group := GroupReadOnly
+	group := GroupRead
+	var rights []Capability
 	legacyRole := ""
-	if role == "" || role == "admin" {
+	switch strings.TrimSpace(role) {
+	case "", "read-only", GroupRead:
+		group = GroupRead
+	case "admin", GroupAdministrator:
 		group = GroupAdministrator
 		legacyRole = "admin"
+	case "cert-issue":
+		group = GroupExecutor
+		rights = []Capability{CapDownload, CapIssue}
+	case "cert-revoke":
+		group = GroupExecutor
+		rights = []Capability{CapRevoke}
+	case "cert-unrevoke":
+		group = GroupExecutor
+		rights = []Capability{CapUnrevoke}
+	case "cert-delete":
+		group = GroupExecutor
+		rights = []Capability{CapDelete}
+	case GroupExecutor:
+		return nil, fmt.Errorf("创建 executor 用户必须指定权利")
+	default:
+		return nil, fmt.Errorf("未知用户组: %q", role)
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO users(id, username, password_hash, role, disabled, created_at) VALUES(?,?,?,?,0,?)", id, username, passwordHash, legacyRole, now.Format(time.RFC3339Nano)); err != nil {
 		return nil, fmt.Errorf("创建 necap 用户: %w", err)
@@ -300,6 +321,11 @@ func (s *Store) CreateUser(ctx context.Context, username string, passwordHash []
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO user_groups(user_id, group_id, granted_at) VALUES(?,?,?)", id, group, now.Format(time.RFC3339Nano)); err != nil {
 		return nil, fmt.Errorf("设置 necap 用户组: %w", err)
+	}
+	for _, right := range rights {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO user_rights(user_id, right_id, granted_at) VALUES(?,?,?)", id, string(right), now.Format(time.RFC3339Nano)); err != nil {
+			return nil, fmt.Errorf("设置 necap 执行者权利: %w", err)
+		}
 	}
 	if username == BuiltinAdminUsername {
 		if _, err := tx.ExecContext(ctx, "UPDATE users SET is_builtin = 1 WHERE id = ?", id); err != nil {

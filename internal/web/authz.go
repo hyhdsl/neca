@@ -19,6 +19,7 @@ const (
 	capRevoke   = "revoke"
 	capUnrevoke = "unrevoke"
 	capDelete   = "delete"
+	capEditUser = "edit-user"
 	capAdmin    = "admin"
 )
 
@@ -36,7 +37,7 @@ func newCapabilitySet(values []string) capabilitySet {
 }
 
 func allCapabilities() capabilitySet {
-	return newCapabilitySet([]string{capView, capDownload, capIssue, capRevoke, capUnrevoke, capDelete, capAdmin})
+	return newCapabilitySet([]string{capView, capDownload, capIssue, capRevoke, capUnrevoke, capDelete, capEditUser, capAdmin})
 }
 
 func (c capabilitySet) has(cap string) bool {
@@ -167,6 +168,8 @@ func requiredCapability(r *http.Request) string {
 		return capDownload
 	case strings.HasPrefix(path, "/export/"), strings.HasPrefix(path, "/api/v1/export/"):
 		return capDownload
+	case strings.HasPrefix(path, "/settings/users"):
+		return capEditUser
 	case strings.HasPrefix(path, "/settings"):
 		return capAdmin
 	}

@@ -1,7 +1,12 @@
-// 本文件实现 neca v2 的服务端能力矩阵：固定组到能力的映射、证书 profile 授权与判定函数。
+// 本文件实现 neca v2 的服务端能力矩阵：主组/执行者权利到能力、证书 profile 与判定。
 package necap
 
-// Capability 是服务端统一授权的能力类别；路由与操作只能按能力判断，不能按 HTTP 方法或按钮存在与否判断。
+import (
+	"fmt"
+	"strings"
+)
+
+// Capability 是服务端统一授权的能力类别；路由与操作只能按能力判断。
 type Capability string
 
 const (
@@ -11,33 +16,84 @@ const (
 	CapRevoke   Capability = "revoke"
 	CapUnrevoke Capability = "unrevoke"
 	CapDelete   Capability = "delete"
+	CapEditUser Capability = "edit-user"
 	CapAdmin    Capability = "admin"
 )
 
-// allCapabilities 是能力全集的稳定顺序，用于返回给 Web/CLI 与测试比较。
+// allCapabilities 是能力全集的稳定顺序。
 var allCapabilities = []Capability{
-	CapView, CapDownload, CapIssue, CapRevoke, CapUnrevoke, CapDelete, CapAdmin,
+	CapView, CapDownload, CapIssue, CapRevoke, CapUnrevoke, CapDelete, CapEditUser, CapAdmin,
+}
+
+// executorRights 是 executor 组内可选权利的稳定顺序。
+var executorRights = []Capability{
+	CapDownload, CapIssue, CapRevoke, CapUnrevoke, CapDelete,
 }
 
 // AllCapabilities 返回能力全集副本。
 func AllCapabilities() []Capability { return append([]Capability(nil), allCapabilities...) }
 
-// groupCapabilities 是固定组到能力的映射；与开发文档的权限矩阵一一对应。
-// administrator 拥有全部能力；cert-issue 额外拥有下载与打包；read-only 只有查看。
-var groupCapabilities = map[string][]Capability{
-	GroupAdministrator: {CapView, CapDownload, CapIssue, CapRevoke, CapUnrevoke, CapDelete, CapAdmin},
-	GroupCertIssue:     {CapView, CapDownload, CapIssue},
-	GroupCertRevoke:    {CapView, CapRevoke},
-	GroupCertUnrevoke:  {CapView, CapUnrevoke},
-	GroupCertDelete:    {CapView, CapDelete},
-	GroupReadOnly:      {CapView},
+// ExecutorRights 返回 executor 可选权利副本。
+func ExecutorRights() []Capability { return append([]Capability(nil), executorRights...) }
+
+// IsExecutorRight 判断能力是否为 executor 可选权利。
+func IsExecutorRight(cap Capability) bool {
+	for _, item := range executorRights {
+		if item == cap {
+			return true
+		}
+	}
+	return false
 }
 
-// CapabilitiesForGroups 计算用户组的权限并集，按能力全集顺序返回，未知组被忽略。
-func CapabilitiesForGroups(groups []string) []Capability {
+// NormalizeRole 校验主组名称。
+func NormalizeRole(role string) (string, error) {
+	switch strings.TrimSpace(role) {
+	case GroupRead:
+		return GroupRead, nil
+	case GroupExecutor:
+		return GroupExecutor, nil
+	case GroupAdministrator:
+		return GroupAdministrator, nil
+	default:
+		return "", fmt.Errorf("未知主组: %q", role)
+	}
+}
+
+// NormalizeExecutorRights 去重、校验并按稳定顺序返回 executor 权利。
+func NormalizeExecutorRights(rights []string) ([]Capability, error) {
+	seen := make(map[Capability]bool, len(rights))
+	for _, raw := range rights {
+		cap := Capability(strings.TrimSpace(raw))
+		if !IsExecutorRight(cap) {
+			return nil, fmt.Errorf("未知 executor 权利: %q", raw)
+		}
+		seen[cap] = true
+	}
+	out := make([]Capability, 0, len(seen))
+	for _, cap := range executorRights {
+		if seen[cap] {
+			out = append(out, cap)
+		}
+	}
+	return out, nil
+}
+
+// CapabilitiesForRole 计算主组与 executor 权利对应的能力集合。
+func CapabilitiesForRole(role string, rights []Capability) []Capability {
 	granted := make(map[Capability]bool, len(allCapabilities))
-	for _, group := range groups {
-		for _, cap := range groupCapabilities[group] {
+	switch role {
+	case GroupRead:
+		granted[CapView] = true
+	case GroupExecutor:
+		granted[CapView] = true
+		for _, cap := range rights {
+			if IsExecutorRight(cap) {
+				granted[cap] = true
+			}
+		}
+	case GroupAdministrator:
+		for _, cap := range allCapabilities {
 			granted[cap] = true
 		}
 	}
@@ -50,6 +106,11 @@ func CapabilitiesForGroups(groups []string) []Capability {
 	return out
 }
 
+// IsWriteRole 判断主组是否属于写/执行角色（write 是派生集合，不存储）。
+func IsWriteRole(role string) bool {
+	return role == GroupExecutor || role == GroupAdministrator
+}
+
 // HasCapability 判断能力集合是否包含指定能力。
 func HasCapability(caps []Capability, want Capability) bool {
 	for _, cap := range caps {
@@ -60,11 +121,11 @@ func HasCapability(caps []Capability, want Capability) bool {
 	return false
 }
 
-// CertProfile 是证书用途分类；授权必须按 profile 判断，不能只按“签发”动作放行。
+// CertProfile 是证书用途分类；授权必须按 profile 判断。
 type CertProfile string
 
 const (
-	// CertProfileUser 是用户证书，包含 VPN 客户端/用户证书；cert-issue 可签发。
+	// CertProfileUser 是用户证书，包含 VPN 客户端/用户证书。
 	CertProfileUser CertProfile = "user"
 	// CertProfileServer 是 Web TLS 与 VPN 服务器证书；仅 administrator/root 可签发。
 	CertProfileServer CertProfile = "server"
@@ -83,7 +144,6 @@ func ValidCertProfile(profile CertProfile) bool {
 }
 
 // CanIssueProfile 判断能力集合是否允许签发指定 profile。
-// 用户证书要求 issue 能力；服务器与 CA 证书要求 administrator 级别的 admin 能力。
 func CanIssueProfile(caps []Capability, profile CertProfile) bool {
 	switch profile {
 	case CertProfileUser:
@@ -95,5 +155,17 @@ func CanIssueProfile(caps []Capability, profile CertProfile) bool {
 	}
 }
 
-// RequiresAdmin 判断能力集合是否具备全部管理员能力。
+// CanDownloadProfile 判断能力集合是否允许下载指定 profile 的证书包。
+func CanDownloadProfile(caps []Capability, profile CertProfile) bool {
+	switch profile {
+	case CertProfileUser:
+		return HasCapability(caps, CapDownload)
+	case CertProfileServer, CertProfileCA:
+		return HasCapability(caps, CapAdmin)
+	default:
+		return false
+	}
+}
+
+// RequiresAdmin 判断能力集合是否具备系统管理员能力。
 func RequiresAdmin(caps []Capability) bool { return HasCapability(caps, CapAdmin) }

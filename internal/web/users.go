@@ -20,13 +20,19 @@ type necapAdminUser struct {
 	Status         string   `json:"status"`
 	IsBuiltin      bool     `json:"isBuiltin"`
 	SessionVersion int64    `json:"sessionVersion"`
+	Role           string   `json:"role"`
 	Groups         []string `json:"groups"`
+	ExecutorRights []string `json:"executorRights"`
+	Write          bool     `json:"write"`
 }
 
 // necapAdminGroup 是固定组的标识与说明。
 type necapAdminGroup struct {
-	ID          string `json:"id"`
-	Description string `json:"description"`
+	ID           string   `json:"id"`
+	Description  string   `json:"description"`
+	Assignable   bool     `json:"assignable"`
+	Virtual      bool     `json:"virtual"`
+	Capabilities []string `json:"capabilities"`
 }
 
 type necapAdminUsersResponse struct {
@@ -74,7 +80,7 @@ func usersNoticeKey(code string) string {
 	switch strings.TrimSpace(code) {
 	case "create", "created":
 		return "web.users.notice_created"
-	case "groups":
+	case "groups", "role":
 		return "web.users.notice_groups"
 	case "status":
 		return "web.users.notice_status"
@@ -106,6 +112,7 @@ func (s *Server) handleSettingsUsers(w http.ResponseWriter, r *http.Request) {
 	data := pageData{
 		TitleKey: "web.users.title", Nav: "settings-users",
 		NeCapUsers: users.Users, NeCapGroups: groups.Groups,
+		Writable: s.writable(r.Context()), ReadOnly: s.readOnly(), HelperAvailable: s.helperAvailable(r),
 	}
 	if key := usersNoticeKey(r.URL.Query().Get("notice")); key != "" {
 		data.Notice = s.translatorFor(r).T(key)
@@ -144,22 +151,24 @@ func (s *Server) handleSettingsUserCreate(w http.ResponseWriter, r *http.Request
 	s.handleSettingsUserMutation(w, r, "/v1/admin/users/create", func(r *http.Request) (map[string]any, error) {
 		username := strings.TrimSpace(r.FormValue("username"))
 		password := r.FormValue("password")
-		groups := r.Form["groups"]
-		if username == "" || len(password) < 8 || len(groups) == 0 {
+		role := strings.TrimSpace(r.FormValue("role"))
+		rights := r.Form["rights"]
+		if username == "" || len(password) < 8 || role == "" {
 			return nil, errors.New(s.translatorFor(r).T("web.users.create_invalid"))
 		}
-		return map[string]any{"username": username, "password": password, "groups": groups}, nil
+		return map[string]any{"username": username, "password": password, "role": role, "rights": rights}, nil
 	})
 }
 
 func (s *Server) handleSettingsUserGroups(w http.ResponseWriter, r *http.Request) {
-	s.handleSettingsUserMutation(w, r, "/v1/admin/users/groups", func(r *http.Request) (map[string]any, error) {
+	s.handleSettingsUserMutation(w, r, "/v1/admin/users/role", func(r *http.Request) (map[string]any, error) {
 		userID := strings.TrimSpace(r.FormValue("userId"))
-		groups := r.Form["groups"]
-		if userID == "" || len(groups) == 0 {
+		role := strings.TrimSpace(r.FormValue("role"))
+		rights := r.Form["rights"]
+		if userID == "" || role == "" {
 			return nil, errors.New(s.translatorFor(r).T("web.users.groups_invalid"))
 		}
-		return map[string]any{"userId": userID, "groups": groups}, nil
+		return map[string]any{"userId": userID, "role": role, "rights": rights}, nil
 	})
 }
 

@@ -19,14 +19,19 @@ const (
 	UserStatusPermanent UserStatus = "permanent"
 )
 
-// v3 固定组；不可在运行时新增、改名或删除。
+// v4 可分配主组；write 是派生虚拟组，不写入用户成员关系。
 const (
+	GroupRead          = "read"
+	GroupExecutor      = "executor"
 	GroupAdministrator = "administrator"
-	GroupCertIssue     = "cert-issue"
-	GroupCertRevoke    = "cert-revoke"
-	GroupCertUnrevoke  = "cert-unrevoke"
-	GroupCertDelete    = "cert-delete"
-	GroupReadOnly      = "read-only"
+	GroupWrite         = "write"
+
+	// Deprecated：仅用于读取/迁移 v3 旧数据，不再作为 v4 固定组。
+	GroupCertIssue    = "cert-issue"
+	GroupCertRevoke   = "cert-revoke"
+	GroupCertUnrevoke = "cert-unrevoke"
+	GroupCertDelete   = "cert-delete"
+	GroupReadOnly     = "read-only"
 )
 
 const (
@@ -37,30 +42,27 @@ const (
 )
 
 var fixedGroupIDs = []string{
+	GroupRead,
+	GroupExecutor,
 	GroupAdministrator,
-	GroupCertIssue,
-	GroupCertRevoke,
-	GroupCertUnrevoke,
-	GroupCertDelete,
-	GroupReadOnly,
 }
 
 var fixedGroupDescriptions = map[string]string{
-	GroupAdministrator: "完整管理员：用户、组、配置与全部证书能力",
-	GroupCertIssue:     "签发用户证书（含 VPN 客户端）、下载与打包",
-	GroupCertRevoke:    "吊销证书",
-	GroupCertUnrevoke:  "恢复吊销",
-	GroupCertDelete:    "删除证书",
-	GroupReadOnly:      "只读快速检查；与其他组互斥",
+	GroupRead:          "只读：查看证书与页面",
+	GroupExecutor:      "执行者：按用户勾选证书权利",
+	GroupAdministrator: "管理员：全部证书权利与用户/系统管理",
 }
 
-// FixedGroups 返回 v3 固定组 ID（稳定顺序）。
+// FixedGroups 返回 v4 可分配主组 ID（稳定顺序）。
 func FixedGroups() []string { return append([]string(nil), fixedGroupIDs...) }
 
 // FixedGroupDescription 返回固定组的中文说明。
 func FixedGroupDescription(name string) string { return fixedGroupDescriptions[name] }
 
-// IsFixedGroup 判断名称是否属于 v3 固定组。
+// IsVirtualGroup 判断是否为派生虚拟组（write 不存储、不可分配）。
+func IsVirtualGroup(name string) bool { return name == GroupWrite }
+
+// IsFixedGroup 判断名称是否属于 v4 可分配主组。
 func IsFixedGroup(name string) bool {
 	for _, id := range fixedGroupIDs {
 		if id == name {
@@ -126,31 +128,13 @@ func normalizeGroups(groups []string) ([]string, error) {
 	return out, nil
 }
 
-// UserGroups 返回用户所属组（按固定组顺序）。
+// UserGroups 兼容旧调用：只返回用户主组（不再返回继承/派生组）。
 func (s *Store) UserGroups(ctx context.Context, userID string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT group_id FROM user_groups WHERE user_id = ?", userID)
+	role, err := s.UserRole(ctx, userID)
 	if err != nil {
-		return nil, fmt.Errorf("读取用户组: %w", err)
-	}
-	defer rows.Close()
-	assigned := make(map[string]bool)
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		assigned[id] = true
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(assigned))
-	for _, id := range fixedGroupIDs {
-		if assigned[id] {
-			out = append(out, id)
-		}
-	}
-	return out, nil
+	return []string{role}, nil
 }
 
 // userInGroup 判断用户是否属于指定组。
@@ -183,65 +167,10 @@ func (s *Store) CountActiveAdministrators(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-// SetUserGroups 校验并替换用户组，同时递增 session_version 使旧会话失效。
+// SetUserGroups 兼容旧组列表调用；新代码应使用 SetUserRole。
 func (s *Store) SetUserGroups(ctx context.Context, userID string, groups []string) (int64, error) {
-	user, err := s.UserByID(ctx, userID)
-	if err != nil {
-		return 0, err
-	}
-	if user == nil {
-		return 0, fmt.Errorf("用户不存在")
-	}
-	normalized, err := normalizeGroups(groups)
-	if err != nil {
-		return 0, err
-	}
-	if user.IsBuiltin && !containsGroup(normalized, GroupAdministrator) {
-		return 0, fmt.Errorf("内置管理员必须保留 administrator 组")
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	current, err := userGroupsTx(ctx, tx, userID)
-	if err != nil {
-		return 0, err
-	}
-	droppingAdmin := containsGroup(current, GroupAdministrator) && !containsGroup(normalized, GroupAdministrator)
-	if droppingAdmin && user.Status == UserStatusActive {
-		var admins int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users u JOIN user_groups g ON g.user_id = u.id WHERE g.group_id = ? AND u.status = ?`, GroupAdministrator, string(UserStatusActive)).Scan(&admins); err != nil {
-			return 0, err
-		}
-		if admins <= 1 {
-			return 0, fmt.Errorf("不能移除最后一个管理员的 administrator 组")
-		}
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM user_groups WHERE user_id = ?", userID); err != nil {
-		return 0, fmt.Errorf("清理用户组: %w", err)
-	}
-	grantedAt := s.now().UTC().Format(time.RFC3339Nano)
-	for _, group := range normalized {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO user_groups(user_id, group_id, granted_at) VALUES(?,?,?)", userID, group, grantedAt); err != nil {
-			return 0, fmt.Errorf("写入用户组: %w", err)
-		}
-	}
-	role := ""
-	if containsGroup(normalized, GroupAdministrator) {
-		role = "admin"
-	}
-	if _, err := tx.ExecContext(ctx, "UPDATE users SET role = ? WHERE id = ?", role, userID); err != nil {
-		return 0, err
-	}
-	version, err := bumpSessionVersionTx(ctx, tx, userID)
-	if err != nil {
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("提交用户组: %w", err)
-	}
-	return version, nil
+	role, rights := legacyGroupsToRole(groups, "", false)
+	return s.SetUserRole(ctx, userID, role, rights)
 }
 
 func userGroupsTx(ctx context.Context, tx *sql.Tx, userID string) ([]string, error) {
@@ -458,13 +387,17 @@ func (s *Store) RevokeAllSessions(ctx context.Context, userID string) (int64, er
 	return result.RowsAffected()
 }
 
-// Capabilities 返回用户由固定组推导出的能力集合。
+// Capabilities 返回用户由主组与 executor 权利推导出的能力集合。
 func (s *Store) Capabilities(ctx context.Context, userID string) ([]Capability, error) {
-	groups, err := s.UserGroups(ctx, userID)
+	role, err := s.UserRole(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	return CapabilitiesForGroups(groups), nil
+	rights, err := s.UserRights(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return CapabilitiesForRole(role, rights), nil
 }
 
 // ListUsers 返回全部用户（含软删除），按创建时间排序，供管理 API 使用。

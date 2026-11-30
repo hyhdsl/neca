@@ -1,0 +1,69 @@
+{{/* 本模板渲染用户与组管理页。 */}}
+{{define "content"}}
+{{if .Notice}}<div class="alert ok" role="status" data-testid="users-notice">{{.Notice}}</div>{{end}}
+<section class="panel">
+  <div class="panel-head"><h2>{{.T "web.users.title"}}</h2></div>
+  <p class="muted">{{.T "web.users.desc"}}</p>
+  {{if .NeCapUsers}}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{{.T "web.users.username"}}</th><th>{{.T "web.users.status"}}</th><th>{{.T "web.users.groups"}}</th><th>{{.T "web.table.action"}}</th></tr></thead>
+      <tbody>
+      {{range .NeCapUsers}}
+        <tr>
+          <td>{{.Username}}{{if .IsBuiltin}} <span class="status muted">{{$.T "web.users.builtin"}}</span>{{end}}</td>
+          <td><span class="status {{statusClass .Status}}">{{.Status}}</span></td>
+          <td>{{if .Groups}}{{join .Groups ", "}}{{else}}-{{end}}</td>
+          <td>
+            <form method="post" action="/settings/users/groups" class="inline-form" data-testid="user-groups-form-{{.Username}}">
+              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+              <input type="hidden" name="userId" value="{{.ID}}">
+              <select name="groups" multiple aria-label="{{$.T "web.users.groups"}}" data-testid="user-groups-{{.Username}}">
+                {{$groups := .Groups}}
+                {{range $.NeCapGroups}}<option value="{{.ID}}" {{if hasGroup $groups .ID}}selected{{end}}>{{.ID}}</option>{{end}}
+              </select>
+              <button type="submit" class="button secondary" data-testid="user-groups-save">{{$.T "web.users.update_groups"}}</button>
+            </form>
+            {{if eq .Status "active"}}
+            <form method="post" action="/settings/users/status" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+              <input type="hidden" name="userId" value="{{.ID}}">
+              <input type="hidden" name="status" value="disabled">
+              <button type="submit" class="button danger" data-testid="user-disable">{{$.T "web.users.disable"}}</button>
+            </form>
+            {{else if eq .Status "disabled"}}
+            <form method="post" action="/settings/users/status" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+              <input type="hidden" name="userId" value="{{.ID}}">
+              <input type="hidden" name="status" value="active">
+              <button type="submit" class="button secondary" data-testid="user-enable">{{$.T "web.users.enable"}}</button>
+            </form>
+            {{end}}
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <div class="empty" data-testid="users-empty">{{.T "web.users.empty"}}</div>
+  {{end}}
+</section>
+<section class="panel">
+  <div class="panel-head"><h2>{{.T "web.users.create"}}</h2></div>
+  <form method="post" action="/settings/users/create" class="stack" data-testid="user-create-form">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <label for="new-username">{{.T "web.users.username"}}</label>
+    <input id="new-username" name="username" required minlength="3" maxlength="64" data-testid="new-user-username">
+    <label for="new-password">{{.T "web.users.password"}}</label>
+    <input id="new-password" name="password" type="password" required minlength="8" autocomplete="new-password" data-testid="new-user-password">
+    <fieldset>
+      <legend>{{.T "web.users.groups"}}</legend>
+      {{range .NeCapGroups}}
+      <label class="check"><input type="checkbox" name="groups" value="{{.ID}}"> {{.ID}} <span class="muted small">{{.Description}}</span></label>
+      {{end}}
+    </fieldset>
+    <button type="submit" class="button primary" data-testid="new-user-submit">{{.T "web.users.create_submit"}}</button>
+  </form>
+</section>
+{{end}}

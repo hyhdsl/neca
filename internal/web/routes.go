@@ -44,6 +44,10 @@ func (s *Server) registerDownloadRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /downloads", s.handleDownloads)
 	if s.cfg.Web.FeatureEnabled("settings") {
 		mux.HandleFunc("GET /settings", s.handleSettings)
+		mux.HandleFunc("GET /settings/users", s.handleSettingsUsers)
+		mux.HandleFunc("POST /settings/users/create", s.handleSettingsUserCreate)
+		mux.HandleFunc("POST /settings/users/groups", s.handleSettingsUserGroups)
+		mux.HandleFunc("POST /settings/users/status", s.handleSettingsUserStatus)
 		mux.HandleFunc("GET /settings/security", s.handleSettingsSecurity)
 		mux.HandleFunc("GET /settings/security/totp", s.handleNeCapSecurityTOTP)
 		mux.HandleFunc("GET /settings/security/passkey", s.handleNeCapSecurityPasskey)

@@ -38,6 +38,7 @@
           </summary>
           <div class="nav-sub" role="group" aria-label="{{.T "web.nav.settings"}}">
             <a href="/settings" data-testid="nav-settings-general" {{if eq .Nav "settings"}}aria-current="page"{{end}}>{{.T "web.nav.settings.general"}}</a>
+            {{if .NeCapEnabled}}<a href="/settings/users" data-testid="nav-settings-users" {{if eq .Nav "settings-users"}}aria-current="page"{{end}}>{{.T "web.nav.settings.users"}}</a>{{end}}
             <a href="/settings/security" data-testid="nav-settings-security" {{if eq .Nav "settings-security"}}aria-current="page"{{end}}>{{.T "web.nav.settings.security"}}</a>
             <a href="/settings/about" data-testid="nav-settings-about" {{if eq .Nav "settings-about"}}aria-current="page"{{end}}>{{.T "web.nav.settings.about"}}</a>
           </div>

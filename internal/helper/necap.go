@@ -27,6 +27,8 @@ var necapAllowedPaths = map[string]bool{
 	"/v1/factors/totp/delete": true, "/v1/factors/passkey/delete": true,
 	"/v1/factors/recovery/regenerate": true, "/v1/factors/policy": true,
 	"/v1/admin/whoami": true,
+	"/v1/admin/users":  true, "/v1/admin/groups": true,
+	"/v1/admin/users/create": true, "/v1/admin/users/groups": true, "/v1/admin/users/status": true,
 }
 
 type NeCapProxyRequest struct {

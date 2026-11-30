@@ -150,6 +150,8 @@ unset; no public TLS/mTLS endpoint is required by this configuration.
 - Web runs as UID/GID 10001, read-only root filesystem, `no-new-privileges` and
   `cap_drop: ALL`.
 - It does not mount `ca.key`, client private keys or `docker.sock`.
+
+In v2 multi-user mode, viewing and downloading are separate: the `view` capability covers certificate metadata and the p12 check, while package downloads and CSV exports require `download`. Issuing, revoking, unrevoking and deleting require `issue`/`revoke`/`unrevoke`/`delete`. The Web UI hides entries by capability and the server rejects unauthorized requests.
 - The helper is the only root write boundary; protect its socket.
 - The helper idempotency cache persists at `/run/neca/web-helper-cache.json`
   (0600, 24h TTL); corrupt files are ignored and rebuilt without blocking writes.

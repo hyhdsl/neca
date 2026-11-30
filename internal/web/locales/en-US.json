@@ -70,6 +70,8 @@
   "web.table.action": "Action",
   "web.table.detail": "Details",
   "web.detail.p12": "p12 check",
+  "web.detail.packages": "Certificate packages",
+  "web.detail.packages_empty": "No downloadable package yet; reissue the certificate and try again.",
   "web.detail.verify_empty": "No check result to display.",
   "web.detail.readonly": "Currently read-only, or the root helper is unavailable. Use the CLI or ask root to enable the helper.",
   "web.detail.back": "Back to certificates",

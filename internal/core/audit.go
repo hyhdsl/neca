@@ -21,19 +21,40 @@ func NewAuditRequestID() string {
 	return audit.NewRequestID()
 }
 
+// AuditRequest 描述一次证书审计写入。
+//
+// v2 起把“谁负责”（Actor）与“操作对象”（Target）分开记录：Actor 缺省为
+// 当前操作系统用户，可用 --actor 显式覆盖；Target 是资产/租户标识，证书操作
+// 仍以 CN 与序列号作为证书目标。
+type AuditRequest struct {
+	Origin    string
+	RequestID string
+	Actor     string
+	Target    string
+	Action    string
+	CN        string
+	Serial    string
+	Result    string
+}
+
 // AppendAudit 追加证书审计；保留旧调用，来源默认 cli。
 func AppendAudit(cfg *Config, action, cn, serial, result string) error {
-	return appendAudit(cfg, "cli", "", action, cn, serial, result)
+	return AppendAuditEntry(cfg, AuditRequest{Origin: "cli", Action: action, CN: cn, Serial: serial, Result: result})
 }
 
 // AppendAuditWithOrigin 追加带来源的证书审计；保留旧调用。
 func AppendAuditWithOrigin(cfg *Config, origin, action, cn, serial, result string) error {
-	return appendAudit(cfg, origin, "", action, cn, serial, result)
+	return AppendAuditEntry(cfg, AuditRequest{Origin: origin, Action: action, CN: cn, Serial: serial, Result: result})
 }
 
 // AppendAuditWithRequest 追加带来源和 requestId 的证书审计。
 func AppendAuditWithRequest(cfg *Config, origin, requestID, action, cn, serial, result string) error {
-	return appendAudit(cfg, origin, requestID, action, cn, serial, result)
+	return AppendAuditEntry(cfg, AuditRequest{Origin: origin, RequestID: requestID, Action: action, CN: cn, Serial: serial, Result: result})
+}
+
+// AppendAuditEntry 按结构化字段追加证书审计，支持 actor/target 拆分与 root 标记。
+func AppendAuditEntry(cfg *Config, req AuditRequest) error {
+	return appendAudit(cfg, req)
 }
 
 var (
@@ -41,7 +62,7 @@ var (
 	auditPrepared  = map[string]bool{}
 )
 
-func appendAudit(cfg *Config, origin, requestID, action, cn, serial, result string) error {
+func appendAudit(cfg *Config, req AuditRequest) error {
 	if cfg == nil || strings.TrimSpace(cfg.AuditFile) == "" {
 		return nil
 	}
@@ -51,34 +72,52 @@ func appendAudit(cfg *Config, origin, requestID, action, cn, serial, result stri
 	if err := RotateLog(cfg.AuditFile, cfg.AuditMaxBytes, cfg.AuditKeep); err != nil {
 		return runtimef("轮转审计日志", "%s: %v", cfg.AuditFile, err)
 	}
-	username := auditUsername()
-	requestID = strings.TrimSpace(requestID)
+	osUser := auditUsername()
+	actor := strings.TrimSpace(req.Actor)
+	actorExplicit := actor != "" && actor != osUser
+	if actor == "" {
+		actor = osUser
+	}
+	requestID := strings.TrimSpace(req.RequestID)
 	if !validAuditRequestID(requestID) {
 		requestID = audit.NewRequestID()
 	}
 	event := audit.Event{
 		Schema:  audit.SchemaVersion,
 		Service: "neca",
-		Event:   certificateAuditEvent(action),
-		Outcome: certificateAuditOutcome(result),
-		Actor:   audit.Actor{UserID: username},
-		Source:  audit.Source{Origin: normalizeAuditOrigin(origin), RequestID: requestID},
-		Detail:  map[string]string{"action": action, "result": result, "uid": strconv.Itoa(os.Getuid())},
+		Event:   certificateAuditEvent(req.Action),
+		Outcome: certificateAuditOutcome(req.Result),
+		Actor:   audit.Actor{UserID: actor},
+		Source:  audit.Source{Origin: normalizeAuditOrigin(req.Origin), RequestID: requestID},
+		Detail: map[string]string{
+			"action": req.Action, "result": req.Result, "uid": strconv.Itoa(os.Getuid()),
+			"os_user": osUser, "root": strconv.FormatBool(os.Getuid() == 0),
+		},
 	}
-	targetType, targetID, hasTarget := certificateAuditTarget(action)
-	if strings.TrimSpace(cn) != "" {
+	if actorExplicit {
+		event.Detail["actor_explicit"] = "true"
+	}
+	target := strings.TrimSpace(req.Target)
+	if target != "" {
+		event.Detail["target"] = target
+	}
+	targetType, targetID, hasTarget := certificateAuditTarget(req.Action)
+	if strings.TrimSpace(req.CN) != "" {
 		if targetType == "config" {
-			event.Detail["scope"] = cn
+			event.Detail["scope"] = req.CN
 		} else {
-			event.Detail["cn"] = cn
+			event.Detail["cn"] = req.CN
 		}
 	}
-	if strings.TrimSpace(serial) != "" {
-		event.Detail["serial"] = serial
-		event.Target = &audit.Target{Type: "certificate", ID: serial}
+	if strings.TrimSpace(req.Serial) != "" {
+		event.Detail["serial"] = req.Serial
+		event.Target = &audit.Target{Type: "certificate", ID: req.Serial}
 	}
 	if hasTarget {
 		event.Target = &audit.Target{Type: targetType, ID: targetID}
+	}
+	if event.Target == nil && target != "" {
+		event.Target = &audit.Target{Type: "asset", ID: target}
 	}
 	if event.Outcome == audit.OutcomeFailure {
 		event.Reason = "operation_failed"

@@ -20,6 +20,8 @@ import (
 type Env struct {
 	Origin    Origin // 命令来源：cli/web/helper；默认 cli
 	RequestID string // 审计关联 ID；空值由 core 生成
+	Actor     string // v2 操作者；空值回退到操作系统用户
+	Target    string // v2 操作对象（资产/租户）；空值回退到证书 CN
 
 	Stdin  io.Reader // 交互向导输入
 	Stdout io.Writer // 正常输出

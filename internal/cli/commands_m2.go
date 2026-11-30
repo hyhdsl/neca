@@ -103,8 +103,19 @@ func renderInfos(env Env, infos []string) {
 }
 
 // auditWrite 追加审计记录；失败只告警，不影响主流程。
+//
+// v2 起 actor 与 target 分开：Actor 记录责任人（--actor），Target 记录资产；
+// 未显式给 target 时回退到证书 CN，保持旧记录的语义。
 func auditWrite(env Env, deps *coreDeps, action, cn, serial, result string) {
-	if err := core.AppendAuditWithRequest(deps.cfg, string(env.Origin), env.RequestID, action, cn, serial, result); err != nil {
+	target := env.Target
+	if target == "" {
+		target = cn
+	}
+	req := core.AuditRequest{
+		Origin: string(env.Origin), RequestID: env.RequestID, Actor: env.Actor, Target: target,
+		Action: action, CN: cn, Serial: serial, Result: result,
+	}
+	if err := core.AppendAuditEntry(deps.cfg, req); err != nil {
 		fmt.Fprintf(env.Stderr, "[WARN] 审计日志: %v\n", err)
 	}
 }

@@ -13,7 +13,7 @@ import (
 // completionGlobalFlags 是所有命令共用的通用开关；-h/--help 也在这里完成。
 var completionGlobalFlags = []string{
 	"--json", "--dry-run", "--yes", "-y", "--quiet", "-q",
-	"--version", "-V", "--config", "--reload-mode", "--lang", "-h", "--help",
+	"--version", "-V", "--config", "--reload-mode", "--lang", "--actor", "--target", "-h", "--help",
 }
 
 // completionSubcommands 是各命名空间的直接子命令；只列出实际存在的命令。

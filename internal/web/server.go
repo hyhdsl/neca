@@ -36,6 +36,7 @@ type Options struct {
 	SessionKey       []byte
 	ProxySecret      string
 	SecureCookies    bool
+	TrustedProxies   []string // 可信反向代理 CIDR/IP；启用时必须同时开启 SecureCookies
 	AllowNonLoopback bool
 	Audit            io.Writer
 	Now              func() time.Time
@@ -52,6 +53,7 @@ type Server struct {
 	passwordHash      []byte
 	proxySecret       []byte
 	secureCookies     bool
+	trustedProxies    []*net.IPNet
 	allowNonLoopback  bool
 	sessions          *sessionManager
 	limiter           *loginLimiter
@@ -63,6 +65,7 @@ type Server struct {
 	pendingMu         sync.Mutex
 	pending           map[string]pendingMFA
 	necapUsers        map[string]string
+	necapSessions     map[string]*necapWebSession
 	necapAdmins       map[string]necapAdminGrant
 	necapSetups       map[string]necapSetup
 	necapRecovery     map[string]necapRecoveryFlash
@@ -145,7 +148,8 @@ func New(opts Options) (*Server, error) {
 		helperClient: helperClient,
 		necapEnabled: opts.NeCapEnabled, necapUsername: strings.TrimSpace(opts.NeCapUsername),
 		pending:    map[string]pendingMFA{},
-		necapUsers: map[string]string{}, necapAdmins: map[string]necapAdminGrant{},
+		necapUsers: map[string]string{}, necapSessions: map[string]*necapWebSession{},
+		necapAdmins: map[string]necapAdminGrant{},
 		necapSetups: map[string]necapSetup{}, necapRecovery: map[string]necapRecoveryFlash{},
 		necapReauths: map[string]necapReauthPending{}, necapPolicyProofs: map[string]necapPolicyProof{},
 		necapAuditIDs: map[string]necapAuditID{},
@@ -154,6 +158,11 @@ func New(opts Options) (*Server, error) {
 		limiter:  newLoginLimiter(), proofLimiter: newLoginLimiter(), audit: newAuditLogger(opts.Audit), now: now,
 		templates: templates, static: http.FileServer(http.FS(staticFS)),
 	}
+	trustedProxies, err := validateProxyOptions(opts.TrustedProxies, opts.SecureCookies)
+	if err != nil {
+		return nil, coreUsage("Web 启动", "%v", err)
+	}
+	server.trustedProxies = trustedProxies
 	if server.necapUsername == "" {
 		server.necapUsername = "admin"
 	}
@@ -213,7 +222,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerExportRoutes(mux)
 	s.registerAPIRoutes(mux)
 
-	return s.securityHeaders(s.readOnlyGuard(s.authenticate(mux)))
+	return s.securityHeaders(s.realIPMiddleware(s.readOnlyGuard(s.authenticate(s.authorize(mux)))))
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
@@ -245,7 +254,7 @@ func (s *Server) readOnlyGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/login" || r.URL.Path == "/logout" || strings.HasPrefix(r.URL.Path, "/login/") || strings.HasPrefix(r.URL.Path, "/settings/security/") || isWriteEndpoint(r.URL.Path) {
+		if r.URL.Path == "/login" || r.URL.Path == "/logout" || strings.HasPrefix(r.URL.Path, "/login/") || strings.HasPrefix(r.URL.Path, "/settings/security/") || strings.HasPrefix(r.URL.Path, "/settings/users/") || isWriteEndpoint(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -358,13 +367,16 @@ type pageData struct {
 	ExportEnabled        bool
 	HelperAvailable      bool
 	UserCN               string
+	Username             string
 	ClientCN             string
+	Caps                 capabilitySet
 	CSRF                 string
 	Version              string
 	Now                  time.Time
 	Flash                string
 	Error                string
 	Login                bool
+	LoginUsername        string
 	Next                 string
 	Methods              []string
 	TOTPAvailable        bool
@@ -375,6 +387,8 @@ type pageData struct {
 	NeCapAdmin           bool
 	NeCapTab             string
 	NeCapStatus          *necapFactorStatus
+	NeCapUsers           []necapAdminUser
+	NeCapGroups          []necapAdminGroup
 	NeCapTotpURI         string
 	NeCapTotpQR          template.URL
 	NeCapRecoveryCodes   []string
@@ -427,6 +441,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 
 func (s *Server) renderStatus(w http.ResponseWriter, r *http.Request, status int, name string, data pageData) {
 	data.ReadOnly = s.readOnly()
+	data.Writable = s.writable(r.Context())
+	data.HelperAvailable = s.helperAvailable(r)
 	data.TrashEnabled = s.cfg.Web.FeatureEnabled("trash")
 	data.SettingsEnabled = s.cfg.Web.FeatureEnabled("settings")
 	data.ExportEnabled = s.exportEnabled()
@@ -450,6 +466,12 @@ func (s *Server) renderStatus(w http.ResponseWriter, r *http.Request, status int
 	data.CSRF = s.ensureCSRF(w, r)
 	if claims, ok := sessionClaimsFrom(r.Context()); ok {
 		data.UserCN = claims.ClientCN
+		if data.Username == "" {
+			data.Username = claims.Username
+		}
+		data.Caps = s.capabilitiesForRequest(claims.ID)
+	} else if !s.necapEnabled {
+		data.Caps = allCapabilities()
 	}
 	if len(s.cfg.Web.AdminCNs) > 0 {
 		data.ClientCN = r.Header.Get("X-Neca-Client-CN")
@@ -485,6 +507,10 @@ func loadTemplates() (map[string]*template.Template, error) {
 				return "danger"
 			case "expired":
 				return "warn"
+			case "active":
+				return "ok"
+			case "disabled":
+				return "warn"
 			default:
 				return "muted"
 			}
@@ -509,8 +535,16 @@ func loadTemplates() (map[string]*template.Template, error) {
 		},
 		"join":      strings.Join,
 		"hasPrefix": strings.HasPrefix,
+		"hasGroup": func(groups []string, id string) bool {
+			for _, group := range groups {
+				if group == id {
+					return true
+				}
+			}
+			return false
+		},
 	}
-	pages := []string{"login", "login_2fa", "dashboard", "certs", "cert_new", "cert_detail", "downloads", "settings", "settings_security", "settings_security_necap", "settings_about", "error"}
+	pages := []string{"login", "login_2fa", "dashboard", "certs", "cert_new", "cert_detail", "downloads", "settings", "settings_users", "settings_security", "settings_security_necap", "settings_about", "error"}
 	out := make(map[string]*template.Template, len(pages))
 	for _, page := range pages {
 		tmpl, err := template.New("layout").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+page+".html")
@@ -543,7 +577,11 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	next := safeNext(r.URL.Query().Get("next"))
-	s.render(w, r, "login", pageData{TitleKey: "web.login.title", Nav: "login", Login: true, Next: next})
+	data := pageData{TitleKey: "web.login.title", Nav: "login", Login: true, Next: next}
+	if s.necapEnabled {
+		data.LoginUsername = s.necapUsername
+	}
+	s.render(w, r, "login", data)
 }
 
 func safeNext(next string) string {

@@ -28,6 +28,7 @@ func TestBuiltinCommandMetadata(t *testing.T) {
 		write bool
 	}{
 		{"help", "meta", false},
+		{"backup", "backup", true},
 		{"cert", "cert", true},
 		{"pki", "pki", true},
 		{"trash", "trash", true},

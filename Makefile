@@ -31,7 +31,7 @@ LDFLAGS := -s -w \
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all build build-lite build-web build-native test vet vuln fmt fmt-check check-ascii check-locales check-docs check-permissions publish-help publish-help-apply dev docker shadow clean
+.PHONY: help all build build-lite build-web build-native test vet vuln fmt fmt-check check-ascii check-locales check-docs check-permissions publish-help publish-help-apply dev docker shadow clean e2e-v2 migration-drill
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -40,6 +40,12 @@ all: fmt-check vet check-ascii check-locales check-docs test build ## 完整本�
 
 e2e-necap: ## 在 neca-dev 中运行 necap+helper+Web 密码/TOTP E2E
 	docker compose run -T --rm dev bash /src/scripts/necap-e2e.sh
+
+e2e-v2: ## 运行 v2 多用户 Web E2E（能力矩阵/越权/停用/限流/代理启动）
+	docker compose run -T --rm dev bash /src/scripts/v2-e2e.sh
+
+migration-drill: ## v1.7.3→v2 necap 迁移与回滚演练（需 OLD_BIN/NEW_BIN/NECA_BIN）
+	docker compose run -T --rm -e OLD_BIN="$(OLD_BIN)" -e NEW_BIN="$(NEW_BIN)" -e NECA_BIN="$(NECA_BIN)" dev bash /src/scripts/migration-drill.sh
 
 build: build-lite build-web ## 交叉编译 lite + neca-web 的全部二进制到 dist/
 

@@ -58,7 +58,7 @@ func (s *WebAuthnService) loadUser(ctx context.Context, userID string) (*passkey
 	if err != nil {
 		return nil, err
 	}
-	if user == nil || user.Disabled {
+	if user == nil || !user.Active() {
 		return nil, fmt.Errorf("用户不存在或已禁用")
 	}
 	handle, err := s.store.WebAuthnHandle(ctx, s.cfg.RPID, user.ID)

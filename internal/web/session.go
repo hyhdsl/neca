@@ -34,6 +34,8 @@ type sessionClaims struct {
 	ID        string `json:"jti"`
 	Epoch     int64  `json:"epoch"`
 	ClientCN  string `json:"cn,omitempty"`
+	UserID    string `json:"uid,omitempty"`
+	Username  string `json:"uname,omitempty"`
 }
 
 type sessionManager struct {
@@ -60,10 +62,16 @@ func newSessionManager(secret []byte, idle time.Duration, now func() time.Time) 
 }
 
 func (m *sessionManager) issue(clientCN string) (string, sessionClaims, error) {
+	return m.issueWith(clientCN, "", "")
+}
+
+// issueWith 在会话载荷中记录 necap 用户身份；Cookie 仍不保存密码或证书数据。
+func (m *sessionManager) issueWith(clientCN, userID, username string) (string, sessionClaims, error) {
 	now := m.now().UTC()
 	claims := sessionClaims{
 		IssuedAt: now.Unix(), LastSeen: now.Unix(),
 		ExpiresAt: now.Add(m.absolute).Unix(), ID: randomToken(16), Epoch: m.epoch.Load(), ClientCN: clientCN,
+		UserID: userID, Username: username,
 	}
 	token, err := m.sign(claims)
 	return token, claims, err

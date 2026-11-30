@@ -42,15 +42,17 @@ type LoginChallenge struct {
 	Method            string       `json:"method,omitempty"`
 	FactorID          string       `json:"factorId,omitempty"`
 	RequestID         string       `json:"requestId,omitempty"`
+	SessionToken      string       `json:"sessionToken,omitempty"`
 }
 
 type AuthResult struct {
-	UserID    string
-	Username  string
-	Method    AuthMethod
-	FactorID  string
-	RequestID string
-	Origin    string
+	UserID       string
+	Username     string
+	Method       AuthMethod
+	FactorID     string
+	RequestID    string
+	Origin       string
+	SessionToken string
 }
 
 type ManagementGrant struct {

@@ -14,6 +14,8 @@
   <form method="post" action="/login" class="stack" data-testid="login-form">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <input type="hidden" name="next" value="{{.Next}}">
+    <label for="username">{{.T "web.login.username"}}</label>
+    <input id="username" name="username" type="text" autocomplete="username" value="{{.LoginUsername}}" data-testid="username">
     <label for="password">{{.T "web.login.password"}}</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required autofocus data-testid="password">
     <button type="submit" class="button primary" data-testid="login-submit">{{.T "web.login.submit"}}</button>

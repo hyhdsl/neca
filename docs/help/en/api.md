@@ -130,7 +130,7 @@ curl -sS -b "$JAR" \
 - Idle session timeout defaults to 30 minutes; absolute limit is 24 hours.
 - Login attempts are rate-limited; there is no token that bypasses login.
 - No CORS support; run scripts in a same-origin context or through an SSH tunnel.
-- Never expose the Web port publicly; prefer OpenSSH forwarding.
+- The app binds loopback only and must never listen on `0.0.0.0`; never expose the Web port directly. Public or ordinary internal-network access must go through a TLS reverse proxy on the same host forwarding to the loopback port, and the deployer owns TLS, access control, rate limiting and auditing.
 - The API is administrator-level and must be covered by audit and change control.
 - This is experimental; confirm the contract with the maintainer before long-term use.
 

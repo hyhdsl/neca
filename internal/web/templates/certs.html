@@ -5,11 +5,11 @@
     <h2>{{.T "web.certs.title"}}</h2>
     {{if or .ExportEnabled .Writable}}
     <div class="panel-actions">
-      {{if .ExportEnabled}}
+      {{if and .ExportEnabled .Caps.download}}
       <a class="button secondary" href="/export/issued.csv" data-testid="export-issued">{{.T "web.certs.export_issued"}}</a>
       <a class="button secondary" href="/export/revoked.csv" data-testid="export-revoked">{{.T "web.certs.export_revoked"}}</a>
       {{end}}
-      {{if .Writable}}<a class="button primary" href="/certs/new" data-testid="new-cert-link">{{.T "web.certs.new"}}</a>{{end}}
+      {{if and .Writable .Caps.issue}}<a class="button primary" href="/certs/new" data-testid="new-cert-link">{{.T "web.certs.new"}}</a>{{end}}
     </div>
     {{end}}
   </div>

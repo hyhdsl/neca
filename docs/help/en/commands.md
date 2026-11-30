@@ -15,12 +15,27 @@
 | `--lang zh-CN\|zh-TW\|en-US` | Override the language for this invocation |
 | `--config <file>` | Use a specific config file (sets `NECA_CONFIG`) |
 | `--reload-mode creds\|restart` | Override CRL reload mode (sets `NECA_RELOAD_MODE`) |
+| `--actor <name>` | v2: record who is accountable for this operation (defaults to the OS user) |
+| `--target <id>` | v2: record the target asset/tenant; certificate commands still use CN and serial |
 | `--version` / `-V` | Show version, commit, build time and platform |
 | `-h` / `--help` | Show help for the current level |
 
 `--dry-run` intercepts only state-changing commands: cert issue/reissue/revoke/unrevoke/trash/platform/package/export, pki index sync, pki downloads clean, trash restore/purge, and web readonly on/off, idle-timeout changes, export on/off, lock and lockdown. Read-only commands run normally. `cert import` is the exception: its `--dry-run` performs read-only validation and prints the plan without writing.
 
 **Exit codes**: `0` success (warnings allowed); `1` usage error; `2` runtime failure; `3` precondition not met (certificate already exists, missing CA, helper unavailable, insufficient privileges).
+
+### Actor, target and the root boundary (v2)
+
+~~~bash
+neca --actor alice --target vpn-gw-01 cert issue TMP01 --platforms windows
+neca --actor alice cert revoke TMP01
+~~~
+
+- `--actor` records who is accountable; it defaults to the current OS user. When you run through sudo, set it to the real operator.
+- `--target` records the target asset, tenant or gateway and is stored in `detail.target`; certificate operations still prefer the serial number as the certificate target.
+- The audit JSONL also records `detail.os_user`, `detail.root` and `detail.actor_explicit`, so the login identity, the effective identity and root elevation stay distinguishable.
+
+**Root boundary**: only `neca web readonly on|off`, `neca web idle-timeout <duration>`, `neca web export on|off`, `neca web lock`, `neca web lockdown` and `neca pass` (necap factor management) require root. Issuing, revoking, unrevoking, deleting, importing/exporting certificates and trash operations do not require root. Root executions are marked `detail.root=true`; pair them with `--actor` to keep the real operator on record, and do not issue certificates as root day to day.
 
 ## Top-level commands
 

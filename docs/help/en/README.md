@@ -39,7 +39,11 @@ English help pages cover the same topics as the Chinese documentation. Both are 
 | neca-web + helper | root helper; write access can be enabled | issue/revoke/reissue from the browser |
 
 lite and neca-web use the same release tag. The Web server listens on loopback by
-default and is not exposed directly to the Internet.
+default; the recommended path is to connect to the VPN first and reach it through a stable
+domain inside the VPN. Public Internet or ordinary internal-network access is supported but
+not recommended and requires a TLS reverse proxy on the same host forwarding to the
+loopback port, with TLS, access control, rate limiting and auditing owned by the deployer.
+The application always binds loopback only and never listens on `0.0.0.0`.
 
 ## 🛡️ Safety
 

@@ -94,7 +94,7 @@ If `/opt/ipsec/pki/ca` already exists, the script also enables group inheritance
 fixes `index.txt` to `root:neca-web 0640`, so the Web process does not fail with
 permission denied when reading the index.
 
-The default port is `127.0.0.1:18080`. Restart `neca-web` after changing `web.listen`.
+The default listen address is `127.0.0.1:18080`; the application never listens on `0.0.0.0`. Restart `neca-web` after changing `web.listen`. The recommended path is to connect to the VPN first and reach the panel through a stable domain inside the VPN; public or ordinary internal-network access requires a TLS reverse proxy on the same host forwarding to the loopback port, with TLS, access control, rate limiting and auditing owned by the deployer.
 
 ### A5. Optional Web writes
 
@@ -119,7 +119,7 @@ neca web status
 neca doctor
 ~~~
 
-If Web is enabled, open it through OpenSSH local forwarding and confirm the login page, certificate list and download entry.
+If Web is enabled, open the panel from inside the VPN through a stable domain or through OpenSSH local forwarding, then confirm the login page, certificate list and download entry.
 
 ## Method B: Linux binary installation (B1–B4)
 

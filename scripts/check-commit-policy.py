@@ -4,6 +4,7 @@
 #   python3 scripts/check-commit-policy.py
 #   python3 scripts/check-commit-policy.py --message-file .git/COMMIT_EDITMSG
 #   python3 scripts/check-commit-policy.py --message "docs(x): 中文 / English"
+#   python3 scripts/check-commit-policy.py --warn-only   # CI：输出警告但不阻断
 # CI 中通过 GITHUB_EVENT_PATH / GITHUB_EVENT_NAME 读取 push 或 pull_request 事件。
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ def has_en(text: str) -> bool:
     return bool(EN_RE.search(text or ""))
 
 
-def validate(title: str, body: str, source: str) -> bool:
+def validate(title: str, body: str, source: str, warn_only: bool = False) -> bool:
     errors: list[str] = []
     clean_title = (title or "").strip()
     clean_body = (body or "").strip()
@@ -58,6 +59,15 @@ def validate(title: str, body: str, source: str) -> bool:
             errors.append("正文必须包含 English")
 
     if errors:
+        if warn_only:
+            # GitHub Actions 注解：在 PR/commit 页面显示警告，但不终止工作流。
+            print(f"::warning title=提交与 PR 双语规范::{source} 不符合双语规范（仅警告，不阻断）")
+            for item in errors:
+                print(f"::warning::{source}: {item}")
+            print(f"[WARN] {source} 不符合提交规范（warn-only）：", file=sys.stderr)
+            for item in errors:
+                print(f"  - {item}", file=sys.stderr)
+            return True
         print(f"[ERR] {source} 不符合提交规范：", file=sys.stderr)
         for item in errors:
             print(f"  - {item}", file=sys.stderr)
@@ -97,6 +107,7 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--message", help="完整提交消息（首行为标题）")
     group.add_argument("--message-file", help="包含提交消息的文件")
+    parser.add_argument("--warn-only", action="store_true", help="不符合规范时只输出警告并返回 0（CI 使用）")
     args = parser.parse_args()
 
     try:
@@ -113,7 +124,7 @@ def main() -> int:
         print(f"[ERR] 读取提交/PR 消息失败：{exc}", file=sys.stderr)
         return 2
 
-    return 0 if validate(title, body, source) else 1
+    return 0 if validate(title, body, source, args.warn_only) else 1
 
 
 if __name__ == "__main__":

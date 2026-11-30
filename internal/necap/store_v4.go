@@ -251,6 +251,9 @@ func migrateV4(ctx context.Context, tx *sql.Tx, now time.Time) error {
 			return fmt.Errorf("更新用户角色字段: %w", err)
 		}
 	}
+	if _, err := tx.ExecContext(ctx, "UPDATE users SET session_version = session_version + 1"); err != nil {
+		return fmt.Errorf("失效迁移前会话: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, "CREATE UNIQUE INDEX IF NOT EXISTS idx_user_groups_user ON user_groups(user_id)"); err != nil {
 		return fmt.Errorf("创建主组唯一索引: %w", err)
 	}

@@ -87,7 +87,7 @@ func TestSchemaV4MigrationAndRollbackBackup(t *testing.T) {
 
 	store, err := OpenStore(ctx, dbPath, testKey(t))
 	if err != nil {
-		t.Fatalf("v2→v3 迁移失败: %v", err)
+		t.Fatalf("v2→v4 迁移失败: %v", err)
 	}
 	defer store.Close()
 
@@ -104,8 +104,8 @@ func TestSchemaV4MigrationAndRollbackBackup(t *testing.T) {
 	if !user.IsBuiltin {
 		t.Fatal("v2 的 admin 应标记为内置管理员")
 	}
-	if user.SessionVersion != 0 {
-		t.Fatalf("迁移后 session_version = %d, want 0", user.SessionVersion)
+	if user.SessionVersion != 1 {
+		t.Fatalf("迁移后 session_version = %d, want 1（迁移必须失效旧会话）", user.SessionVersion)
 	}
 	groups, err := store.UserGroups(ctx, user.ID)
 	if err != nil {

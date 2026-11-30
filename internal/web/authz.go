@@ -3,8 +3,10 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -42,6 +44,15 @@ func allCapabilities() capabilitySet {
 
 func (c capabilitySet) has(cap string) bool {
 	return c != nil && c[cap]
+}
+
+func (c capabilitySet) list() []string {
+	out := make([]string, 0, len(c))
+	for name := range c {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // necapWebSession 保存 Web 会话对应的 necap 会话令牌与能力缓存。
@@ -104,11 +115,16 @@ func (s *Server) refreshCapabilities(ctx context.Context, sessionID string, forc
 		Username     string   `json:"username"`
 		Capabilities []string `json:"capabilities"`
 	}
-	status, _, err := s.helperClient.NeCapSession(ctx, "/v1/admin/whoami", map[string]any{}, token)
+	status, body, err := s.helperClient.NeCapSession(ctx, "/v1/admin/whoami", map[string]any{}, token)
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		return errSessionExpired
 	}
 	if err != nil {
+		s.audit.log("authz-refresh-failed", "", "", err.Error())
+		return err
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		s.audit.log("authz-refresh-failed", "", "", "解析 whoami 响应: "+err.Error())
 		return err
 	}
 	s.pendingMu.Lock()
@@ -198,7 +214,9 @@ func (s *Server) authorize(next http.Handler) http.Handler {
 				// 刷新失败时保留旧缓存，下一次请求再试；不因 necap 抖动放宽权限。
 			}
 		}
-		if !s.capabilitiesForRequest(claims.ID).has(required) {
+		caps := s.capabilitiesForRequest(claims.ID)
+		if !caps.has(required) {
+			s.audit.log("authz-denied", clientIP(r), claims.Username, "required="+required+" caps="+strings.Join(caps.list(), ","))
 			s.forbidden(w, r)
 			return
 		}

@@ -31,7 +31,7 @@
 - 必需检查：`build-and-test` 与 `docker-smoke`；启用 conversation resolution。
 - main、v2-dev、release/1.7 必须启用管理员约束、禁止强推/删除；v2-dev 在创建时即启用同等保护。
 - PR 标题采用 `type(scope): 中文 / English`，与提交规范一致。
-- PR 标题和描述必须中英双语；`build-and-test` 会执行 `python3 scripts/check-commit-policy.py` 阻断不合格消息。
+- PR 标题和描述必须中英双语；`build-and-test` 会执行 `python3 scripts/check-commit-policy.py --warn-only`，不合格消息只输出警告、不再阻断工作流（2026-11-30 调整，便于 Dependabot 与外部贡献）。本地预检仍默认严格。
 - PR 描述必须写明变更范围、验证证据、风险与回滚方式；涉及证书、权限、部署配置或生产行为的变更必须单独说明。
 - 本地预检：`docker compose run -T --rm dev python3 scripts/check-commit-policy.py --message-file .git/COMMIT_EDITMSG`；Release 用 `check-release-policy.py <release.json>`。
 - 不在 PR、日志、测试数据或文档中提交生产主机、端口、凭据、内部哈希、密码路径或真实证书材料。

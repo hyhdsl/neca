@@ -87,9 +87,9 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web --profile web
 neca web readonly off
 ~~~
 
-部署配置位于 <code>/opt/ipsec/config/neca.json</code>；Web 通过配置目录挂载感知 SIGHUP 热重载。默认仍建议使用 OpenSSH 本地转发，不直接暴露公网。
+部署配置位于 <code>/opt/ipsec/config/neca.json</code>；Web 通过配置目录挂载感知 SIGHUP 热重载。Web 默认只监听回环地址，推荐先连接 VPN，再从 VPN 内经稳定域名访问面板；公网或普通内网访问属于受支持但非推荐的部署方式，必须由部署者在同一主机上用 TLS 反向代理转发到回环端口，并自行承担 TLS、访问控制、限流与审计责任。应用自身始终只绑回环，不允许直接监听 <code>0.0.0.0</code>。
 
-> **v2.0.0 计划**：Web 默认启用且默认可写（当前 v1.7 默认关闭、默认只读）；全局写锁保留用于冻结写入。`cert-issue` 组只签发用户证书（含 VPN 客户端证书），Web TLS/VPN 服务器/CA 证书仅 administrator/root。v2.0.0-rc 只保留签名 tag/源码，不创建 Release、不推送 Docker。v1.7 在 v2.0.0 后提供 6 个月仅安全修复，安全问题通过仓库 Security Advisory 记录。
+> **v2.0.0 计划**：Web 默认启用且默认可写（当前 v1.7 默认关闭、默认只读）；全局写锁保留用于冻结写入。`cert-issue` 组只签发用户证书（含 VPN 客户端证书），Web TLS/VPN 服务器/CA 证书仅 administrator/root。v2.0.0-rc 只保留签名 tag/源码，不创建 Release、不推送 Docker。v1.7 维护到 v2.0.0 正式发布为止，正式发布后不再提供安全修复；安全问题通过仓库 Security Advisory 记录。
 
 ## 📚 文档
 
@@ -122,7 +122,7 @@ docker compose run -T --rm dev make test     # go test -race ./...
 - **下一版本**：v2.0.0（先 RC；schema v3、多用户/RBAC、CLI 目标拆分、Web 默认可写、全局写锁 + read-only 组、cert-issue 仅用户证书）
 - **分支**：v2-dev 临时集成；release/1.7 安全维护；v2.0 发布前 main 保持 v1.7.x
 - **边界**：v1.7 仍是单管理员；v2 多用户/权限模型未实现；Web API 为实验性接口
-- **安全窗口**：v1.7 在 v2.0.0 后仅做 6 个月安全修复，不设公开安全承诺
+- **安全窗口**：v1.7 维护到 v2.0.0 正式发布为止，发布后不再接收修复；不设公开安全承诺
 
 ## ⚖️ 许可与致谢
 

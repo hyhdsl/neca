@@ -90,7 +90,7 @@ neca pki downloads clean --expired
 
 ## 5. 選用：開啟 Web 面板
 
-Web 預設唯讀，只監聽回送位址。部署環境通常透過 SSH 本機轉送存取：
+Web 預設唯讀，只監聽回送位址。建議先連上 VPN 再從 VPN 內經穩定網域名稱存取，也可以使用系統原生 OpenSSH 本機轉送：
 
 ~~~bash
 ssh -L 18080:127.0.0.1:18080 root@<SERVER>

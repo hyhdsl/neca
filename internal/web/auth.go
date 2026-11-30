@@ -67,6 +67,16 @@ func (l *loginLimiter) reset(ip string) {
 	delete(l.failures, ip)
 }
 
+// loginLimitKey 组合真实客户端地址与用户名，避免同一代理或 NAT 出口
+// 让所有用户共享同一个失败限流窗口。
+func loginLimitKey(ip, username string) string {
+	username = strings.ToLower(strings.TrimSpace(username))
+	if username == "" {
+		return ip
+	}
+	return ip + "|" + username
+}
+
 func (s *Server) checkPassword(password string) bool {
 	if len(s.passwordHash) == 0 {
 		return false
@@ -135,7 +145,14 @@ func isLoopbackRequest(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// clientIP 返回用于审计与限流的客户端地址。
+//
+// realIPMiddleware 只在直接对端属于可信代理网段时才写入 realIPHeader，
+// 并会先删除入站伪造头；因此这里读到的值不会被普通客户端伪造。
 func clientIP(r *http.Request) string {
+	if realIP := strings.TrimSpace(r.Header.Get(realIPHeader)); realIP != "" {
+		return realIP
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr

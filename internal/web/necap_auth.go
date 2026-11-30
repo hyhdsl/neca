@@ -85,7 +85,7 @@ func (s *Server) handleNeCapLogin(w http.ResponseWriter, r *http.Request, client
 		"username": username, "password": password, "requestId": requestID,
 	}, &challenge)
 	if err != nil {
-		s.limiter.fail(clientIP(r), s.now())
+		s.limiter.fail(loginLimitKey(clientIP(r), username), s.now())
 		s.audit.logEvent("auth.login", audit.OutcomeFailure,
 			auditAuthFields(clientIP(r), clientCN, "", "password", "", requestID), nil)
 		s.renderStatus(w, r, http.StatusUnauthorized, "login", pageData{
@@ -169,7 +169,7 @@ func (s *Server) completeWebLogin(w http.ResponseWriter, r *http.Request, client
 		return
 	}
 	s.clearPending(w, r)
-	s.limiter.reset(clientIP(r))
+	s.limiter.reset(loginLimitKey(clientIP(r), username))
 	s.audit.logEvent("auth.login", audit.OutcomeSuccess,
 		auditAuthFields(clientIP(r), clientCN, userID, method, factorID, requestID), nil)
 	s.redirect(w, r, next)
@@ -213,7 +213,8 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	if !s.limiter.allow(clientIP(r), s.now()) {
+	limitKey := loginLimitKey(clientIP(r), pending.Username)
+	if !s.limiter.allow(limitKey, s.now()) {
 		http.Error(w, "登录失败次数过多，请稍后再试", http.StatusTooManyRequests)
 		return
 	}
@@ -223,7 +224,7 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 		"requestId": pending.RequestID,
 	}, &result)
 	if err != nil || !result.Complete {
-		s.limiter.fail(clientIP(r), s.now())
+		s.limiter.fail(limitKey, s.now())
 		s.audit.logEvent("auth.login", audit.OutcomeFailure,
 			auditAuthFields(clientIP(r), pending.ClientCN, "", "totp", "", pending.RequestID), nil)
 		s.redirectWithError(w, r, "totp")
@@ -242,7 +243,8 @@ func (s *Server) handleLoginRecovery(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	if !s.limiter.allow(clientIP(r), s.now()) {
+	limitKey := loginLimitKey(clientIP(r), pending.Username)
+	if !s.limiter.allow(limitKey, s.now()) {
 		http.Error(w, "登录失败次数过多，请稍后再试", http.StatusTooManyRequests)
 		return
 	}
@@ -252,7 +254,7 @@ func (s *Server) handleLoginRecovery(w http.ResponseWriter, r *http.Request) {
 		"requestId": pending.RequestID,
 	}, &result)
 	if err != nil || !result.Complete {
-		s.limiter.fail(clientIP(r), s.now())
+		s.limiter.fail(limitKey, s.now())
 		s.audit.logEvent("auth.login", audit.OutcomeFailure,
 			auditAuthFields(clientIP(r), pending.ClientCN, "", "recovery", "", pending.RequestID), nil)
 		s.redirectWithError(w, r, "recovery")
@@ -317,7 +319,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.clearPending(w, r)
-	s.limiter.reset(clientIP(r))
+	s.limiter.reset(loginLimitKey(clientIP(r), pending.Username))
 	s.audit.logEvent("auth.login", audit.OutcomeSuccess,
 		auditAuthFields(clientIP(r), pending.ClientCN, pending.UserID, "passkey", result.FactorID, pending.RequestID), nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": pending.Next})

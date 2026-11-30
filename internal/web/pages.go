@@ -32,7 +32,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := clientIP(r)
 	now := s.now()
-	if !s.limiter.allow(ip, now) {
+	limitKey := loginLimitKey(ip, r.FormValue("username"))
+	if !s.limiter.allow(limitKey, now) {
 		s.audit.log("login-blocked", ip, clientCN, "rate-limit")
 		http.Error(w, "登录失败次数过多，请稍后再试", http.StatusTooManyRequests)
 		return
@@ -43,7 +44,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.checkPassword(password) {
-		s.limiter.fail(ip, now)
+		s.limiter.fail(limitKey, now)
 		s.audit.log("login-failed", ip, clientCN, "password")
 		s.renderStatus(w, r, http.StatusUnauthorized, "login", pageData{
 			TitleKey: "web.login.title", Nav: "login", Login: true, Next: next,
@@ -51,7 +52,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	s.limiter.reset(ip)
+	s.limiter.reset(limitKey)
 	token, _, err := s.sessions.issue(clientCN)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)

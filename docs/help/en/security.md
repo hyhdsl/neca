@@ -40,24 +40,24 @@ group; otherwise the Web process reports `读取索引: ... permission denied`.
 - Writes go through the root helper and its operation whitelist.
 - Web-side and helper-side `readOnly` are both enforced.
 - Hiding UI controls is not authorization; the server must reject.
-- Web listens on `127.0.0.1` by default and publishes no port.
+- Web listens on `127.0.0.1` only (enforced by code) and publishes no port; it must never listen on `0.0.0.0`.
 
 ## Network access
 
-Preferred order:
+The panel listens on loopback only by default. Connect to the VPN first and reach the panel
+through a stable domain inside the VPN. Public Internet or ordinary internal-network access
+is supported but not recommended: the deployer must forward it to the loopback port with a
+TLS reverse proxy on the same host and owns TLS, access control, rate limiting and auditing.
 
-1. Native OpenSSH local forwarding.
-2. Native IKEv2 VPN, then access the loopback service.
-3. Reverse proxy with TLS and optional mTLS.
-
-Do not make Tailscale/WireGuard a prerequisite. If a reverse proxy is used, restrict
-sources, validate the proxy secret and client CN, and strip forged headers.
+- The application always binds loopback only and must never listen on `0.0.0.0`.
+- A reverse proxy must restrict sources, validate the proxy secret and client CN, and strip forged headers.
+- Do not make Tailscale/WireGuard a prerequisite.
 
 ## Session and key rotation
 
 - Idle timeout defaults to 30m; absolute limit is 24h.
 - Changing `readOnly` / `idleTimeout` can be reloaded with SIGHUP; listen/adminCNs/passkey still require a restart.
-- Passkey currently has configuration and reserved interfaces only; no login route is registered.
+- Passkey is implemented as a necap second factor; a public HTTPS entry point needs a matching RP ID/Origin and re-enrollment, and Passkeys enrolled on the localhost entry cannot be reused.
 - Rotating `session.key` invalidates all sessions; do it in a maintenance window.
 - Generate password hashes with `neca web hash-password`; never put plaintext in `neca.env`.
 - If a deployment creates an initial password file, delete or transfer it after first login.
@@ -99,7 +99,7 @@ object storage or CI artifacts.
 
 - [ ] `ca.key` is `0600 root:root`
 - [ ] Web does not mount `ca.key` / client keys / `docker.sock`
-- [ ] No public Web port
+- [ ] Web listens on loopback only (never `0.0.0.0`); any external access has a TLS reverse proxy and access control
 - [ ] `readOnly=true` or deliberately enabled writes
 - [ ] Helper socket restricted to `root:neca-web`
 - [ ] Initial password file handled

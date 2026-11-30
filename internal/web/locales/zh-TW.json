@@ -74,7 +74,7 @@
   "web.detail.packages_empty": "暫無可下載的憑證包；可重新簽發後再下載。",
   "web.nav.settings.users": "使用者與群組",
   "web.users.title": "使用者與群組",
-  "web.users.desc": "管理固定群組、使用者狀態與登入工作階段；變更群組或狀態會立即讓該使用者的舊工作階段失效。",
+  "web.users.desc": "管理主群組、執行者權限、使用者狀態與登入工作階段；變更主群組、權限或狀態會立即讓該使用者的舊工作階段失效。",
   "web.users.role": "主群組",
   "web.users.rights": "執行者權限",
   "web.users.rights_desc": "僅 executor 需要選擇；勾選 issue 預設同時勾選 download，可手動取消。",

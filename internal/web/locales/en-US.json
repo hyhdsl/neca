@@ -74,7 +74,7 @@
   "web.detail.packages_empty": "No downloadable package yet; reissue the certificate and try again.",
   "web.nav.settings.users": "Users & groups",
   "web.users.title": "Users & groups",
-  "web.users.desc": "Manage fixed groups, user status and sessions; changing groups or status invalidates that user's existing sessions immediately.",
+  "web.users.desc": "Manage primary groups, executor rights, user status and sessions; changing a group, rights or status invalidates that user's existing sessions immediately.",
   "web.users.role": "Primary group",
   "web.users.rights": "Executor rights",
   "web.users.rights_desc": "Only executor needs a selection; selecting issue checks download by default and can be unchecked.",

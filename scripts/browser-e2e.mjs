@@ -53,6 +53,17 @@ try {
   check(usersBody.includes("browser-issuer"), "用户页应包含 browser-issuer");
   const usersBadge = await page.getByTestId("readonly-badge").innerText();
   check(usersBadge === dashboardBadge, "用户页的写模式徽标应与仪表盘一致");
+  check((await page.getByTestId("user-edit-admin").count()) === 0, "内置 admin 不应有编辑按钮");
+  check((await page.getByTestId("user-locked-admin").count()) === 1, "内置 admin 应显示不可编辑标记");
+  await page.setViewportSize({ width: 680, height: 900 });
+  const usersWrap = page.getByTestId("users-table-wrap");
+  check(await usersWrap.evaluate((el) => el.scrollWidth > el.clientWidth), "窄屏用户表应可横向滚动");
+  const firstCell = page.getByTestId("users-table").locator("tbody tr").first().locator("td").first();
+  const lastCell = page.getByTestId("users-table").locator("tbody tr").first().locator("td").last();
+  check((await firstCell.evaluate((el) => getComputedStyle(el).position)) === "sticky", "用户名首列应冻结");
+  check((await lastCell.evaluate((el) => getComputedStyle(el).position)) === "sticky", "操作末列应冻结");
+  await shot(page, "admin-users-frozen");
+  await page.setViewportSize({ width: 1280, height: 900 });
   check((await page.getByTestId("user-edit-browser-issuer").count()) === 1, "browser-issuer 应有编辑按钮");
   await page.getByTestId("user-edit-browser-issuer").click();
   check(await page.getByTestId("user-edit-form-browser-issuer").isVisible(), "编辑弹窗应打开");

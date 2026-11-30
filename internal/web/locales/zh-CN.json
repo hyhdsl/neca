@@ -74,7 +74,7 @@
   "web.detail.packages_empty": "暂无可下载的证书包；可重新签发后再下载。",
   "web.nav.settings.users": "用户与组",
   "web.users.title": "用户与组",
-  "web.users.desc": "管理固定组、用户状态与登录会话；变更组或状态会立即让该用户的旧会话失效。",
+  "web.users.desc": "管理主组、执行者权利、用户状态与登录会话；变更主组、权利或状态会立即让该用户的旧会话失效。",
   "web.users.role": "主组",
   "web.users.rights": "执行者权利",
   "web.users.rights_desc": "仅 executor 需要选择；勾选 issue 默认同时勾选 download，可手动取消。",

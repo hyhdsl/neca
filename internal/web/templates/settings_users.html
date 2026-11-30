@@ -8,8 +8,8 @@
   </div>
   <p class="muted">{{.T "web.users.desc"}}</p>
   {{if .NeCapUsers}}
-  <div class="table-wrap">
-    <table>
+  <div class="table-wrap users-table-wrap" data-testid="users-table-wrap">
+    <table class="users-table" data-testid="users-table">
       <thead><tr><th>{{.T "web.users.username"}}</th><th>{{.T "web.users.status"}}</th><th>{{.T "web.users.role"}}</th><th>{{.T "web.users.rights"}}</th><th>{{.T "web.table.action"}}</th></tr></thead>
       <tbody>
       {{range .NeCapUsers}}
@@ -19,7 +19,7 @@
           <td>{{.Role}}</td>
           <td>{{if .ExecutorRights}}{{join .ExecutorRights ", "}}{{else}}-{{end}}</td>
           <td>
-            <button type="button" class="button secondary" data-dialog-open="user-edit-{{.ID}}" data-testid="user-edit-{{.Username}}">{{$.T "web.users.edit"}}</button>
+            {{if .IsBuiltin}}<span class="muted" data-testid="user-locked-{{.Username}}">—</span>{{else}}<button type="button" class="button secondary" data-dialog-open="user-edit-{{.ID}}" data-testid="user-edit-{{.Username}}">{{$.T "web.users.edit"}}</button>{{end}}
           </td>
         </tr>
       {{end}}
@@ -32,6 +32,7 @@
 </section>
 
 {{range .NeCapUsers}}
+{{if not .IsBuiltin}}
 <dialog id="user-edit-{{.ID}}" class="confirm-dialog" aria-labelledby="user-edit-title-{{.ID}}">
   <h3 id="user-edit-title-{{.ID}}">{{$.T "web.users.edit"}} · {{.Username}}</h3>
   {{$rights := .ExecutorRights}}
@@ -70,6 +71,7 @@
   </form>
   {{end}}
 </dialog>
+{{end}}
 {{end}}
 
 <dialog id="user-create-dialog" class="confirm-dialog" aria-labelledby="user-create-title">

@@ -316,3 +316,20 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
 }
+
+/* 用户表：冻结用户名首列与操作末列，中间列可横向滚动。 */
+.users-table-wrap { overflow-x: auto; max-width: 100%; }
+.users-table { min-width: 760px; border-collapse: separate; border-spacing: 0; }
+.users-table th, .users-table td { white-space: nowrap; }
+.users-table thead th {
+  position: sticky; top: 0; z-index: 3; background: var(--surface);
+}
+.users-table th:first-child, .users-table td:first-child {
+  position: sticky; left: 0; z-index: 2; min-width: 140px;
+  background: var(--surface); box-shadow: 1px 0 0 var(--border);
+}
+.users-table th:last-child, .users-table td:last-child {
+  position: sticky; right: 0; z-index: 2; min-width: 84px; text-align: right;
+  background: var(--surface); box-shadow: -1px 0 0 var(--border);
+}
+.users-table thead th:first-child, .users-table thead th:last-child { z-index: 4; }

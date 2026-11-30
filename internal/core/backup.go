@@ -106,6 +106,11 @@ func CreateBackup(ctx context.Context, opts BackupOptions) (*BackupResult, error
 	if defaulted && !seen["pki"] {
 		return nil, preconditionf("备份", "默认备份根目录缺少 pki，请检查 --root")
 	}
+	if defaulted {
+		if _, err := os.Stat(filepath.Join(root, "pki", "ca.key")); err != nil {
+			return nil, preconditionf("备份", "默认备份缺少 pki/ca.key，请检查 --root 或用 --include 明确范围")
+		}
+	}
 
 	writer, err := NewGPGEncryptWriter(ctx, opts.GPG, outPath)
 	if err != nil {

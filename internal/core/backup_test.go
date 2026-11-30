@@ -80,6 +80,20 @@ func TestCreateBackupEncryptedRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCreateBackupDefaultRequiresCAKey(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "pki"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := CreateBackup(context.Background(), BackupOptions{
+		Root: root, OutPath: filepath.Join(t.TempDir(), "backup.gpg"),
+		GPG: GPGEncryptOptions{Recipients: []string{"0123456789ABCDEF0123456789ABCDEF01234567"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "ca.key") {
+		t.Fatalf("error = %v, want missing ca.key rejection", err)
+	}
+}
+
 func TestCreateBackupRejectsOutputInsideRoot(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "pki"), 0o700); err != nil {

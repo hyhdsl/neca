@@ -247,7 +247,7 @@ func (s *Server) readOnlyGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/login" || r.URL.Path == "/logout" || strings.HasPrefix(r.URL.Path, "/login/") || strings.HasPrefix(r.URL.Path, "/settings/security/") || isWriteEndpoint(r.URL.Path) {
+		if r.URL.Path == "/login" || r.URL.Path == "/logout" || strings.HasPrefix(r.URL.Path, "/login/") || strings.HasPrefix(r.URL.Path, "/settings/security/") || strings.HasPrefix(r.URL.Path, "/settings/users/") || isWriteEndpoint(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -380,6 +380,8 @@ type pageData struct {
 	NeCapAdmin           bool
 	NeCapTab             string
 	NeCapStatus          *necapFactorStatus
+	NeCapUsers           []necapAdminUser
+	NeCapGroups          []necapAdminGroup
 	NeCapTotpURI         string
 	NeCapTotpQR          template.URL
 	NeCapRecoveryCodes   []string
@@ -496,6 +498,10 @@ func loadTemplates() (map[string]*template.Template, error) {
 				return "danger"
 			case "expired":
 				return "warn"
+			case "active":
+				return "ok"
+			case "disabled":
+				return "warn"
 			default:
 				return "muted"
 			}
@@ -520,8 +526,16 @@ func loadTemplates() (map[string]*template.Template, error) {
 		},
 		"join":      strings.Join,
 		"hasPrefix": strings.HasPrefix,
+		"hasGroup": func(groups []string, id string) bool {
+			for _, group := range groups {
+				if group == id {
+					return true
+				}
+			}
+			return false
+		},
 	}
-	pages := []string{"login", "login_2fa", "dashboard", "certs", "cert_new", "cert_detail", "downloads", "settings", "settings_security", "settings_security_necap", "settings_about", "error"}
+	pages := []string{"login", "login_2fa", "dashboard", "certs", "cert_new", "cert_detail", "downloads", "settings", "settings_users", "settings_security", "settings_security_necap", "settings_about", "error"}
 	out := make(map[string]*template.Template, len(pages))
 	for _, page := range pages {
 		tmpl, err := template.New("layout").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+page+".html")

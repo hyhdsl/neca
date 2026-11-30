@@ -19,6 +19,7 @@ cleanup() {
   [ -n "${NECAD_PID:-}" ] && kill "$NECAD_PID" 2>/dev/null
   [ -n "$HELPER_PID" ] && kill "$HELPER_PID" 2>/dev/null
   [ -n "$NECAP_PID" ] && kill "$NECAP_PID" 2>/dev/null
+  [ -n "${FORWARD_PID:-}" ] && kill "$FORWARD_PID" 2>/dev/null
   wait 2>/dev/null
   echo "--- necad.log ---"; tail -30 "$ROOT/necad.log" 2>/dev/null || true
   echo "--- necap.log ---"; tail -10 "$ROOT/necap.log" 2>/dev/null || true
@@ -166,3 +167,18 @@ set -e
 grep -q "安全 Cookie" "$ROOT/necad-proxy.log" || fail "拒绝信息缺少安全 Cookie 提示"
 
 echo "[7/7] E2E_RESULT=PASS"
+
+if [ "${E2E_KEEP_ALIVE:-0}" = "1" ]; then
+  # 浏览器验收：重启被步骤 6 停止的 necad，并转发到 0.0.0.0 供宿主端口映射。
+  NECA_CONFIG="$CFG" NECA_WEB_SESSION_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" \
+    NECA_WEB_HELPER_SOCKET="$HELPER_SOCK" NECA_NECAP_ENABLED=1 NECA_NECAP_USERNAME=admin \
+    "$BIN/necad-linux-amd64" >> "$ROOT/necad.log" 2>&1 &
+  NECAD_PID=$!
+  for _ in $(seq 1 80); do curl -fsS "$BASE/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
+  create_user browser-viewer '["read-only"]'
+  create_user browser-issuer '["cert-issue"]'
+  python3 /src/scripts/tcp-forward.py "${E2E_FORWARD_PORT:-18084}" "$PORT" &
+  FORWARD_PID=$!
+  echo "STACK_READY"
+  while true; do sleep 3600; done
+fi

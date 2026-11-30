@@ -118,12 +118,13 @@ func (s *Server) handleAdminWhoami(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"userId":       act.User.ID,
-		"username":     act.User.Username,
-		"displayName":  act.User.DisplayName,
-		"isBuiltin":    act.User.IsBuiltin,
-		"groups":       groups,
-		"capabilities": act.Caps,
+		"userId":         act.User.ID,
+		"username":       act.User.Username,
+		"displayName":    act.User.DisplayName,
+		"isBuiltin":      act.User.IsBuiltin,
+		"sessionVersion": act.User.SessionVersion,
+		"groups":         groups,
+		"capabilities":   act.Caps,
 	})
 }
 

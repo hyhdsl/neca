@@ -28,21 +28,27 @@
     {{if $.Writable}}
     <div class="actions" data-testid="cert-actions">
       {{if eq .Status "revoked"}}
+      {{if $.Caps.unrevoke}}
       <form method="post" action="/certs/{{.CN}}/unrevoke" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
         <button type="submit" class="button secondary" data-testid="unrevoke">{{$.T "web.detail.unrevoke"}}</button>
       </form>
+      {{end}}
       {{else}}
+      {{if $.Caps.revoke}}
       <form method="post" action="/certs/{{.CN}}/revoke" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
         <button type="submit" class="button danger" data-testid="revoke">{{$.T "web.detail.revoke"}}</button>
       </form>
       {{end}}
+      {{end}}
+      {{if $.Caps.issue}}
       <form method="post" action="/certs/{{.CN}}/reissue" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
         <button type="submit" class="button secondary" data-testid="reissue">{{$.T "web.detail.reissue"}}</button>
       </form>
-      {{if $.TrashEnabled}}
+      {{end}}
+      {{if and $.TrashEnabled $.Caps.delete}}
       <form method="post" action="/certs/{{.CN}}/trash" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
         <button type="submit" class="button danger" data-testid="trash">{{$.T "web.detail.trash"}}</button>

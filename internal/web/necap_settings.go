@@ -80,18 +80,29 @@ type necapTOTPEnrollment struct {
 	URI         string `json:"uri"`
 }
 
-func (s *Server) issueNeCapSession(w http.ResponseWriter, clientCN, userID string) error {
-	token, claims, err := s.sessions.issue(clientCN)
+// issueNeCapSession 创建 Web 会话并保存 necap 会话令牌；令牌只在服务端内存中。
+func (s *Server) issueNeCapSession(w http.ResponseWriter, r *http.Request, clientCN, userID, username, necapToken string) (sessionClaims, error) {
+	token, claims, err := s.sessions.issueWith(clientCN, userID, username)
 	if err != nil {
-		return err
+		return sessionClaims{}, err
 	}
 	setSessionCookie(w, token, s.secureCookies, core.AbsoluteWebSessionTimeout)
+	s.pendingMu.Lock()
 	if userID != "" {
-		s.pendingMu.Lock()
 		s.necapUsers[claims.ID] = userID
-		s.pendingMu.Unlock()
 	}
-	return nil
+	if necapToken != "" {
+		s.necapSessions[claims.ID] = &necapWebSession{
+			Token: necapToken, UserID: userID, Username: username,
+			Expires: time.Unix(claims.ExpiresAt, 0),
+		}
+	}
+	s.pendingMu.Unlock()
+	if necapToken != "" {
+		// 登录时同步拉取一次能力；失败时保持空能力，由中间件按 TTL 重试。
+		_ = s.refreshCapabilities(r.Context(), claims.ID, true)
+	}
+	return claims, nil
 }
 
 func (s *Server) necapUserForRequest(r *http.Request) (string, bool) {

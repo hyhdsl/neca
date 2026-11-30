@@ -36,6 +36,7 @@ type necapChallengeResponse struct {
 	Method            string   `json:"method"`
 	FactorID          string   `json:"factorId"`
 	RequestID         string   `json:"requestId"`
+	SessionToken      string   `json:"sessionToken"`
 }
 
 type necapCompleteResponse struct {
@@ -46,6 +47,7 @@ type necapCompleteResponse struct {
 	FactorID        string `json:"factorId"`
 	RequestID       string `json:"requestId"`
 	ManagementToken string `json:"managementToken"`
+	SessionToken    string `json:"sessionToken"`
 }
 
 func (s *Server) necapCall(ctx context.Context, path string, payload any, out any) error {
@@ -72,11 +74,15 @@ func (s *Server) necapCall(ctx context.Context, path string, payload any, out an
 	return nil
 }
 
-func (s *Server) handleNeCapLogin(w http.ResponseWriter, r *http.Request, clientCN, next, password string) {
+func (s *Server) handleNeCapLogin(w http.ResponseWriter, r *http.Request, clientCN, next, username, password string) {
 	requestID := randomToken(16)
+	username = strings.TrimSpace(username)
+	if username == "" {
+		username = s.necapUsername
+	}
 	var challenge necapChallengeResponse
 	err := s.necapCall(r.Context(), "/v1/auth/password", map[string]any{
-		"username": s.necapUsername, "password": password, "requestId": requestID,
+		"username": username, "password": password, "requestId": requestID,
 	}, &challenge)
 	if err != nil {
 		s.limiter.fail(clientIP(r), s.now())
@@ -89,7 +95,7 @@ func (s *Server) handleNeCapLogin(w http.ResponseWriter, r *http.Request, client
 		return
 	}
 	if challenge.Complete {
-		s.completeWebLogin(w, r, clientCN, next, "password", challenge.UserID, "", requestID)
+		s.completeWebLogin(w, r, clientCN, next, "password", challenge.UserID, challenge.Username, challenge.SessionToken, "", requestID)
 		return
 	}
 	if challenge.PendingToken == "" || len(challenge.Methods) == 0 {
@@ -157,8 +163,8 @@ func (s *Server) clearPending(w http.ResponseWriter, r *http.Request) {
 	clearMFACookie(w, s.secureCookies)
 }
 
-func (s *Server) completeWebLogin(w http.ResponseWriter, r *http.Request, clientCN, next, method, userID, factorID, requestID string) {
-	if err := s.issueNeCapSession(w, clientCN, userID); err != nil {
+func (s *Server) completeWebLogin(w http.ResponseWriter, r *http.Request, clientCN, next, method, userID, username, sessionToken, factorID, requestID string) {
+	if _, err := s.issueNeCapSession(w, r, clientCN, userID, username, sessionToken); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -223,7 +229,7 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 		s.redirectWithError(w, r, "totp")
 		return
 	}
-	s.completeWebLogin(w, r, pending.ClientCN, pending.Next, "totp", pending.UserID, result.FactorID, pending.RequestID)
+	s.completeWebLogin(w, r, pending.ClientCN, pending.Next, "totp", pending.UserID, firstNonEmpty(result.Username, pending.Username), result.SessionToken, result.FactorID, pending.RequestID)
 }
 
 func (s *Server) handleLoginRecovery(w http.ResponseWriter, r *http.Request) {
@@ -252,7 +258,7 @@ func (s *Server) handleLoginRecovery(w http.ResponseWriter, r *http.Request) {
 		s.redirectWithError(w, r, "recovery")
 		return
 	}
-	s.completeWebLogin(w, r, pending.ClientCN, pending.Next, "recovery", pending.UserID, "", pending.RequestID)
+	s.completeWebLogin(w, r, pending.ClientCN, pending.Next, "recovery", pending.UserID, firstNonEmpty(result.Username, pending.Username), result.SessionToken, "", pending.RequestID)
 }
 
 func (s *Server) redirectWithError(w http.ResponseWriter, r *http.Request, _ string) {
@@ -306,7 +312,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_passkey"})
 		return
 	}
-	if err := s.issueNeCapSession(w, pending.ClientCN, pending.UserID); err != nil {
+	if _, err := s.issueNeCapSession(w, r, pending.ClientCN, pending.UserID, pending.Username, result.SessionToken); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal"})
 		return
 	}
@@ -315,6 +321,16 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	s.audit.logEvent("auth.login", audit.OutcomeSuccess,
 		auditAuthFields(clientIP(r), pending.ClientCN, pending.UserID, "passkey", result.FactorID, pending.RequestID), nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": pending.Next})
+}
+
+// firstNonEmpty 返回第一个非空字符串，用于兼容不同认证阶段返回的用户名。
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func setMFACookie(w http.ResponseWriter, token string, secure bool, ttl time.Duration) {

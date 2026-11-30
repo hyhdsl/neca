@@ -63,6 +63,7 @@ type Server struct {
 	pendingMu         sync.Mutex
 	pending           map[string]pendingMFA
 	necapUsers        map[string]string
+	necapSessions     map[string]*necapWebSession
 	necapAdmins       map[string]necapAdminGrant
 	necapSetups       map[string]necapSetup
 	necapRecovery     map[string]necapRecoveryFlash
@@ -145,7 +146,8 @@ func New(opts Options) (*Server, error) {
 		helperClient: helperClient,
 		necapEnabled: opts.NeCapEnabled, necapUsername: strings.TrimSpace(opts.NeCapUsername),
 		pending:    map[string]pendingMFA{},
-		necapUsers: map[string]string{}, necapAdmins: map[string]necapAdminGrant{},
+		necapUsers: map[string]string{}, necapSessions: map[string]*necapWebSession{},
+		necapAdmins: map[string]necapAdminGrant{},
 		necapSetups: map[string]necapSetup{}, necapRecovery: map[string]necapRecoveryFlash{},
 		necapReauths: map[string]necapReauthPending{}, necapPolicyProofs: map[string]necapPolicyProof{},
 		necapAuditIDs: map[string]necapAuditID{},
@@ -213,7 +215,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerExportRoutes(mux)
 	s.registerAPIRoutes(mux)
 
-	return s.securityHeaders(s.readOnlyGuard(s.authenticate(mux)))
+	return s.securityHeaders(s.readOnlyGuard(s.authenticate(s.authorize(mux))))
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
@@ -358,13 +360,16 @@ type pageData struct {
 	ExportEnabled        bool
 	HelperAvailable      bool
 	UserCN               string
+	Username             string
 	ClientCN             string
+	Caps                 capabilitySet
 	CSRF                 string
 	Version              string
 	Now                  time.Time
 	Flash                string
 	Error                string
 	Login                bool
+	LoginUsername        string
 	Next                 string
 	Methods              []string
 	TOTPAvailable        bool
@@ -450,6 +455,12 @@ func (s *Server) renderStatus(w http.ResponseWriter, r *http.Request, status int
 	data.CSRF = s.ensureCSRF(w, r)
 	if claims, ok := sessionClaimsFrom(r.Context()); ok {
 		data.UserCN = claims.ClientCN
+		if data.Username == "" {
+			data.Username = claims.Username
+		}
+		data.Caps = s.capabilitiesForRequest(claims.ID)
+	} else if !s.necapEnabled {
+		data.Caps = allCapabilities()
 	}
 	if len(s.cfg.Web.AdminCNs) > 0 {
 		data.ClientCN = r.Header.Get("X-Neca-Client-CN")
@@ -543,7 +554,11 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	next := safeNext(r.URL.Query().Get("next"))
-	s.render(w, r, "login", pageData{TitleKey: "web.login.title", Nav: "login", Login: true, Next: next})
+	data := pageData{TitleKey: "web.login.title", Nav: "login", Login: true, Next: next}
+	if s.necapEnabled {
+		data.LoginUsername = s.necapUsername
+	}
+	s.render(w, r, "login", data)
 }
 
 func safeNext(next string) string {

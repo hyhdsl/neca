@@ -7,6 +7,8 @@ neca version
 neca cert list
 neca web status
 docker compose -f /opt/ipsec/docker-compose.neca.yml ps
+systemctl is-active neca-reloadd
+test -S /run/neca/reload.sock
 ~~~
 
 关注：
@@ -16,6 +18,7 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml ps
 - 证书到期时间与 CRL 条数；
 - `/opt/ipsec` 磁盘空间；
 - 审计日志是否持续增长；
+- broker 是否 active、reload socket 是否存在；
 - `downloads` 是否积压。
 
 ## Web 日志
@@ -94,8 +97,8 @@ NECA_ROOT=/opt/ipsec bash scripts/check-deploy-permissions.sh
 固定版本标签，不使用 `latest` 作为生产依赖：
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.7.0
-docker pull ghcr.io/hyhdsl/neca-web:v1.7.0
+docker pull ghcr.io/hyhdsl/neca:v2.1.0
+docker pull ghcr.io/hyhdsl/neca-web:v2.1.0
 ~~~
 
 升级前备份；升级后验证：
@@ -126,6 +129,22 @@ sha256sum /opt/ipsec/swanctl/x509crl/ca.crl.pem
 哈希变化不一定代表故障；签发、吊销、重签都会改变它们。关键是变更可解释、
 有审计、有备份。
 
+## Reload broker
+
+v2.1.0 的 helper 通过宿主 `neca-reloadd` 的 Unix socket 触发固定
+`docker exec <VPN容器> swanctl --load-creds`，不再持有 Docker socket。检查：
+
+~~~bash
+systemctl is-active neca-reloadd
+test -S /run/neca/reload.sock
+stat -c '%a %U:%G' /run/neca/reload.sock
+journalctl -u neca-reloadd -n 50 --no-pager
+~~~
+
+socket 应为 `600 root root`。broker 只接受固定命令；不要把它改成任意 Docker 执行器。
+若 broker 不可用，helper 的写操作和证书重载应明确失败，不要手工给 helper 加回
+`docker.sock`。
+
 ## CRL 与 strongSwan
 
 默认 `creds` 模式通过 `swanctl --load-creds` 热加载，不重启 strongSwan。除非
@@ -147,12 +166,11 @@ neca pki downloads clean --expired
 
 ## 审计
 
-默认审计日志 `/opt/ipsec/pki/audit.log`，从 v1.7 起为版本化 JSONL，包含 `request_id`；不要用旧文本解析器。建议：
-
-- 只追加，不手工编辑；
-- 定期归档并限制访问；
-- 与系统日志/监控一起保留；
-- 发生证书异常时，先保存日志再排障。
+- 证书审计：默认 `/opt/ipsec/pki/audit.log`，从 v1.7 起为版本化 JSONL，包含 `request_id`；不要用旧文本解析器。
+- Web 审计：v2.1.0 起由 helper 追加到 `/opt/ipsec/web-audit/web-audit.jsonl`，目录 `0700 root:root`、文件 `0600`；每行 `prevHash`/`hash`，`web-audit.jsonl.head.json` 记录末条，10MB/5 轮转。
+- Web 没有读取审计的 API；取证时由 root 复制并校验链。
+- 本地链不抵抗宿主 root、root helper/broker、SSH、云控制台或其他宿主软件被攻陷；远程/离线锚点当前未实现。
+- 建议：只追加、不手工编辑；定期归档并限制访问；与系统日志/监控一起保留；发生异常时先保存日志再排障。
 
 ## 事故处理顺序
 

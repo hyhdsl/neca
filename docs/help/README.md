@@ -6,7 +6,7 @@
 - [English docs](https://neca.nekobiglazyer.work/en/)
 - [繁體中文文件](https://neca.nekobiglazyer.work/zh-TW/)
 - [项目仓库](https://github.com/hyhdsl/neca)
-- [v1.7.0 Release](https://github.com/hyhdsl/neca/releases/tag/v1.7.0)
+- [v2.1.0 Release](https://github.com/hyhdsl/neca/releases/tag/v2.1.0)
 - [GPG verification / GPG 验证 / GPG 驗證](https://neca.nekobiglazyer.work/zh/#/gpg)
 
 默认只读；Web 写操作通过 root helper 的命令白名单执行。Web 默认只监听回环地址，

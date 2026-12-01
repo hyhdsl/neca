@@ -1,6 +1,6 @@
 # necap 认证组件（v1.7）
 
-> 适用于 v1.7 necap。v1.7.0 稳定版包含单管理员密码、TOTP 与 Passkey；多用户隔离与权限模型尚未实现。
+> 适用于 v2.1 necap。v1.7.0 起包含单管理员密码、TOTP 与 Passkey；多用户隔离与权限模型尚未实现。
 
 necap 是独立的可选认证服务，负责密码、TOTP、Passkey、恢复码和第二因素策略。Web 只做 UI 与会话；所有认证请求经 helper 通过 Unix socket 转发。necap 不监听 TCP，不挂载 CA、私钥或 docker.sock。
 
@@ -93,7 +93,7 @@ Web 登录流程：
 
 ## 审计日志
 
-v1.7 起 Web 与 necap 使用版本化 JSONL 审计，每行一个事件，字段带 `schema: 1`。Web 文件由 `NECA_WEB_AUDIT_LOG` 指定，且父目录必须可写；部署脚本默认使用独立的 `/opt/ipsec/web-audit`（0770，root:neca-web），初始化日志文件为 0660。necap 文件由 `NECA_NECAP_AUDIT_LOG` 指定，并可用 `NECA_NECAP_AUDIT_MAX_BYTES`（默认 10485760）与 `NECA_NECAP_AUDIT_KEEP`（默认 5）轮转。
+v1.7 起 necap 与证书审计使用版本化 JSONL；v2.1.0 起 Web 审计改由 root helper 追加到 `/opt/ipsec/web-audit/web-audit.jsonl`，目录 `0700 root:root`，带 `prevHash`/`hash` 链和 head sidecar；Web 进程不再直接写审计文件。necap 文件由 `NECA_NECAP_AUDIT_LOG` 指定，并可用 `NECA_NECAP_AUDIT_MAX_BYTES`（默认 10485760）与 `NECA_NECAP_AUDIT_KEEP`（默认 5）轮转。
 
 ~~~json
 {"schema":1,"ts":"2026-11-29T06:00:00Z","service":"necap","event":"auth.login","outcome":"success","actor":{"user_id":"..."},"method":"passkey","factor":{"type":"passkey","id":"..."},"source":{"origin":"web","request_id":"..."}}
@@ -101,7 +101,7 @@ v1.7 起 Web 与 necap 使用版本化 JSONL 审计，每行一个事件，字�
 
 常用事件为 `auth.primary`、`auth.login`、`auth.reauth`、`factor.*` 与 `policy.change`。`factor.id` 只写公开 UUID 或 TOTP ID，不写 WebAuthn credential ID；不记录密码、验证码、恢复码、私钥或公钥。Web 入口记录 IP/CN，necap 通过 Unix socket 不伪造 IP，只记录 `origin` 与 `request_id`。Web 和 CLI 都会生成并传递 requestId；CLI 直连 necap 的操作也会进入 necap 审计。
 
-necap 审计文件权限为 0600；Web 审计文件位于独立的 `web-audit` 目录，父目录必须对 `neca-web` 组可写，否则无法创建 `.1` 等轮转文件。写入失败只写 stderr，不阻断登录，因此需要监控 stderr 与审计文件。JSONL 可直接交给日志采集器或 SIEM，程序本身不主动发送网络请求。升级前已有的空格分隔 Web 审计文件会在启动时尝试改名为 `.legacy-时间戳`；旧部署的 `web-secrets/web-audit.log` 由初始化脚本迁移到新目录。
+necap 审计文件权限为 0600；Web 审计目录和文件为 root-only，Web 不能写。helper 启动和写入时校验链，10MB/5 轮转；旧 `web-audit.log` 在 helper 启动时改名为 legacy。写入失败只写 stderr，不阻断登录，因此需要监控 stderr 与审计文件。JSONL 可直接交给日志采集器或 SIEM，程序本身不主动发送网络请求。本地链不抵抗宿主 root、root helper/broker、SSH、云控制台或其他宿主软件被攻陷；远程/离线锚点当前未实现。
 
 ## CLI
 

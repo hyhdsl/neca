@@ -28,14 +28,18 @@
 /opt/ipsec/web-secrets/           root:neca-web 0710
   session.key                     root:neca-web 0640
   password.hash                   root:neca-web 0640
-  web-audit.log                   root:neca-web 0660
+/opt/ipsec/web-audit/             root:root     0700
+  web-audit.jsonl                 root:root     0600
+  web-audit.jsonl.head.json       root:root     0600
 /run/neca/web-helper.sock         root:neca-web 0660
+/run/neca/reload.sock             root:root     0600
 ~~~
 
-v1.7 起 Web、necap 与证书 `audit.log` 均为版本化 JSONL；necap 文件位于 `/opt/ipsec/necap/necap-audit.jsonl`，证书字段见证书文档。Web 审计若以单文件 bind mount 挂载，容器内轮转可能失败，建议宿主 logrotate 或改用独立审计目录。
+v2.1.0 起 Web 审计由 root helper 追加到 `/opt/ipsec/web-audit/web-audit.jsonl`，逐行 `prevHash`/`hash` 链并由 `web-audit.jsonl.head.json` 记录末条；目录 `0700 root:root`、文件 `0600`，Web 进程不能写审计目录。helper 启动和写入时校验链，10MB/5 轮转；旧 `web-audit.log` 改名为 legacy。necap 与证书审计仍为 v1.7 起的版本化 JSONL，necap 文件位于 `/opt/ipsec/necap/necap-audit.jsonl`。
 
-Web 进程固定 UID/GID 10001，非 root。CLI 以 root 执行 CA 操作。lite 容器挂载
-`docker.sock` 等价于宿主 root，必须限制谁能执行 `neca`。
+Web 进程固定 UID/GID 10001，非 root。CLI 以 root 执行 CA 操作，lite 容器仍挂载
+`docker.sock`，等价于宿主 root，必须限制谁能执行 `neca`。v2.1.0 helper 不挂载
+Docker socket；证书重载经宿主 `neca-reloadd` 的固定 `load-creds` 接口执行。
 
 `pki/ca` 使用 setgid 与 `neca-web` 组：CLI 原子重写 `index.txt` 时，新文件仍继承
 该组；否则 Web 会报 `读取索引: ... permission denied`。
@@ -44,7 +48,10 @@ Web 进程固定 UID/GID 10001，非 root。CLI 以 root 执行 CA 操作。lite
 
 - Web 容器只读挂载必要文件；不整体挂载 `/opt/ipsec/pki`。
 - 不挂载 `ca.key`、客户端私钥、`docker.sock`。
-- 写操作交给 root helper；helper 只接受白名单操作。
+- 写操作交给 root helper；helper 只接受白名单操作，并通过宿主 broker 触发固定 reload。
+- helper 不持有 Docker 控制权；broker socket 只接受允许的 UID。
+- Web 不能写审计目录；Web 审计由 helper 追加。
+- 本地审计链只用于检测非 root 篡改与启动损坏；不抵抗宿主 root、root helper/broker、SSH、云控制台或其他宿主软件被攻陷。当前未实现远程/离线审计锚点。
 - Web 侧 `readOnly` 与 helper 侧 `readOnly` 双重检查。
 - UI 隐藏按钮不是安全边界；服务端必须拒绝。
 - 应用始终只监听 `127.0.0.1`（代码强制），不发布端口；不允许直接监听 `0.0.0.0`。
@@ -116,6 +123,8 @@ Web 默认只监听回环地址。推荐先连接 VPN，再从 VPN 内经稳定�
 - [ ] Web 只监听回环（未直接监听 `0.0.0.0`）；如需外部访问已配置 TLS 反向代理与访问控制
 - [ ] `readOnly=true` 或已明确开启写能力
 - [ ] helper socket 仅 `root:neca-web` 可访问
+- [ ] broker socket 为 `0600 root:root`，`neca-reloadd` 为 active
+- [ ] Web 未挂载审计目录；`web-audit/` 为 `0700 root:root`
 - [ ] 初始密码文件已处理
 - [ ] 备份与恢复演练完成
 - [ ] 审计日志与监控已接入

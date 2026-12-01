@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/hyhdsl/neca/internal/tuihandshake"
+	"golang.org/x/term"
 )
 
 var necatPath = "/usr/local/libexec/neca/necat"
@@ -88,6 +89,5 @@ func isTerminal(v any) bool {
 	if !ok {
 		return false
 	}
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(int(f.Fd()))
 }

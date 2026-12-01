@@ -10,6 +10,7 @@ import (
 	"github.com/hyhdsl/neca/internal/tui"
 	"github.com/hyhdsl/neca/internal/tuihandshake"
 	"github.com/hyhdsl/neca/internal/version"
+	"golang.org/x/term"
 )
 
 func main() {
@@ -53,6 +54,5 @@ func main() {
 }
 
 func isTTY(f *os.File) bool {
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(int(f.Fd()))
 }

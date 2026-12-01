@@ -19,6 +19,17 @@ func TestTUIHelp(t *testing.T) {
 	}
 }
 
+func TestDevNullIsNotTerminal(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Fatal("/dev/null must not be treated as a TTY")
+	}
+}
+
 func TestSecureNecat(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("需要 root 才能验证 root-owned 路径")

@@ -4,7 +4,7 @@ package tui
 import "testing"
 
 func TestCleanStripsTerminalControls(t *testing.T) {
-	got := clean("a\x1b[31mred\x07b\x1b]0;title\x07")
+	got := clean("a\x1b[31mred\x07b\x1b]0;title\x07\u009b\u202e")
 	if got != "a[31mredb]0;title" {
 		t.Fatalf("clean = %q", got)
 	}

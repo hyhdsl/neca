@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/hyhdsl/neca/internal/core"
+	"github.com/hyhdsl/neca/internal/deps"
 )
 
 // coreDeps 是 M1 只读命令需要的 core 组件。
@@ -21,16 +22,15 @@ type coreDeps struct {
 
 // newCoreDeps 构造 core 依赖。
 func newCoreDeps() (*coreDeps, error) {
-	cfg, err := core.LoadConfig()
+	d, err := deps.New()
 	if err != nil {
 		return nil, err
 	}
-	runner := core.NewExecRunner()
 	return &coreDeps{
-		cfg:    cfg,
-		store:  core.NewFileIndexStore(cfg.IndexFile, cfg.LockFile),
-		oss:    core.NewOpenSSL(runner),
-		engine: core.NewEngine(cfg, runner),
+		cfg:    d.Config,
+		store:  d.Store,
+		oss:    d.OpenSSL,
+		engine: d.Engine,
 	}, nil
 }
 

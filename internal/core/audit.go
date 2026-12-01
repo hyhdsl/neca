@@ -152,7 +152,7 @@ func auditUsername() string {
 
 func normalizeAuditOrigin(origin string) string {
 	switch strings.TrimSpace(origin) {
-	case "web", "cli", "helper":
+	case "web", "cli", "helper", "tui":
 		return strings.TrimSpace(origin)
 	default:
 		return "cli"

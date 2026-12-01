@@ -54,6 +54,14 @@ func Get() Info {
 //
 // 格式一旦发布就会被运维脚本 grep，改动前请先更新版本测试。
 func (i Info) String() string {
-	return fmt.Sprintf("neca %s (commit %s, built %s, %s %s/%s)",
-		i.Version, i.Commit, i.Date, i.GoVersion, i.OS, i.Arch)
+	return i.StringFor("neca")
+}
+
+// StringFor 渲染指定程序名的版本摘要；程序名由构建目标固定传入。
+func (i Info) StringFor(program string) string {
+	if program == "" {
+		program = "neca"
+	}
+	return fmt.Sprintf("%s %s (commit %s, built %s, %s %s/%s)",
+		program, i.Version, i.Commit, i.Date, i.GoVersion, i.OS, i.Arch)
 }

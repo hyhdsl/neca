@@ -89,6 +89,7 @@ jobs:
         run: |
           cd dist
           sha256sum neca-linux-amd64 neca-linux-arm64 \
+            necat-linux-amd64 necat-linux-arm64 \
             necad-linux-amd64 necad-linux-arm64 \
             neca-web-helper-linux-amd64 neca-web-helper-linux-arm64 \
             necap-linux-amd64 necap-linux-arm64 \
@@ -122,6 +123,8 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             dist/neca-linux-amd64 \
             dist/neca-linux-arm64 \
+            dist/necat-linux-amd64 \
+            dist/necat-linux-arm64 \
             dist/necad-linux-amd64 \
             dist/necad-linux-arm64 \
             dist/neca-web-helper-linux-amd64 \

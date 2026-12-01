@@ -282,6 +282,8 @@
   "web.downloads.created": "创建",
   "web.downloads.expires": "过期",
   "web.downloads.sha": "SHA-256",
+  "web.downloads.signer": "签名者",
+  "web.downloads.signature": "签名",
   "web.downloads.download": "下载",
   "web.downloads.empty": "下载目录为空。CLI 生成 zip 后会出现在这里；默认 30 分钟过期。",
   "web.new.title": "签发新证书",

@@ -282,6 +282,8 @@
   "web.downloads.created": "Created",
   "web.downloads.expires": "Expires",
   "web.downloads.sha": "SHA-256",
+  "web.downloads.signer": "Signer",
+  "web.downloads.signature": "Signature",
   "web.downloads.download": "Download",
   "web.downloads.empty": "No downloads. ZIP files created by the CLI appear here and expire after 30 minutes by default.",
   "web.new.title": "Issue a certificate",

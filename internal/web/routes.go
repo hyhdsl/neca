@@ -96,5 +96,6 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /api/v1/certs/{cn}/trash", s.handleAPICertAction(helper.OpTrash))
 	}
 	mux.HandleFunc("GET /api/v1/downloads", s.handleAPIDownloads)
+	mux.HandleFunc("GET /api/v1/downloads/{id}/signature", s.handleAPIDownloadSignature)
 	mux.HandleFunc("GET /api/v1/downloads/{id}", s.handleAPIDownload)
 }

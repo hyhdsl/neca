@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/core"
 	"github.com/hyhdsl/neca/internal/version"
 )
@@ -36,13 +37,15 @@ type persistedCacheEntry struct {
 
 // Server 是 root helper：唯一写边界，只接受白名单结构化请求。
 type Server struct {
-	cfg       *core.Config
-	cfgPath   string
-	cacheFile string
-	store     *core.FileIndexStore
-	oss       *core.OpenSSL
-	engine    *core.Engine
-	necap     *NeCapClient
+	cfg         *core.Config
+	cfgPath     string
+	cacheFile   string
+	store       *core.FileIndexStore
+	oss         *core.OpenSSL
+	engine      *core.Engine
+	necap       *NeCapClient
+	webAudit    *webAuditStore
+	webAuditErr error
 
 	mu    sync.Mutex
 	cache map[string]cacheEntry
@@ -61,6 +64,15 @@ func NewServer(cfg *core.Config, cfgPath string) *Server {
 	if socket := strings.TrimSpace(os.Getenv("NECAP_SOCKET")); socket != "" {
 		server.necap = NewNeCapClient(socket)
 	}
+	if path := strings.TrimSpace(os.Getenv("NECA_WEB_AUDIT_LOG")); path != "" {
+		store, err := newWebAuditStore(path, cfg.AuditMaxBytes, cfg.AuditKeep)
+		if err != nil {
+			server.webAuditErr = err
+			log.Printf("Web 审计存储初始化失败: %v", err)
+		} else {
+			server.webAudit = store
+		}
+	}
 	if server.cacheFile != "" {
 		server.loadCache()
 	}
@@ -74,6 +86,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/execute", s.handleExecute)
 	mux.HandleFunc("POST /v1/settings", s.handleSettings)
 	mux.HandleFunc("POST /v1/necap", s.handleNeCap)
+	mux.HandleFunc("POST /v1/audit", s.handleWebAudit)
 	return mux
 }
 
@@ -90,6 +103,33 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		OK: true, Protocol: ProtocolVersion, Version: version.Get().Version,
 		ReadOnly: cfg.Web.ReadOnly, Socket: os.Getenv("NECA_WEB_HELPER_SOCKET"),
 	})
+}
+
+func (s *Server) handleWebAudit(w http.ResponseWriter, r *http.Request) {
+	if s.webAudit == nil {
+		writeHelperError(w, "audit_unavailable", "Web 审计存储未配置或初始化失败")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var event audit.Event
+	if err := decoder.Decode(&event); err != nil {
+		writeHelperError(w, "bad_request", "审计事件格式非法")
+		return
+	}
+	if event.Schema == 0 {
+		event.Schema = audit.SchemaVersion
+	}
+	if event.Schema != audit.SchemaVersion || event.Service != "web" || event.Source.Origin != "web" || strings.TrimSpace(event.Event) == "" {
+		writeHelperError(w, "bad_request", "只接受 Web 审计事件")
+		return
+	}
+	if err := s.webAudit.Append(event); err != nil {
+		writeHelperError(w, "audit_write_failed", "Web 审计写入失败")
+		return
+	}
+	writeHelperJSON(w, http.StatusOK, Response{OK: true, Protocol: ProtocolVersion})
 }
 
 func (s *Server) handleNeCap(w http.ResponseWriter, r *http.Request) {

@@ -8,6 +8,7 @@
 #
 # 安全提示：neca CLI 挂载 docker.sock，等价于宿主 root；Web 容器不挂载
 # docker.sock、ca.key 或客户端私钥，并以 10001:10001 非 root 运行。
+# helper 通过宿主机 neca-reloadd 的固定 load-creds 接口重载，不再直接持有 Docker 控制权。
 name: neca-cli
 
 services:
@@ -49,7 +50,6 @@ services:
       NECA_CONFIG: /opt/ipsec/config/neca.json
       NECA_WEB_SESSION_KEY_FILE: /opt/ipsec/web-secrets/session.key
       NECA_WEB_PASSWORD_HASH_FILE: /opt/ipsec/web-secrets/password.hash
-      NECA_WEB_AUDIT_LOG: /opt/ipsec/web-audit/web-audit.log
       NECA_WEB_HELPER_SOCKET: /run/neca/web-helper.sock
       # 反向代理 TLS 终止后在 neca.env 设置 NECA_WEB_SECURE_COOKIES=1；
       # OpenSSH 本地转发 HTTP 时保持未设置/0。
@@ -64,7 +64,6 @@ services:
       - /opt/ipsec/swanctl/x509crl/ca.crl.pem:/opt/ipsec/swanctl/x509crl/ca.crl.pem:ro
       - /opt/ipsec/web-secrets/session.key:/opt/ipsec/web-secrets/session.key:ro
       - /opt/ipsec/web-secrets/password.hash:/opt/ipsec/web-secrets/password.hash:ro
-      - /opt/ipsec/web-audit:/opt/ipsec/web-audit:rw
       - /run/neca:/run/neca:ro
     healthcheck:
       test: ["CMD", "/usr/local/bin/necad", "-healthcheck"]
@@ -110,7 +109,7 @@ services:
     container_name: neca-web-helper
     profiles: ["web-write"]
     restart: unless-stopped
-    # helper 是唯一 root 写边界；只挂载 PKI、docker.sock 与 helper socket。
+    # helper 是唯一 root 写边界；不挂载 docker.sock，只挂载 PKI 与 helper/broker socket。
     user: "0:0"
     network_mode: "none"
     read_only: true
@@ -124,13 +123,14 @@ services:
       NECA_CONFIG: /opt/ipsec/config/neca.json
       NECA_WEB_HELPER_SOCKET: /run/neca/web-helper.sock
       NECA_WEB_HELPER_GID: "10001"
+      NECA_RELOAD_SOCKET: /run/neca/reload.sock
+      NECA_WEB_AUDIT_LOG: /opt/ipsec/web-audit/web-audit.jsonl
       NECAP_SOCKET: /run/necap/necap.sock
       NECA_WEB_HELPER_CACHE_FILE: /run/neca/web-helper-cache.json
       # Web 以单文件 bind mount 读取 index/CRL；helper 必须原位写回以保持 Web 可见。
       NECA_INDEX_INPLACE: "1"
     volumes:
       - /opt/ipsec:/opt/ipsec
-      - /var/run/docker.sock:/var/run/docker.sock
       - /run/neca:/run/neca
       - /run/necap:/run/necap:ro
     entrypoint: ["/usr/local/bin/neca-web-helper"]

@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/hyhdsl/neca/internal/audit"
 )
 
 var ErrUnavailable = errors.New("web helper unavailable")
@@ -61,6 +63,20 @@ func (c *Client) Execute(ctx context.Context, req Request) (*Response, error) {
 		return nil, fmt.Errorf("helper 协议不匹配: %q", response.Protocol)
 	}
 	return &response, nil
+}
+
+// AppendAudit 将 Web 审计事件交给 root helper 追加到受保护日志。
+func (c *Client) AppendAudit(ctx context.Context, event audit.Event) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var response Response
+	if err := c.do(ctx, http.MethodPost, "/v1/audit", event, &response); err != nil {
+		return err
+	}
+	if !response.OK || response.Protocol != ProtocolVersion {
+		return fmt.Errorf("Web 审计写入失败: %s", response.Protocol)
+	}
+	return nil
 }
 
 func (c *Client) UpdateSettings(ctx context.Context, req SettingsRequest) (*SettingsResponse, error) {

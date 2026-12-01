@@ -21,21 +21,32 @@ func TestCLIComposeDefaultsToWizard(t *testing.T) {
 	}
 }
 
-// TestWebAuditLogHasWritableParentDirectory 防止把审计日志文件单独挂载到只读父目录。
-func TestWebAuditLogHasWritableParentDirectory(t *testing.T) {
+// TestWebAuditUsesHelperRootFile 确保 Web 不直接写审计文件，由 helper 追加到 root-only 文件。
+func TestWebAuditUsesHelperRootFile(t *testing.T) {
 	composeBytes, err := os.ReadFile("docker-compose.neca.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	compose := string(composeBytes)
-	if !strings.Contains(compose, "NECA_WEB_AUDIT_LOG: /opt/ipsec/web-audit/web-audit.log") {
-		t.Fatalf("Web audit path must use the dedicated web-audit directory")
+	webStart := strings.Index(compose, "container_name: neca-web")
+	if webStart < 0 {
+		t.Fatal("Web service not found")
 	}
-	if !strings.Contains(compose, "/opt/ipsec/web-audit:/opt/ipsec/web-audit:rw") {
-		t.Fatalf("Web audit directory must be mounted read-write")
+	necapStart := strings.Index(compose[webStart:], "container_name: necap")
+	if necapStart < 0 {
+		t.Fatal("Web or necap service not found")
 	}
-	if strings.Contains(compose, "web-secrets/web-audit.log") {
-		t.Fatalf("Web audit log must not be mounted as a single file under web-secrets")
+	web := compose[webStart : webStart+necapStart]
+	if strings.Contains(web, "NECA_WEB_AUDIT_LOG") || strings.Contains(web, "/opt/ipsec/web-audit") {
+		t.Fatal("Web must not receive a writable audit path")
+	}
+	helperStart := strings.Index(compose, "container_name: neca-web-helper")
+	if helperStart < 0 {
+		t.Fatal("Web helper service not found")
+	}
+	helper := compose[helperStart:]
+	if !strings.Contains(helper, "NECA_WEB_AUDIT_LOG: /opt/ipsec/web-audit/web-audit.jsonl") {
+		t.Fatal("Web helper must receive the root audit path")
 	}
 
 	scriptBytes, err := os.ReadFile("init-web-secrets.sh")
@@ -43,10 +54,30 @@ func TestWebAuditLogHasWritableParentDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := string(scriptBytes)
-	if !strings.Contains(script, `AUDIT="${ROOT}/web-audit"`) {
-		t.Fatalf("init script must define the dedicated audit directory")
+	if !strings.Contains(script, `install -d -m 0700 -o root -g root "${AUDIT}"`) {
+		t.Fatal("init script must create a root-only audit directory")
 	}
-	if !strings.Contains(script, `install -d -m 0770 -o root -g "${GROUP}" "${AUDIT}"`) {
-		t.Fatalf("init script must create a group-writable audit directory")
+	if strings.Contains(script, `install -m 0660`) {
+		t.Fatal("init script must not create a group-writable audit file")
+	}
+}
+
+// TestWebHelperHasNoDockerSocket 防止 helper 重新获得 Docker 控制权。
+func TestWebHelperHasNoDockerSocket(t *testing.T) {
+	data, err := os.ReadFile("docker-compose.neca.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compose := string(data)
+	idx := strings.Index(compose, "container_name: neca-web-helper")
+	if idx < 0 {
+		t.Fatal("web-helper service not found")
+	}
+	helper := compose[idx:]
+	if strings.Contains(helper, "/var/run/docker.sock:") {
+		t.Fatal("web-helper must not mount the Docker socket")
+	}
+	if !strings.Contains(helper, "NECA_RELOAD_SOCKET: /run/neca/reload.sock") {
+		t.Fatal("web-helper must use the reload broker socket")
 	}
 }

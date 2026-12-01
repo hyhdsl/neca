@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,7 +19,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/core"
+	"github.com/hyhdsl/neca/internal/helper"
 	"github.com/hyhdsl/neca/internal/version"
 	"github.com/hyhdsl/neca/internal/web"
 )
@@ -69,7 +72,8 @@ func main() {
 		log.Fatal(err)
 	}
 	proxySecret := strings.TrimSpace(os.Getenv("NECA_WEB_PROXY_SECRET"))
-	audit, closeAudit, err := openAudit(cfg)
+	helperSocket := strings.TrimSpace(os.Getenv("NECA_WEB_HELPER_SOCKET"))
+	webAudit, closeAudit, err := openAudit(cfg, helperSocket)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -81,9 +85,9 @@ func main() {
 		OpenSSL: core.NewOpenSSL(runner), PasswordHash: passwordHash, SessionKey: sessionKey,
 		ProxySecret: proxySecret, SecureCookies: parseBool(os.Getenv("NECA_WEB_SECURE_COOKIES")),
 		TrustedProxies: splitTrustedProxies(os.Getenv("NECA_WEB_TRUSTED_PROXIES")),
-		HelperSocket:   strings.TrimSpace(os.Getenv("NECA_WEB_HELPER_SOCKET")),
+		HelperSocket:   helperSocket,
 		NeCapEnabled:   necapEnabled, NeCapUsername: strings.TrimSpace(os.Getenv("NECA_NECAP_USERNAME")),
-		Audit: audit,
+		Audit: webAudit,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -183,7 +187,26 @@ func splitTrustedProxies(raw string) []string {
 	return strings.Split(raw, ",")
 }
 
-func openAudit(cfg *core.Config) (interface{ Write([]byte) (int, error) }, func(), error) {
+// helperAuditWriter 把 audit.Logger 生成的一行 JSON 转交 root helper 追加。
+type helperAuditWriter struct {
+	client *helper.Client
+}
+
+func (w *helperAuditWriter) Write(data []byte) (int, error) {
+	var event audit.Event
+	if err := json.Unmarshal(data, &event); err != nil {
+		return 0, fmt.Errorf("解析 Web 审计事件: %w", err)
+	}
+	if err := w.client.AppendAudit(context.Background(), event); err != nil {
+		return 0, err
+	}
+	return len(data), nil
+}
+
+func openAudit(cfg *core.Config, helperSocket string) (interface{ Write([]byte) (int, error) }, func(), error) {
+	if helperSocket != "" {
+		return &helperAuditWriter{client: helper.NewClient(helperSocket)}, func() {}, nil
+	}
 	path := strings.TrimSpace(os.Getenv("NECA_WEB_AUDIT_LOG"))
 	if path == "" {
 		return os.Stderr, func() {}, nil

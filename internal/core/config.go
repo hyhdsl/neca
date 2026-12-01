@@ -43,7 +43,7 @@ var configEnvKeys = []string{
 	"PKI_DIR", "CA_CERT", "CA_KEY", "CADB_DIR", "INDEX_FILE", "CRLNUM_FILE",
 	"CA_CONF", "CRL_DIR", "CRL_FILE", "CLIENTS_DIR", "META_DIR", "ARCHIVE_DIR",
 	"EXPORT_DIR", "CONTAINER", "DOCKER_BIN", "SERVER_ID", "ORG", "CA_CN",
-	"DEFAULT_DAYS", "KEY_BITS", "NECA_RELOAD_MODE", "NECA_LOCK_FILE",
+	"DEFAULT_DAYS", "KEY_BITS", "NECA_RELOAD_MODE", "NECA_RELOAD_SOCKET", "NECA_LOCK_FILE",
 	"NECA_DOWNLOAD_DIR", "NECA_DOWNLOAD_TTL", "NECA_DOWNLOAD_MAX_FILES",
 	"NECA_P12_PROFILE", "NECA_INSTALLERS", "NECA_AUDIT_LOG", "NECA_AUDIT_MAX_BYTES", "NECA_AUDIT_KEEP", "NECA_LANG",
 	"NECA_WEB_ENABLED", "NECA_WEB_LISTEN", "NECA_WEB_READONLY",
@@ -57,28 +57,29 @@ var configEnvKeys = []string{
 // 架构约束：路径与开关只在这里出现一次，其他包一律通过 Config 取值，
 // 不直接读环境变量、不硬编码 /opt/ipsec。
 type Config struct {
-	PKIDir      string // CA 与客户端证书根目录
-	CACert      string // CA 证书
-	CAKey       string // CA 私钥（仅 root 可读）
-	CADBDir     string // openssl ca 数据库目录
-	IndexFile   string // index.txt，CRL 的唯一事实源
-	CRLNumFile  string // crlnumber
-	CAConf      string // openssl ca 配置
-	CRLDir      string // strongSwan 的 x509crl 目录
-	CRLFile     string // ca.crl.pem
-	ClientsDir  string // 客户端包根目录
-	MetaDir     string // 元数据目录
-	ArchiveDir  string // 归档目录
-	ExportDir   string // CSV 导出目录
-	Container   string // strongSwan 容器名
-	DockerBin   string // docker 可执行文件
-	ServerID    string // VPN 服务器标识
-	CACN        string // CA Common Name
-	ORG         string // 证书 O 字段
-	DefaultDays int    // 默认有效期天数
-	KeyBits     int    // RSA 位数
-	ReloadMode  string // creds | restart（M2 使用）
-	LockFile    string // 全局 flock 文件
+	PKIDir       string // CA 与客户端证书根目录
+	CACert       string // CA 证书
+	CAKey        string // CA 私钥（仅 root 可读）
+	CADBDir      string // openssl ca 数据库目录
+	IndexFile    string // index.txt，CRL 的唯一事实源
+	CRLNumFile   string // crlnumber
+	CAConf       string // openssl ca 配置
+	CRLDir       string // strongSwan 的 x509crl 目录
+	CRLFile      string // ca.crl.pem
+	ClientsDir   string // 客户端包根目录
+	MetaDir      string // 元数据目录
+	ArchiveDir   string // 归档目录
+	ExportDir    string // CSV 导出目录
+	Container    string // strongSwan 容器名
+	DockerBin    string // docker 可执行文件
+	ServerID     string // VPN 服务器标识
+	CACN         string // CA Common Name
+	ORG          string // 证书 O 字段
+	DefaultDays  int    // 默认有效期天数
+	KeyBits      int    // RSA 位数
+	ReloadMode   string // creds | restart（M2 使用）
+	ReloadSocket string // reload broker Unix socket；空=旧 Docker 路径
+	LockFile     string // 全局 flock 文件
 
 	DownloadsDir     string        // zip 下载目录
 	DownloadTTL      time.Duration // zip 有效期
@@ -229,6 +230,7 @@ func loadConfigFrom(sources []ports.Source, initLayout bool) (*Config, error) {
 		CACN:          values["CA_CN"],
 		ORG:           values["ORG"],
 		ReloadMode:    values["NECA_RELOAD_MODE"],
+		ReloadSocket:  values["NECA_RELOAD_SOCKET"],
 		LockFile:      values["NECA_LOCK_FILE"],
 
 		DownloadsDir: values["NECA_DOWNLOAD_DIR"],

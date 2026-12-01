@@ -20,6 +20,7 @@ neca version
 - 确认 Docker Desktop 或 daemon 已启动；
 - 确认执行用户能访问 `/var/run/docker.sock`；
 - lite 容器通过 `docker.sock` 触发 `swanctl --load-creds`；
+- v2.1.0 的 Web/helper 不挂载 `docker.sock`；helper 通过 `/run/neca/reload.sock` 调用宿主 broker；
 - 不要把 `docker.sock` 暴露给 Web 容器。
 
 ## Web 启动失败：address already in use
@@ -49,6 +50,26 @@ neca web status
 
 `web.listen` 变更仍需重启 web 容器。
 
+## 页面显示 “reload broker 不可用”
+
+检查 broker 与 socket：
+
+~~~bash
+systemctl status neca-reloadd --no-pager
+test -S /run/neca/reload.sock
+stat -c '%a %U:%G' /run/neca/reload.sock
+journalctl -u neca-reloadd -n 50 --no-pager
+~~~
+
+常见原因：
+
+- 未安装/未启动 `neca-reloadd`；
+- socket 不存在或权限不是 `600 root root`；
+- `/etc/neca/reloadd.env` 中的 VPN 容器名或 Docker 路径错误；
+- broker 与本机 Docker/容器状态不一致。
+
+不要通过给 helper 加回 `docker.sock` 绕过 broker；先修复 broker 配置。
+
 ## 页面显示“helper 不可用”
 
 检查：
@@ -63,6 +84,7 @@ ls -l /run/neca/web-helper.sock
 
 - 没有启动 `web-write` profile；
 - helper 容器未 healthy；
+- reload broker 未 active 或 socket 不可用；
 - socket 属主/组不是 `root:neca-web`；
 - Web 容器 UID/GID 不是 10001；
 - CA 私钥不存在或不可读。

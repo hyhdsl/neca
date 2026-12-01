@@ -12,16 +12,16 @@
 从 v1.5.1 起，Release 资产由专用 Ed25519 发布密钥签名；v1.5.0 及更早版本可能使用既有 neca 密钥。Git tag 使用既有个人密钥，但历史签名链不连续。
 
 > [!WARNING]
-> v1.5.0、v1.5.1、v1.5.1-preview.1、v1.5.2 的 Git tag 已签名；v1.6.0、v1.7.0 与 v1.7.0-preview.1..10 发布时漏签。对 v1.7.0 执行 `git tag -v` 会得到 `no signature found`，这不是 Release 资产签名失败。方案 A：不重写历史 tag；从下一个版本起强制签名。
+> v1.5.0、v1.5.1、v1.5.1-preview.1、v1.5.2 的 Git tag 已签名；v1.6.0、v1.7.0 与 v1.7.0-preview.1..10 发布时漏签。v2.1.0 已恢复签名 tag。历史 tag 不重写；对 v1.7.0 执行 `git tag -v` 仍会得到 `no signature found`，这不是 Release 资产签名失败。
 
 验证时不要只看 gpg 输出中的 `Good signature`，还必须核对实际签名者指纹。
 
 ## 2. 下载验证材料
 
-以当前稳定版 v1.7.0 为例；其他版本把版本号替换为该 Release 的 tag：
+以当前稳定版 v2.1.0 为例；其他版本把版本号替换为该 Release 的 tag：
 
 ~~~bash
-gh release download v1.7.0 --repo hyhdsl/neca \
+gh release download v2.1.0 --repo hyhdsl/neca \
   --pattern checksums.txt \
   --pattern checksums.txt.asc \
   --pattern neca-gpg-key.asc
@@ -60,11 +60,11 @@ sha256sum -c checksums.txt
 
 ## 5. 验证 Git tag
 
-Git tag 使用既有个人 neca 密钥，与 Release 资产签名是两条验证链。历史缺口见第 1 节；当前可用 v1.5.2 演示已签 tag：
+Git tag 使用既有个人 neca 密钥，与 Release 资产签名是两条验证链。历史缺口见第 1 节；当前用 v2.1.0 演示已签 tag：
 
 ~~~bash
 git fetch --tags
-git tag -v v1.5.2
+git tag -v v2.1.0
 ~~~
 
 预期签名者指纹：
@@ -73,7 +73,7 @@ git tag -v v1.5.2
 4DE8259A9C3E832137506D3C9398D6D10FD5A903
 ~~~
 
-v1.7.0 的 tag 已漏签，不能通过本节验证；只验证 Release 资产，不能说明构建来源与 tag 指向的提交完全一致。
+v2.1.0 的 tag 已签名；v1.7.0 的历史 tag 仍漏签。只验证 Release 资产不能说明构建来源与 tag 指向的提交完全一致。
 
 ## 6. 常见问题
 

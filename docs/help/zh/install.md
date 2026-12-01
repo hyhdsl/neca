@@ -76,14 +76,14 @@ docker compose -f docker-compose.neca.yml run --rm neca cert list
 或先拉取固定版本镜像：
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.7.0
+docker pull ghcr.io/hyhdsl/neca:v2.1.0
 ~~~
 
 ### A4. 可选：启动只读 Web
 
 ~~~bash
 cd /opt/ipsec
-NECA_IMAGE=ghcr.io/hyhdsl/neca:v1.7.0 ./init-web-secrets.sh
+NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.1.0 ./init-web-secrets.sh
 docker compose -f docker-compose.neca.yml --profile web up -d web
 ~~~
 
@@ -95,6 +95,22 @@ docker compose -f docker-compose.neca.yml --profile web up -d web
 `root:neca-web 0640`，避免 Web 读取索引时报 permission denied。
 
 默认只监听 `127.0.0.1:18080`，应用不允许直接监听 `0.0.0.0`。修改 `web.listen` 后必须重启 `neca-web`。推荐先连接 VPN 再从 VPN 内经稳定域名访问；公网或普通内网访问需由部署者在同一主机上用 TLS 反向代理转发到回环端口，并自行承担 TLS、访问控制、限流与审计责任。
+
+### A4.1 安装宿主 reload broker（v2.1.0 起，写能力必需）
+
+v2.1.0 的 helper 不再直接访问 Docker socket；证书重载经宿主 `neca-reloadd` 的固定
+`load-creds` 接口执行。在发布资产目录以 root 安装：
+
+~~~bash
+sudo ./install-neca-reloadd.sh --container <VPN容器名> \
+  --binary ./neca-reloadd-linux-amd64 --start
+systemctl is-active neca-reloadd
+test -S /run/neca/reload.sock
+stat -c '%a %U:%G' /run/neca/reload.sock
+~~~
+
+预期 socket 为 `600 root root`。broker 只执行固定的 `load-creds`；不要扩展为任意
+Docker 命令。未安装 broker 时不要开启 Web 写能力。
 
 ### A5. 可选：开启 Web 写能力
 
@@ -128,7 +144,7 @@ neca doctor
 ### B1. 下载与校验二进制
 
 ~~~bash
-VERSION=v1.7.0
+VERSION=v2.1.0
 curl -fLO "https://github.com/hyhdsl/neca/releases/download/${VERSION}/neca-linux-amd64"
 curl -fLO "https://github.com/hyhdsl/neca/releases/download/${VERSION}/checksums.txt"
 grep " neca-linux-amd64$" checksums.txt > /tmp/neca-checksum
@@ -184,13 +200,22 @@ neca backup verify --archive /root/neca-backup-<时间>.tar.gz.gpg
 命令需要 root；默认包含 `config`、`pki`、`clients`、`downloads`、`swanctl`、`web-secrets` 等，并在成功后生成 `.sha256` 边车。验证需要私钥，恢复与更多细节见
 [部署与日常运维](operations.md#备份)。
 
-Docker 方式：更新 compose 中的镜像标签后执行：
+Docker 方式：先按 A4.1 安装/更新 broker，再更新 compose 中的镜像标签后执行：
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.7.0
-docker pull ghcr.io/hyhdsl/neca-web:v1.7.0
+docker pull ghcr.io/hyhdsl/neca:v2.1.0
+docker pull ghcr.io/hyhdsl/neca-web:v2.1.0
 docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web up -d web
 ~~~
+
+启用写能力时同时重建 helper：
+
+~~~bash
+docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web --profile web-write up -d web web-helper
+~~~
+
+新版 helper 启动时会把旧 `web-audit.log` 改名为 legacy，并创建 root-only 的
+`web-audit/`；不要给 Web 容器挂载审计目录。
 
 二进制方式：重新执行 B1–B3，替换 `/usr/local/bin/neca`。
 修改 `readOnly` / `idleTimeout` 后发送 SIGHUP：

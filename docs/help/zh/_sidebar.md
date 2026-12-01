@@ -10,7 +10,7 @@
 - [🔐 证书管理](certificates.md)
 - [💻 平台包与客户端安装](packages.md)
 - [🖥️ Web 面板](web.md)
-- [🛡️ necap 认证（v1.7）](necap.md)
+- [🛡️ necap 认证（v2.1）](necap.md)
 - [🔌 Web API（实验性）](api.md)
 - [⚙️ 部署与日常运维](operations.md)
 - [🛡️ 安全、权限与备份](security.md)
@@ -22,6 +22,6 @@
 
 ---
 
-- 版本：v1.7.0
+- 版本：v2.1.0
 - [项目仓库](https://github.com/hyhdsl/neca)
 - [问题反馈](https://github.com/hyhdsl/neca/issues)

@@ -8,10 +8,10 @@ Web 面板是可选组件，默认**只读**，用于查看证书、验证 p12�
 | 组件 | 角色 | 权限 |
 |---|---|---|
 | `necad` | Web 服务端 | 非 root；只读挂载配置、索引、meta、clients、downloads |
-| `web-helper` | 写操作代理 | root；只接受 issue/revoke/unrevoke/reissue 白名单 |
+| `web-helper` | 写操作与审计代理 | root；白名单操作、Web 审计追加；不持有 Docker socket |
 | lite CLI | 管理命令 | root；`neca web ...` |
 
-Web 容器没有 `ca.key`、客户端私钥或 `docker.sock`；helper 才挂载这些资产。
+Web 容器没有 `ca.key`、客户端私钥或 `docker.sock`；helper 挂载 PKI/客户端资产和 helper/reload socket，但不挂载 `docker.sock`；证书重载由宿主 broker 执行。
 
 ## 启用只读 Web
 
@@ -41,22 +41,39 @@ Web 容器没有 `ca.key`、客户端私钥或 `docker.sock`；helper 才挂载�
 
 ~~~bash
 cd /opt/ipsec
-NECA_IMAGE=ghcr.io/hyhdsl/neca:v1.7.0 ./init-web-secrets.sh
+NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.1.0 ./init-web-secrets.sh
 ~~~
 
 脚本以交互方式读取管理员密码并创建 `web-secrets/`、`session.key`、
-`password.hash`、`web-audit.log`，并确保 `neca-web` 组 GID=10001。密码不回显，
+`password.hash`，以及 root-only 的 `web-audit/` 目录，并确保 `neca-web` 组
+GID=10001。v2.1.0 不再创建 `web-audit.log`，审计 JSONL 由 helper 创建。密码不回显，
 也不写入 `neca.env`；请保存到密码管理器。若部署流程另外生成了初始密码文件，
 首次登录后删除它。
 
-### 3. 启动
+### 3. 安装宿主 reload broker（v2.1.0 起）
+
+v2.1.0 的 helper 不再直接访问 Docker socket；证书重载通过宿主 `neca-reloadd` 的固定
+`load-creds` 接口执行。在发布资产目录以 root 安装：
+
+~~~bash
+sudo ./install-neca-reloadd.sh --container <VPN容器名> \
+  --binary ./neca-reloadd-linux-amd64 --start
+systemctl is-active neca-reloadd
+test -S /run/neca/reload.sock
+stat -c '%a %U:%G' /run/neca/reload.sock
+~~~
+
+预期 socket 为 `600 root root`。broker 只执行固定的 `load-creds`；不要扩展为任意
+Docker 命令。具体升级顺序见 [安装、升级与回滚](install.md#c1-升级)。
+
+### 4. 启动
 
 ~~~bash
 docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web up -d web
 docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web logs -f web
 ~~~
 
-### 4. 访问
+### 5. 访问
 
 Web 默认只监听回环地址。推荐先连接 VPN，再从 VPN 内经稳定域名访问面板；也可以使用系统原生 OpenSSH 本地转发：
 
@@ -74,6 +91,16 @@ ssh -L 18080:127.0.0.1:18080 root@<SERVER>
 - 空闲超时默认 30 分钟；登录后绝对上限 24 小时。
 - 登录失败有限流；写操作强制 CSRF。
 - 退出登录后会话失效；重启 necad 也会使内存会话失效（除非实现持久化）。
+
+## Web 审计
+
+- v2.1.0 起审计由 helper 追加到 `/opt/ipsec/web-audit/web-audit.jsonl`；目录
+  `0700 root:root`、文件 `0600`，Web 进程不能写。
+- 每行包含 `prevHash`/`hash`，`web-audit.jsonl.head.json` 记录末条；helper 启动和写入时
+  校验链，10MB/5 轮转，旧 `web-audit.log` 改名为 legacy。
+- 本地链不抵抗宿主 root、root helper/broker、SSH、云控制台或其他宿主软件被攻陷；
+  当前未实现远程/离线锚点。
+- Web 没有读取审计的 API；需要取证时由 root 另行复制/校验。
 
 ## 到期概览
 
@@ -175,6 +202,8 @@ necad 只接受来自回环代理的请求，并清除客户端伪造头。TLS �
 
 - Web 容器非 root、只读根文件系统、`no-new-privileges`、`cap_drop: ALL`。
 - 不挂载 `ca.key`、客户端私钥、`docker.sock`。
+- helper 不挂载 `docker.sock`；reload 只经宿主 broker。
+- Web 不能写审计目录；审计由 helper 追加。
 
 在 v2 多用户模式中，查看与下载分离：`view` 能力可查看证书元数据与 p12 校验结果；证书包下载与 CSV 导出需要 `download` 能力。签发、吊销、解除吊销、删除分别需要 `issue`/`revoke`/`unrevoke`/`delete`。Web 同时按能力隐藏入口并在服务端拒绝越权请求。若 zip 带 GPG 分离签名，下载列表和证书详情页会显示签名者指纹并提供 `.asc` 下载；公钥仍需通过独立渠道分发。
 

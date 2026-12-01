@@ -3,6 +3,30 @@ package cli
 
 import "testing"
 
+func TestPackageSigner(t *testing.T) {
+	const fpr = "0123456789ABCDEF0123456789ABCDEF01234567"
+	signer, err := packageSigner(" 0x"+fpr+" ", "/srv/gnupg", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signer == nil || signer.Signer != fpr || signer.HomeDir != "/srv/gnupg" {
+		t.Fatalf("signer = %+v", signer)
+	}
+	for _, tc := range []struct {
+		signer string
+		home   string
+		zip    bool
+	}{
+		{"", "/srv/gnupg", false},
+		{fpr, "", false},
+		{"admin", "", true},
+	} {
+		if _, err := packageSigner(tc.signer, tc.home, tc.zip); err == nil {
+			t.Fatalf("packageSigner(%q,%q,%v) should fail", tc.signer, tc.home, tc.zip)
+		}
+	}
+}
+
 func TestParseFlags(t *testing.T) {
 	pos, values, bools, err := parseFlags([]string{"TMP01", "--platforms", "windows,linux", "--zip", "--days=30"}, []string{"platforms", "days"}, []string{"zip"})
 	if err != nil {

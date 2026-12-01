@@ -3,6 +3,7 @@ package core
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,18 +18,26 @@ import (
 
 // DownloadEntry 是 downloads 目录中一个 zip 的元数据。
 type DownloadEntry struct {
-	Path       string    `json:"path"`
-	CN         string    `json:"cn"`
-	CreatedAt  time.Time `json:"createdAt"`
-	ExpiresAt  time.Time `json:"expiresAt"`
-	Size       int64     `json:"size"`
-	SHA256     string    `json:"sha256"`
-	Platforms  []string  `json:"platforms"`
-	P12Profile string    `json:"p12Profile"`
+	Path              string    `json:"path"`
+	CN                string    `json:"cn"`
+	CreatedAt         time.Time `json:"createdAt"`
+	ExpiresAt         time.Time `json:"expiresAt"`
+	Size              int64     `json:"size"`
+	SHA256            string    `json:"sha256"`
+	Platforms         []string  `json:"platforms"`
+	P12Profile        string    `json:"p12Profile"`
+	SignaturePath     string    `json:"signaturePath,omitempty"`
+	SignerFingerprint string    `json:"signerFingerprint,omitempty"`
+	SignatureSHA256   string    `json:"signatureSha256,omitempty"`
 }
 
 // CreateDownloadZip 把 clients/<CN>/ 打包到下载目录，并写 TTL 元数据。
 func CreateDownloadZip(cfg *Config, cn string, platforms []string) (*DownloadEntry, error) {
+	return CreateDownloadZipSigned(context.Background(), cfg, cn, platforms, nil)
+}
+
+// CreateDownloadZipSigned 在创建 zip 后按需生成 .asc 分离签名；签名失败会删除已生成的 zip。
+func CreateDownloadZipSigned(ctx context.Context, cfg *Config, cn string, platforms []string, signer *GPGSignOptions) (*DownloadEntry, error) {
 	if err := validateCN(cn); err != nil {
 		return nil, err
 	}
@@ -99,18 +108,39 @@ func CreateDownloadZip(cfg *Config, cn string, platforms []string) (*DownloadEnt
 		_ = os.Remove(finalPath)
 		return nil, err
 	}
+	var signature *GPGSignature
+	if signer != nil {
+		signature, err = SignFileDetached(ctx, finalPath, *signer)
+		if err != nil {
+			_ = os.Remove(finalPath)
+			return nil, err
+		}
+		if err := applyDownloadPermissions(cfg, signature.Path); err != nil {
+			_ = os.Remove(finalPath)
+			_ = os.Remove(signature.Path)
+			return nil, err
+		}
+	}
 
 	entry, err := buildDownloadEntry(cfg, cn, finalPath, now, expires, platforms)
 	if err != nil {
 		_ = os.Remove(finalPath)
+		_ = os.Remove(signaturePath(signature))
 		return nil, err
+	}
+	if signature != nil {
+		entry.SignaturePath = signature.Path
+		entry.SignerFingerprint = signature.SignerFingerprint
+		entry.SignatureSHA256 = signature.SHA256
 	}
 	if err := writeDownloadMeta(entry); err != nil {
 		_ = os.Remove(finalPath)
+		_ = os.Remove(signaturePath(signature))
 		return nil, err
 	}
 	if err := applyDownloadPermissions(cfg, entry.Path+".json"); err != nil {
 		_ = os.Remove(finalPath)
+		_ = os.Remove(signaturePath(signature))
 		_ = os.Remove(entry.Path + ".json")
 		return nil, err
 	}
@@ -134,6 +164,7 @@ func ListDownloads(cfg *Config) ([]DownloadEntry, error) {
 			continue
 		}
 		if _, err := os.Stat(entry.Path); err != nil {
+			_ = removeDownloadPath(cfg, entry.SignaturePath, ".asc")
 			_ = os.Remove(metaPath)
 			continue
 		}
@@ -153,9 +184,10 @@ func CleanDownloads(cfg *Config, all bool) (int, error) {
 	removed := 0
 	for _, entry := range entries {
 		if all || !entry.ExpiresAt.After(now) {
-			if err := os.Remove(entry.Path); err == nil || os.IsNotExist(err) {
+			if err := removeDownloadPath(cfg, entry.Path, ".zip"); err == nil || os.IsNotExist(err) {
 				removed++
 			}
+			_ = removeDownloadPath(cfg, entry.SignaturePath, ".asc")
 			_ = os.Remove(entry.Path + ".json")
 		}
 	}
@@ -178,7 +210,8 @@ func cleanupDownloadsForCN(cfg *Config, cn string) error {
 		if !strings.EqualFold(entry.CN, cn) {
 			continue
 		}
-		_ = os.Remove(entry.Path)
+		_ = removeDownloadPath(cfg, entry.Path, ".zip")
+		_ = removeDownloadPath(cfg, entry.SignaturePath, ".asc")
 		_ = os.Remove(entry.Path + ".json")
 	}
 	return nil
@@ -282,6 +315,34 @@ func writeDownloadMeta(entry *DownloadEntry) error {
 		return runtimef("打包 zip", "写元数据: %v", err)
 	}
 	return nil
+}
+
+// signaturePath 返回签名路径；nil 返回空字符串，便于统一清理。
+func signaturePath(sig *GPGSignature) string {
+	if sig == nil {
+		return ""
+	}
+	return sig.Path
+}
+
+// removeDownloadPath 只删除 downloads 目录内、指定后缀的文件，避免被篡改的 sidecar 指向任意路径。
+func removeDownloadPath(cfg *Config, path, suffix string) error {
+	if strings.TrimSpace(path) == "" {
+		return nil
+	}
+	root, err := filepath.Abs(cfg.DownloadsDir)
+	if err != nil {
+		return runtimef("清理下载", "下载目录无效: %v", err)
+	}
+	target, err := filepath.Abs(path)
+	if err != nil {
+		return runtimef("清理下载", "路径无效: %v", err)
+	}
+	rel, err := filepath.Rel(root, target)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !strings.HasSuffix(target, suffix) {
+		return runtimef("清理下载", "拒绝清理下载目录外或后缀不符的文件: %s", target)
+	}
+	return os.Remove(target)
 }
 
 // randomSuffix 生成随机十六进制后缀。

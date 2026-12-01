@@ -94,9 +94,6 @@ func runBackupVerify(env Env) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	if deps, depErr := newCoreDeps(); depErr == nil {
-		auditWrite(env, deps, "backup", "", "", "ok")
-	}
 	if env.JSON {
 		return emitJSON(env, "backup", "", nil, map[string]any{
 			"operation": "verify", "path": result.Path, "files": result.Files, "bytes": result.Bytes,

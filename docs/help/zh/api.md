@@ -78,12 +78,15 @@ curl -sS -b "$JAR" "$BASE/api/v1/capabilities" | jq .
 | GET | `/api/v1/certs/{cn}/verify` | p12 验证结果 |
 | GET | `/api/v1/downloads` | 下载列表 |
 | GET | `/api/v1/downloads/{id}` | 下载文件 |
+| GET | `/api/v1/downloads/{id}/signature` | 下载已签名 zip 的 `.asc` 分离签名 |
 | POST | `/api/v1/certs` | 签发证书 |
 | POST | `/api/v1/certs/{cn}/revoke` | 吊销 |
 | POST | `/api/v1/certs/{cn}/unrevoke` | 恢复吊销 |
 | POST | `/api/v1/certs/{cn}/reissue` | 重签 |
 
 `expiry` 只返回未来窗口内到期的 `valid` 证书；非法值会被忽略。
+
+已签名下载在列表中额外返回 `signerFingerprint` 与 `signatureId`；用 `signatureId` 请求 `/signature` 获取签名文件。签名者指纹来自 sidecar，接收者仍应使用独立取得的公钥执行 `gpg --verify`。
 
 不支持 delete、package 或设置编辑。证书对象在导入后额外包含平铺的 `created`、`notBefore`、`importSource`；旧证书没有这些字段时省略，不作为有效性判断依据。
 

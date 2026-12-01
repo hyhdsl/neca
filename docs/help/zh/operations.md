@@ -62,12 +62,20 @@ neca backup verify --archive /root/neca-backup-<时间>.tar.gz.gpg
 
 ## 恢复
 
-1. 停止 Web/helper；
-2. 恢复备份中的 `pki`、`clients`、`swanctl`、`neca.json`、`web-secrets`；
-3. 校验 `index.txt` 与 CRL 哈希；
-4. 以只读模式启动 Web；
-5. 验证登录、证书列表与下载；
-6. 再决定是否开启写能力。
+先用 `neca backup restore` 恢复到独立 staging 目录，不直接覆盖生产目录：
+
+~~~bash
+neca backup restore \
+  --archive /root/neca-backup-<时间>.tar.gz.gpg \
+  --out /root/neca-restore-<时间>
+~~~
+
+- `backup restore` 需要 root 与私钥/私钥卡；目标目录必须尚不存在，父目录必须已存在。
+- 恢复会校验可选 `.sha256`、GPG、gzip/tar、manifest、归档路径与符号链接安全；全部通过后才把 staging 目录原子改名成 `--out`。失败不会留下半成品目标目录。
+- 恢复的是加密归档中的文件，不包含 manifest；权限按归档模式恢复，属主为当前 root。
+- 若进程被强杀或断电，可能残留权限 0700 的隐藏 `.restore-*` staging 目录；确认后手动清理，避免明文长期滞留。
+- 检查 staging 内容、权限与哈希后，停止 Web/helper，再用 staging 目录替换生产数据；不要直接让恢复命令覆盖正在运行的数据目录。
+- 以只读模式启动 Web，验证登录、证书列表与下载，再决定是否开启写能力。
 
 ## 部署权限检查
 

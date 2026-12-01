@@ -33,6 +33,13 @@ type BackupVerifyOptions struct {
 	Executable  string // 默认 gpg
 }
 
+// backupEntrySink 接收已通过路径与符号链接基础校验的归档条目；nil 表示只校验不落盘。manifest includes 在流结束后统一校验，失败时由调用方清理 staging。
+type backupEntrySink interface {
+	AddDir(name string, mode os.FileMode) error
+	AddFile(name string, mode os.FileMode, r io.Reader) (int64, error)
+	AddSymlink(name, target string) error
+}
+
 // BackupVerifyResult 是备份校验结果；不包含归档内文件内容。
 type BackupVerifyResult struct {
 	Path              string   `json:"path"`
@@ -168,11 +175,15 @@ func verifyBackupChecksum(archive string) (string, bool, error) {
 }
 
 func verifyEncryptedBackup(ctx context.Context, archive string, opts BackupVerifyOptions) (*backupArchiveManifest, int, int64, error) {
-	home, err := normalizeGPGHomeFor(opts.GPGHome, "备份校验")
+	return decryptBackup(ctx, archive, opts, nil, "备份校验")
+}
+
+func decryptBackup(ctx context.Context, archive string, opts BackupVerifyOptions, sink backupEntrySink, operation string) (*backupArchiveManifest, int, int64, error) {
+	home, err := normalizeGPGHomeFor(opts.GPGHome, operation)
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	exe, err := gpgExecutableFor(opts.Executable, "备份校验")
+	exe, err := gpgExecutableFor(opts.Executable, operation)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -182,12 +193,12 @@ func verifyEncryptedBackup(ctx context.Context, archive string, opts BackupVerif
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, 0, 0, runtimef("备份校验", "创建 gpg stdout: %v", err)
+		return nil, 0, 0, runtimef(operation, "创建 gpg stdout: %v", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, 0, 0, runtimef("备份校验", "启动 gpg: %v", err)
+		return nil, 0, 0, runtimef(operation, "启动 gpg: %v", err)
 	}
-	manifest, files, bytes, parseErr := parseBackupStream(stdout)
+	manifest, files, bytes, parseErr := parseBackupStream(stdout, sink)
 	if parseErr != nil {
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
@@ -196,17 +207,17 @@ func verifyEncryptedBackup(ctx context.Context, archive string, opts BackupVerif
 		_ = cmd.Wait()
 		detail := strings.TrimSpace(stderr.String())
 		if detail != "" {
-			return nil, 0, 0, preconditionf("备份校验", "%v（gpg: %s）", parseErr, gpgError(detail))
+			return nil, 0, 0, preconditionf(operation, "%v（gpg: %s）", parseErr, gpgError(detail))
 		}
-		return nil, 0, 0, preconditionf("备份校验", "%v", parseErr)
+		return nil, 0, 0, preconditionf(operation, "%v", parseErr)
 	}
 	if err := cmd.Wait(); err != nil {
-		return nil, 0, 0, preconditionf("备份校验", "gpg 解密失败: %v: %s", err, gpgError(stderr.String()))
+		return nil, 0, 0, preconditionf(operation, "gpg 解密失败: %v: %s", err, gpgError(stderr.String()))
 	}
 	return manifest, files, bytes, nil
 }
 
-func parseBackupStream(r io.Reader) (*backupArchiveManifest, int, int64, error) {
+func parseBackupStream(r io.Reader, sink backupEntrySink) (*backupArchiveManifest, int, int64, error) {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("gzip 头无效: %w", err)
@@ -249,7 +260,12 @@ func parseBackupStream(r io.Reader) (*backupArchiveManifest, int, int64, error) 
 				manifest = parsed
 				continue
 			}
-			n, err := io.Copy(io.Discard, tr)
+			var n int64
+			if sink == nil {
+				n, err = io.Copy(io.Discard, tr)
+			} else {
+				n, err = sink.AddFile(name, header.FileInfo().Mode(), tr)
+			}
 			if err != nil {
 				return nil, 0, 0, fmt.Errorf("读取归档文件 %s: %w", name, err)
 			}
@@ -259,12 +275,22 @@ func parseBackupStream(r io.Reader) (*backupArchiveManifest, int, int64, error) 
 			if name == backupManifestName {
 				return nil, 0, 0, fmt.Errorf("manifest 名称冲突: %s", name)
 			}
+			if sink != nil {
+				if err := sink.AddDir(name, header.FileInfo().Mode()); err != nil {
+					return nil, 0, 0, fmt.Errorf("创建归档目录 %s: %w", name, err)
+				}
+			}
 		case tar.TypeSymlink:
 			if name == backupManifestName {
 				return nil, 0, 0, fmt.Errorf("manifest 名称冲突: %s", name)
 			}
 			if err := validateBackupLink(name, header.Linkname); err != nil {
 				return nil, 0, 0, err
+			}
+			if sink != nil {
+				if err := sink.AddSymlink(name, header.Linkname); err != nil {
+					return nil, 0, 0, fmt.Errorf("记录归档符号链接 %s: %w", name, err)
+				}
 			}
 		default:
 			return nil, 0, 0, fmt.Errorf("归档包含不支持的条目类型 %d: %s", header.Typeflag, name)

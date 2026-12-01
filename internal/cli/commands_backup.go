@@ -1,4 +1,4 @@
-// 本文件实现 neca backup create/verify：GPG 公钥加密备份、sha256 边车与只读校验。
+// 本文件实现 neca backup create/verify/restore：GPG 公钥加密备份、sha256 边车、只读校验与 staging 恢复。
 package cli
 
 import (
@@ -10,22 +10,24 @@ import (
 	"github.com/hyhdsl/neca/internal/core"
 )
 
-// newBackupCommand 构造 neca backup create/verify。
+// newBackupCommand 构造 neca backup create/verify/restore。
 func newBackupCommand() Command {
 	return Command{
 		Name:    "backup",
-		Summary: "创建或校验 GPG 公钥加密备份（backup create|verify）",
+		Summary: "创建、校验或恢复 GPG 公钥加密备份（backup create|verify|restore）",
 		Run: func(env Env) int {
 			if len(env.Args) == 0 {
-				return usageFail(env, "用法: backup create --gpg-recipient 指纹 --out 文件 [--root 目录] [--include 路径列表] [--gpg-homedir 目录]；或 backup verify --archive 文件 [--gpg-homedir 目录]")
+				return usageFail(env, "用法: backup create --gpg-recipient 指纹 --out 文件 [--root 目录] [--include 路径列表] [--gpg-homedir 目录]；backup verify --archive 文件 [--gpg-homedir 目录]；backup restore --archive 文件 --out 目录 [--gpg-homedir 目录]")
 			}
 			switch env.Args[0] {
 			case "create":
 				return runBackupCreate(env)
 			case "verify":
 				return runBackupVerify(env)
+			case "restore":
+				return runBackupRestore(env)
 			default:
-				return usageFail(env, "未知 backup 子命令: %s（可用: create, verify）", env.Args[0])
+				return usageFail(env, "未知 backup 子命令: %s（可用: create, verify, restore）", env.Args[0])
 			}
 		},
 	}
@@ -110,6 +112,38 @@ func runBackupVerify(env Env) int {
 	return ExitOK
 }
 
+func runBackupRestore(env Env) int {
+	opts, err := parseBackupRestoreArgs(env.Args[1:])
+	if err != nil {
+		return usageFail(env, "%v", err)
+	}
+	if err := requireRoot(); err != nil {
+		return fail(env, err)
+	}
+	result, err := core.RestoreBackup(context.Background(), core.BackupRestoreOptions{
+		ArchivePath: opts.ArchivePath, OutPath: opts.OutPath, GPGHome: opts.GPGHome,
+	})
+	if err != nil {
+		return fail(env, err)
+	}
+	if env.JSON {
+		return emitJSON(env, "backup", "", nil, map[string]any{
+			"operation": "restore", "path": result.Path, "outPath": result.OutPath,
+			"files": result.Files, "bytes": result.Bytes, "includes": result.Includes,
+			"manifestCreatedAt": result.ManifestCreatedAt, "checksumPath": result.ChecksumPath,
+			"checksumVerified": result.ChecksumVerified,
+		})
+	}
+	fmt.Fprintf(env.Stdout, "[OK]   备份已恢复到: %s（%d 个文件，%d 字节）\n", result.OutPath, result.Files, result.Bytes)
+	if result.ChecksumVerified {
+		fmt.Fprintf(env.Stdout, "[OK]   sha256 校验和通过: %s\n", result.ChecksumPath)
+	} else if result.ChecksumPath == "" {
+		fmt.Fprintln(env.Stdout, "[INFO] 未找到 .sha256 边车；已校验 GPG/tar/manifest")
+	}
+	fmt.Fprintln(env.Stdout, "[INFO] 恢复目录为独立 staging；确认内容后再替换生产数据")
+	return ExitOK
+}
+
 type backupArgs struct {
 	Root       string
 	OutPath    string
@@ -165,6 +199,47 @@ func parseBackupArgs(args []string) (backupArgs, error) {
 	}
 	if len(parsed.Recipients) == 0 {
 		return backupArgs{}, fmt.Errorf("缺少 --gpg-recipient 公钥指纹")
+	}
+	return parsed, nil
+}
+
+type backupRestoreArgs struct {
+	ArchivePath string
+	OutPath     string
+	GPGHome     string
+}
+
+func parseBackupRestoreArgs(args []string) (backupRestoreArgs, error) {
+	var parsed backupRestoreArgs
+	for index := 0; index < len(args); index++ {
+		switch args[index] {
+		case "--archive":
+			if index+1 >= len(args) {
+				return backupRestoreArgs{}, fmt.Errorf("--archive 缺少文件路径")
+			}
+			parsed.ArchivePath = args[index+1]
+			index++
+		case "--out":
+			if index+1 >= len(args) {
+				return backupRestoreArgs{}, fmt.Errorf("--out 缺少恢复目录")
+			}
+			parsed.OutPath = args[index+1]
+			index++
+		case "--gpg-homedir":
+			if index+1 >= len(args) {
+				return backupRestoreArgs{}, fmt.Errorf("--gpg-homedir 缺少目录")
+			}
+			parsed.GPGHome = args[index+1]
+			index++
+		default:
+			return backupRestoreArgs{}, fmt.Errorf("未知参数: %s（用法: backup restore --archive 文件 --out 目录 [--gpg-homedir 目录]）", args[index])
+		}
+	}
+	if strings.TrimSpace(parsed.ArchivePath) == "" {
+		return backupRestoreArgs{}, fmt.Errorf("缺少 --archive 备份文件路径")
+	}
+	if strings.TrimSpace(parsed.OutPath) == "" {
+		return backupRestoreArgs{}, fmt.Errorf("缺少 --out 恢复目录")
 	}
 	return parsed, nil
 }

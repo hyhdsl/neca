@@ -60,7 +60,9 @@ func (s *coreService) Issue(ctx context.Context, in IssueInput) (*core.Certifica
 	if err != nil {
 		return nil, err
 	}
-	s.audit("issue", in.CN, result)
+	if warning := s.audit("issue", in.CN, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
 	return result, nil
 }
 
@@ -69,7 +71,9 @@ func (s *coreService) Revoke(ctx context.Context, cn string) (*core.CertificateR
 	if err != nil {
 		return nil, err
 	}
-	s.audit("revoke", cn, result)
+	if warning := s.audit("revoke", cn, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
 	return result, nil
 }
 
@@ -78,13 +82,15 @@ func (s *coreService) Trash(ctx context.Context, cn string) (*core.CertificateRe
 	if err != nil {
 		return nil, err
 	}
-	s.audit("trash", cn, result)
+	if warning := s.audit("trash", cn, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
 	return result, nil
 }
 
-func (s *coreService) audit(action, cn string, result *core.CertificateResult) {
+func (s *coreService) audit(action, cn string, result *core.CertificateResult) string {
 	if result == nil {
-		return
+		return ""
 	}
 	outcome := "ok"
 	if result.Already {
@@ -100,5 +106,8 @@ func (s *coreService) audit(action, cn string, result *core.CertificateResult) {
 		Serial:    result.Serial,
 		Result:    outcome,
 	}
-	_ = core.AppendAuditEntry(s.d.Config, req)
+	if err := core.AppendAuditEntry(s.d.Config, req); err != nil {
+		return "审计日志写入失败；业务操作已完成，请检查审计配置"
+	}
+	return ""
 }

@@ -92,4 +92,19 @@ func TestServiceIntegrationTemporaryPKI(t *testing.T) {
 			t.Fatalf("audit missing %s: %s", needle, text)
 		}
 	}
+
+	badAudit := filepath.Join(root, "audit-dir")
+	if err := os.Mkdir(badAudit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if svc, ok := service.(*coreService); ok {
+		svc.d.Config.AuditFile = badAudit
+		failedAudit, err := service.Issue(ctx, IssueInput{CN: "AUDITFAIL", Days: 30, Platforms: []string{"windows"}, Installers: "none", P12Profile: "modern"})
+		if err != nil {
+			t.Fatalf("issue with unwritable audit: %v", err)
+		}
+		if len(failedAudit.Warnings) == 0 || !strings.Contains(strings.Join(failedAudit.Warnings, "\n"), "审计日志写入失败") {
+			t.Fatalf("expected audit warning, got %+v", failedAudit.Warnings)
+		}
+	}
 }

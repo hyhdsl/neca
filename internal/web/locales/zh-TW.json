@@ -282,6 +282,8 @@
   "web.downloads.created": "建立",
   "web.downloads.expires": "過期",
   "web.downloads.sha": "SHA-256",
+  "web.downloads.signer": "簽章者",
+  "web.downloads.signature": "簽章",
   "web.downloads.download": "下載",
   "web.downloads.empty": "下載目錄為空。CLI 產生 zip 後會顯示在這裡；預設 30 分鐘後過期。",
   "web.new.title": "簽發新憑證",

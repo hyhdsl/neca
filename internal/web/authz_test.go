@@ -28,6 +28,7 @@ func TestRequiredCapabilityMapping(t *testing.T) {
 		{http.MethodGet, "/api/v1/capabilities", capView},
 		{http.MethodGet, "/downloads", capDownload},
 		{http.MethodGet, "/api/v1/downloads/abc", capDownload},
+		{http.MethodGet, "/api/v1/downloads/abc/signature", capDownload},
 		{http.MethodGet, "/export/issued.csv", capDownload},
 		{http.MethodGet, "/api/v1/export/revoked.csv", capDownload},
 		{http.MethodGet, "/settings", capAdmin},

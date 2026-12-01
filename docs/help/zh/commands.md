@@ -290,7 +290,7 @@ neca cert package alice --zip --gpg-signer <签名密钥指纹> [--gpg-homedir <
 
 - `--gpg-signer` 需要同时使用 `--zip`；只接受 16–64 位十六进制指纹，私钥由本机 `gpg-agent` 使用。
 - 成功后生成 `<zip>.asc`，并用本机公钥自校验签名者指纹；失败会删除本次 zip。
-- 签名不提供加密；公钥和指纹应通过独立渠道发布。当前 Web 下载页不提供 `.asc` 入口。
+- 签名不提供加密；公钥和指纹应通过独立渠道发布。Web 下载页会显示签名者指纹并提供 `.asc` 下载，但不能替代独立公钥分发。
 
 ### cert import
 

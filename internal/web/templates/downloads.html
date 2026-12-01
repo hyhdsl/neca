@@ -4,7 +4,7 @@
   {{if .Downloads}}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>{{.T "web.downloads.cn"}}</th><th>{{.T "web.downloads.size"}}</th><th>{{.T "web.downloads.created"}}</th><th>{{.T "web.downloads.expires"}}</th><th>{{.T "web.downloads.sha"}}</th><th>{{.T "web.table.action"}}</th></tr></thead>
+      <thead><tr><th>{{.T "web.downloads.cn"}}</th><th>{{.T "web.downloads.size"}}</th><th>{{.T "web.downloads.created"}}</th><th>{{.T "web.downloads.expires"}}</th><th>{{.T "web.downloads.sha"}}</th><th>{{.T "web.downloads.signer"}}</th><th>{{.T "web.table.action"}}</th></tr></thead>
       <tbody>
       {{range .Downloads}}
         <tr>
@@ -13,7 +13,11 @@
           <td>{{formatTime .CreatedAt}}</td>
           <td>{{formatTime .ExpiresAt}}</td>
           <td class="mono wrap">{{.SHA256}}</td>
-          <td><a class="button secondary" href="/api/v1/downloads/{{.ID}}" data-testid="download-link">{{$.T "web.downloads.download"}}</a></td>
+          <td class="mono wrap">{{if .SignerFingerprint}}{{.SignerFingerprint}}{{else}}-{{end}}</td>
+          <td>
+            <a class="button secondary" href="/api/v1/downloads/{{.ID}}" data-testid="download-link">{{$.T "web.downloads.download"}}</a>
+            {{if .SignatureID}}<a class="button secondary" href="/api/v1/downloads/{{.SignatureID}}/signature" data-testid="download-signature-link">{{$.T "web.downloads.signature"}}</a>{{end}}
+          </td>
         </tr>
       {{end}}
       </tbody>

@@ -458,14 +458,14 @@ func (m Model) listView() string {
 	if end > len(m.result.Certs) {
 		end = len(m.result.Certs)
 	}
-	fmt.Fprintf(&b, "  %-30s %-8s %-20s %-16s\n", "CN", "状态", "到期", "序列号")
+	fmt.Fprintf(&b, "  %s %s %s %s\n", pad("CN", 30), pad("状态", 8), pad("到期", 20), pad("序列号", 16))
 	for i := m.listOffset; i < end; i++ {
 		c := m.result.Certs[i]
 		marker := " "
 		if i == m.selected {
 			marker = ">"
 		}
-		fmt.Fprintf(&b, "%s %-30s %-8s %-20s %-16s\n", marker, cut(clean(c.CN), 30), c.Status, cut(clean(c.Expires), 20), cut(c.Serial, 16))
+		fmt.Fprintf(&b, "%s %s %s %s %s\n", marker, pad(cut(clean(c.CN), 30), 30), pad(c.Status, 8), pad(cut(clean(c.Expires), 20), 20), pad(cut(c.Serial, 16), 16))
 	}
 	fmt.Fprintf(&b, "\n第 %d–%d 条 / 共 %d 条\n", m.listOffset+1, end, len(m.result.Certs))
 	b.WriteString(m.footer("[Enter] 详情  [j/k] 移动  [PgUp/PgDn] 翻页  [Esc] 返回"))
@@ -543,6 +543,13 @@ func cleanErr(err error) string {
 		return ""
 	}
 	return clean(err.Error())
+}
+
+func pad(s string, width int) string {
+	if current := runewidth.StringWidth(s); current < width {
+		return s + strings.Repeat(" ", width-current)
+	}
+	return s
 }
 
 func cut(s string, n int) string {

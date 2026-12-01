@@ -10,6 +10,12 @@ func TestCleanStripsTerminalControls(t *testing.T) {
 	}
 }
 
+func TestPadUsesDisplayWidth(t *testing.T) {
+	if got := pad("中文", 6); got != "中文  " {
+		t.Fatalf("pad display width = %q", got)
+	}
+}
+
 func TestCutUsesDisplayWidth(t *testing.T) {
 	if got := cut("中文证书", 3); got != "中…" {
 		t.Fatalf("cut display width = %q", got)

@@ -49,4 +49,5 @@ run_tui() {
 }
 run_tui 24 80 xterm-256color
 run_tui 40 120 screen-256color
-printf 'tui pty smoke ok (xterm/screen; 80x24/120x40)\n'
+python3 scripts/tui-pty-resize.py
+printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize)\n'

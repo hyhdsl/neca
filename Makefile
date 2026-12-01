@@ -53,7 +53,8 @@ build-tui: ## 交叉编译 necat TUI（linux/amd64、linux/arm64）
 	@mkdir -p $(DIST)
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat-linux-amd64 ./cmd/necat
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat-linux-arm64 ./cmd/necat
-	@echo "[OK]   构建完成：$(DIST)/necat-linux-amd64，$(DIST)/necat-linux-arm64"
+	install -m 0755 scripts/install-necat.sh $(DIST)/install-necat.sh
+	@echo "[OK]   构建完成：$(DIST)/necat-linux-amd64，$(DIST)/necat-linux-arm64，$(DIST)/install-necat.sh"
 
 build-lite: ## 交叉编译 lite CLI（linux/amd64、linux/arm64）
 	@mkdir -p $(DIST)

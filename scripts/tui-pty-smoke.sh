@@ -40,7 +40,12 @@ go build -o /tmp/neca-tui-smoke ./cmd/neca
 go build -o /usr/local/libexec/neca/necat ./cmd/necat
 install -m 0755 /tmp/neca-tui-smoke /usr/local/bin/neca
 
-out=$((sleep 1; printf '\r'; sleep 1; printf q) | script -qec "/usr/local/bin/neca tui" /dev/null)
-printf '%s' "$out" | grep -q 'TMP01'
-printf '%s' "$out" | grep -q 'TMP03'
-printf 'tui pty smoke ok\n'
+run_tui() {
+  local rows="$1" cols="$2" out
+  out=$((sleep 1; printf '\r'; sleep 1; printf q) | script -qec "stty rows $rows cols $cols; exec /usr/local/bin/neca tui" /dev/null)
+  printf '%s' "$out" | grep -q 'TMP01'
+  printf '%s' "$out" | grep -q 'TMP03'
+}
+run_tui 24 80
+run_tui 40 120
+printf 'tui pty smoke ok (80x24, 120x40)\n'

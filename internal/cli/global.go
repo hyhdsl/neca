@@ -97,7 +97,7 @@ func isWriteCommand(name string, args []string) bool {
 		}
 		return false
 	case "backup":
-		return len(args) > 0 && args[0] == "create"
+		return len(args) > 0 && (args[0] == "create" || args[0] == "restore")
 	case "pki":
 		if len(args) == 0 {
 			return false

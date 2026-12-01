@@ -61,12 +61,14 @@ M6 的只读查询和签名 Cookie 会话不需要数据库；索引仍是 `inde
 
 ## 如何备份？
 
+使用 `neca backup create` 生成 GPG 公钥加密备份（需要 root；私钥不应放在生产服务器）：
+
 ~~~bash
-tar -C /opt/ipsec -czf /root/ipsec-backup-$(date +%Y%m%d-%H%M%S).tar.gz \
-  pki clients swanctl neca.json web-secrets
+neca backup create --gpg-recipient <接收者指纹> \
+  --out /root/neca-backup-$(date +%Y%m%d-%H%M%S).tar.gz.gpg
 ~~~
 
-备份含 CA 私钥，必须加密并限制访问。
+命令默认包含 `config`、`pki`、`clients`、`downloads`、`swanctl`、`web-secrets` 等，成功后生成 `.sha256` 边车。完整校验与恢复说明见 [部署与日常运维](operations.md#备份)。
 
 ## 旧 bash 脚本还能用吗？
 

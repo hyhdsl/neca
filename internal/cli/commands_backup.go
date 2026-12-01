@@ -1,4 +1,4 @@
-// 本文件实现 neca backup create：GPG 公钥加密的完整备份。
+// 本文件实现 neca backup create/verify：GPG 公钥加密备份、sha256 边车与只读校验。
 package cli
 
 import (
@@ -10,55 +10,107 @@ import (
 	"github.com/hyhdsl/neca/internal/core"
 )
 
-// newBackupCommand 构造 neca backup create。
+// newBackupCommand 构造 neca backup create/verify。
 func newBackupCommand() Command {
 	return Command{
 		Name:    "backup",
-		Summary: "创建 GPG 公钥加密备份（backup create）",
+		Summary: "创建或校验 GPG 公钥加密备份（backup create|verify）",
 		Run: func(env Env) int {
 			if len(env.Args) == 0 {
-				return usageFail(env, "用法: backup create --gpg-recipient 指纹 --out 文件 [--root 目录] [--include 路径列表] [--gpg-homedir 目录]")
+				return usageFail(env, "用法: backup create --gpg-recipient 指纹 --out 文件 [--root 目录] [--include 路径列表] [--gpg-homedir 目录]；或 backup verify --archive 文件 [--gpg-homedir 目录]")
 			}
-			if env.Args[0] != "create" {
-				return usageFail(env, "未知 backup 子命令: %s（可用: create）", env.Args[0])
+			switch env.Args[0] {
+			case "create":
+				return runBackupCreate(env)
+			case "verify":
+				return runBackupVerify(env)
+			default:
+				return usageFail(env, "未知 backup 子命令: %s（可用: create, verify）", env.Args[0])
 			}
-			opts, err := parseBackupArgs(env.Args[1:])
-			if err != nil {
-				return usageFail(env, "%v", err)
-			}
-			if err := requireRoot(); err != nil {
-				return fail(env, err)
-			}
-			deps, err := newCoreDeps()
-			if err != nil {
-				return fail(env, err)
-			}
-			root := opts.Root
-			if root == "" {
-				root = filepath.Dir(deps.cfg.PKIDir)
-			}
-			result, err := core.CreateBackup(context.Background(), core.BackupOptions{
-				Root: root, Includes: opts.Includes, OutPath: opts.OutPath,
-				GPG: core.GPGEncryptOptions{Recipients: opts.Recipients, HomeDir: opts.GPGHome},
-			})
-			if err != nil {
-				auditWrite(env, deps, "backup", "", "", "error")
-				return fail(env, err)
-			}
-			auditWrite(env, deps, "backup", "", "", "ok")
-			if env.JSON {
-				return emitJSON(env, "backup", "", nil, map[string]any{
-					"path": result.Path, "files": result.Files, "bytes": result.Bytes,
-					"includes": result.Includes, "skipped": result.Skipped, "encrypted": true,
-				})
-			}
-			fmt.Fprintf(env.Stdout, "[OK]   已创建 GPG 公钥加密备份: %s（%d 个文件，%d 字节）\n", result.Path, result.Files, result.Bytes)
-			for _, skipped := range result.Skipped {
-				fmt.Fprintf(env.Stderr, "[WARN] 跳过不存在的路径: %s\n", skipped)
-			}
-			return ExitOK
 		},
 	}
+}
+
+func runBackupCreate(env Env) int {
+	opts, err := parseBackupArgs(env.Args[1:])
+	if err != nil {
+		return usageFail(env, "%v", err)
+	}
+	if err := requireRoot(); err != nil {
+		return fail(env, err)
+	}
+	deps, err := newCoreDeps()
+	if err != nil {
+		return fail(env, err)
+	}
+	root := opts.Root
+	if root == "" {
+		root = filepath.Dir(deps.cfg.PKIDir)
+	}
+	result, err := core.CreateBackup(context.Background(), core.BackupOptions{
+		Root: root, Includes: opts.Includes, OutPath: opts.OutPath,
+		GPG: core.GPGEncryptOptions{Recipients: opts.Recipients, HomeDir: opts.GPGHome},
+	})
+	if err != nil {
+		auditWrite(env, deps, "backup", "", "", "error")
+		return fail(env, err)
+	}
+	var warnings []string
+	checksumPath, checksum, sidecarErr := core.WriteSHA256Sidecar(result.Path)
+	if sidecarErr != nil {
+		warnings = append(warnings, "sha256 边车写入失败: "+sidecarErr.Error())
+		fmt.Fprintf(env.Stderr, "[WARN] sha256 边车写入失败: %v\n", sidecarErr)
+	}
+	auditWrite(env, deps, "backup", "", "", "ok")
+	if env.JSON {
+		data := map[string]any{
+			"operation": "create", "path": result.Path, "files": result.Files, "bytes": result.Bytes,
+			"includes": result.Includes, "skipped": result.Skipped, "encrypted": true,
+			"checksumPath": checksumPath, "sha256": checksum,
+		}
+		return emitJSON(env, "backup", "", warnings, data)
+	}
+	fmt.Fprintf(env.Stdout, "[OK]   已创建 GPG 公钥加密备份: %s（%d 个文件，%d 字节）\n", result.Path, result.Files, result.Bytes)
+	if checksumPath != "" {
+		fmt.Fprintf(env.Stdout, "[OK]   sha256 边车: %s\n", checksumPath)
+	}
+	for _, skipped := range result.Skipped {
+		fmt.Fprintf(env.Stderr, "[WARN] 跳过不存在的路径: %s\n", skipped)
+	}
+	return ExitOK
+}
+
+func runBackupVerify(env Env) int {
+	opts, err := parseBackupVerifyArgs(env.Args[1:])
+	if err != nil {
+		return usageFail(env, "%v", err)
+	}
+	if err := requireRoot(); err != nil {
+		return fail(env, err)
+	}
+	result, err := core.VerifyBackup(context.Background(), core.BackupVerifyOptions{
+		ArchivePath: opts.ArchivePath, GPGHome: opts.GPGHome,
+	})
+	if err != nil {
+		return fail(env, err)
+	}
+	if deps, depErr := newCoreDeps(); depErr == nil {
+		auditWrite(env, deps, "backup", "", "", "ok")
+	}
+	if env.JSON {
+		return emitJSON(env, "backup", "", nil, map[string]any{
+			"operation": "verify", "path": result.Path, "files": result.Files, "bytes": result.Bytes,
+			"includes": result.Includes, "manifestCreatedAt": result.ManifestCreatedAt,
+			"checksumPath": result.ChecksumPath, "checksumVerified": result.ChecksumVerified,
+		})
+	}
+	fmt.Fprintf(env.Stdout, "[OK]   备份校验通过: %s（%d 个文件，%d 字节，解压后）\n", result.Path, result.Files, result.Bytes)
+	if result.ChecksumVerified {
+		fmt.Fprintf(env.Stdout, "[OK]   sha256 校验和通过: %s\n", result.ChecksumPath)
+	} else if result.ChecksumPath == "" {
+		fmt.Fprintln(env.Stdout, "[INFO] 未找到 .sha256 边车；已校验 GPG/tar/manifest")
+	}
+	return ExitOK
 }
 
 type backupArgs struct {
@@ -116,6 +168,37 @@ func parseBackupArgs(args []string) (backupArgs, error) {
 	}
 	if len(parsed.Recipients) == 0 {
 		return backupArgs{}, fmt.Errorf("缺少 --gpg-recipient 公钥指纹")
+	}
+	return parsed, nil
+}
+
+type backupVerifyArgs struct {
+	ArchivePath string
+	GPGHome     string
+}
+
+func parseBackupVerifyArgs(args []string) (backupVerifyArgs, error) {
+	var parsed backupVerifyArgs
+	for index := 0; index < len(args); index++ {
+		switch args[index] {
+		case "--archive":
+			if index+1 >= len(args) {
+				return backupVerifyArgs{}, fmt.Errorf("--archive 缺少文件路径")
+			}
+			parsed.ArchivePath = args[index+1]
+			index++
+		case "--gpg-homedir":
+			if index+1 >= len(args) {
+				return backupVerifyArgs{}, fmt.Errorf("--gpg-homedir 缺少目录")
+			}
+			parsed.GPGHome = args[index+1]
+			index++
+		default:
+			return backupVerifyArgs{}, fmt.Errorf("未知参数: %s（用法: backup verify --archive 文件 [--gpg-homedir 目录]）", args[index])
+		}
+	}
+	if strings.TrimSpace(parsed.ArchivePath) == "" {
+		return backupVerifyArgs{}, fmt.Errorf("缺少 --archive 备份文件路径")
 	}
 	return parsed, nil
 }

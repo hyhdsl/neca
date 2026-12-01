@@ -1,6 +1,6 @@
 # 子命令参考
 
-> 适用于 **neca v1.7.0**。本文覆盖全部内置子命令、参数、交互确认与退出码。
+> 适用于 **neca v2.0.0**。本文覆盖全部内置子命令、参数、交互确认与退出码。
 > 全局开关可放在命令任意位置；在任一命令后加 `--help` 可查看该层用法。
 > 写操作建议先加 `--dry-run`，确认输出后再实际执行。
 
@@ -35,7 +35,7 @@ neca --actor alice cert revoke TMP01
 - `--target` 记录操作对象（资产、租户或网关标识），写入审计 `detail.target`；证书操作仍优先使用序列号作为证书目标。
 - 审计 JSONL 同时记录 `detail.os_user`、`detail.root`、`detail.actor_explicit`，可区分登录身份、实际执行身份与 root 提权。
 
-**root 边界**：只有 `neca web readonly on|off`、`neca web idle-timeout <时长>`、`neca web export on|off`、`neca web lock`、`neca web lockdown` 与 `neca pass`（necap 因素管理）要求 root。证书签发、吊销、解除吊销、删除、导入导出与回收站操作都不要求 root；以 root 执行时审计会标记 `detail.root=true`，请配合 `--actor` 保留真实责任人，不要用 root 日常签发证书。
+**root 边界**：只有 `neca web readonly on|off`、`neca web idle-timeout <时长>`、`neca web export on|off`、`neca web lock`、`neca web lockdown`、`neca backup create|verify` 与 `neca pass`（necap 因素管理）要求 root。证书签发、吊销、解除吊销、删除、导入导出与回收站操作都不要求 root；以 root 执行时审计会标记 `detail.root=true`，请配合 `--actor` 保留真实责任人，不要用 root 日常签发证书。
 
 ## 顶层命令
 
@@ -68,6 +68,34 @@ neca completion powershell | Out-String | Invoke-Expression
 ~~~
 
 生成 bash、zsh、fish、PowerShell 补全脚本，输出到 stdout，不修改 shell 配置。补全覆盖顶层命令、命名空间子命令、别名与主要开关；PowerShell 也可使用简写 `pwsh`。持久安装时按所用 shell 的补全目录保存脚本即可。
+
+## backup
+
+备份命令需要 root；只处理本机数据目录，不通过 Web/helper 暴露。
+
+### backup create
+
+~~~bash
+neca backup create --gpg-recipient <接收者指纹> \
+  --out /root/neca-backup-$(date +%Y%m%d-%H%M%S).tar.gz.gpg
+neca backup create --root /opt/ipsec --include pki,clients --gpg-recipient <指纹> --out <文件>
+~~~
+
+- `--gpg-recipient` 可重复；只接受 16–64 位十六进制指纹，不接受模糊 uid。
+- 默认包含 `config`、`pki`、`clients`、`downloads`、`swanctl`、`web-secrets` 等；缺失的可选项跳过，默认模式要求 `pki/ca.key`。
+- 成功后生成 `<归档>.sha256`；边车写入失败会显示 WARN，不回滚已生成的加密归档。
+- 输出为 GPG 公钥加密的 `tar.gz.gpg`；不会写出明文 tar。
+
+### backup verify
+
+~~~bash
+neca backup verify --archive /root/neca-backup-<时间>.tar.gz.gpg
+neca backup verify --archive <文件> --gpg-homedir <目录> --json
+~~~
+
+- 只读校验：可选 `.sha256`、GPG 解密、gzip/tar、manifest、归档路径与符号链接安全；不恢复文件，不写出明文。
+- 需要私钥；未找到 `.sha256` 时仍执行结构校验，结果中 `checksumVerified=false`。
+- 失败返回非零退出码：用法错误 1、运行期失败 2、前置条件不满足 3。
 
 ## config
 

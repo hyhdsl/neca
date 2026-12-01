@@ -128,12 +128,14 @@ neca trash restore <ID>
 neca trash purge <ID>
 ~~~
 
-`trash purge` 需要一次 Y/N（默认 N）；后台自动化可用 `--yes`。保留期由 `trash.retention` 配置（默认 0=不限时），可用 `neca trash purge --expired` 清理过期条目。不再输入 `PURGE <CN>`，也不承诺 SSD/快照/备份上的安全擦除。清理前先备份：
+`trash purge` 需要一次 Y/N（默认 N）；后台自动化可用 `--yes`。保留期由 `trash.retention` 配置（默认 0=不限时），可用 `neca trash purge --expired` 清理过期条目。不再输入 `PURGE <CN>`，也不承诺 SSD/快照/备份上的安全擦除。清理前先创建加密备份：
 
 ~~~bash
-tar -C /opt/ipsec -czf /root/ipsec-before-trash-$(date +%Y%m%d-%H%M%S).tar.gz \
-  pki clients
+neca backup create --include pki,clients --gpg-recipient <接收者指纹> \
+  --out /root/neca-before-trash-$(date +%Y%m%d-%H%M%S).tar.gz.gpg
 ~~~
+
+命令需要 root，并在成功后生成 `.sha256` 边车；校验与恢复见 [部署与日常运维](operations.md#备份)。
 
 ## 平台包
 

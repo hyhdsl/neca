@@ -1,7 +1,27 @@
-// 本文件测试 backup create 参数解析。
+// 本文件测试 backup create/verify 参数解析。
 package cli
 
 import "testing"
+
+func TestParseBackupVerifyArgs(t *testing.T) {
+	parsed, err := parseBackupVerifyArgs([]string{"--archive", "/root/backup.tar.gz.gpg", "--gpg-homedir", "/root/.gnupg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.ArchivePath != "/root/backup.tar.gz.gpg" || parsed.GPGHome != "/root/.gnupg" {
+		t.Fatalf("parsed = %+v", parsed)
+	}
+	for _, args := range [][]string{
+		{},
+		{"--archive"},
+		{"--archive", "/x", "extra"},
+		{"--gpg-homedir", "/root/.gnupg"},
+	} {
+		if _, err := parseBackupVerifyArgs(args); err == nil {
+			t.Fatalf("args %v should fail", args)
+		}
+	}
+}
 
 func TestParseBackupArgs(t *testing.T) {
 	const fpr = "0123456789ABCDEF0123456789ABCDEF01234567"

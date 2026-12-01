@@ -21,6 +21,7 @@ var helpTexts = map[string]string{
 	"cert package":        "help.cert.package",
 	"backup":              "help.backup",
 	"backup create":       "help.backup.create",
+	"backup verify":       "help.backup.verify",
 	"pki":                 "help.pki",
 	"pki index":           "help.pki.index",
 	"pki index sync":      "help.pki.index.sync",

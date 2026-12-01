@@ -176,15 +176,13 @@ neca doctor
 升级前备份：
 
 ~~~bash
-umask 077
-tar -C /opt/ipsec -czf - config pki clients downloads swanctl web-secrets \
-  docker-compose.neca.yml .env neca.env \
-  | gpg --symmetric --cipher-algo AES256 \
-      --output /root/ipsec-backup-$(date +%Y%m%d-%H%M%S).tar.gz.gpg
+neca backup create --gpg-recipient <接收者指纹> \
+  --out /root/neca-backup-$(date +%Y%m%d-%H%M%S).tar.gz.gpg
+neca backup verify --archive /root/neca-backup-<时间>.tar.gz.gpg
 ~~~
 
-GPG 口令不要写入命令、Git 或普通文档；恢复与更多细节见
-[部署与日常运维](operations.md#备份与恢复)。
+命令需要 root；默认包含 `config`、`pki`、`clients`、`downloads`、`swanctl`、`web-secrets` 等，并在成功后生成 `.sha256` 边车。验证需要私钥，恢复与更多细节见
+[部署与日常运维](operations.md#备份)。
 
 Docker 方式：更新 compose 中的镜像标签后执行：
 

@@ -19,7 +19,7 @@ var completionGlobalFlags = []string{
 // completionSubcommands 是各命名空间的直接子命令；只列出实际存在的命令。
 var completionSubcommands = map[string][]string{
 	"cert":       {"list", "expiring", "verify", "issue", "reissue", "revoke", "unrevoke", "trash", "export", "platform", "package", "import"},
-	"backup":     {"create"},
+	"backup":     {"create", "verify"},
 	"pki":        {"index", "downloads"},
 	"trash":      {"list", "restore", "purge"},
 	"config":     {"init", "show", "validate", "export-env", "migrate", "path"},
@@ -51,6 +51,7 @@ var completionFlags = map[string][]string{
 	"cert unrevoke":     {"--no-reload"},
 	"cert export":       {"--out", "--gpg-recipient", "--gpg-homedir"},
 	"backup create":     {"--root", "--out", "--include", "--gpg-recipient", "--gpg-homedir"},
+	"backup verify":     {"--archive", "--gpg-homedir"},
 	"cert platform":     {"--platforms", "--installers", "--zip", "--no-reload"},
 	"cert package":      {"--platforms", "--installers", "--p12-profile", "--zip", "--no-reload"},
 	"cert import":       {"--p12", "--password-file", "--cert", "--key", "--key-password-file", "--platforms", "--installers", "--p12-profile", "--allow-expired", "--zip"},
@@ -63,7 +64,7 @@ var completionFlags = map[string][]string{
 
 var completionFlagPaths = []string{
 	"cert", "cert expiring", "cert issue", "cert reissue", "cert revoke", "cert unrevoke",
-	"cert export", "cert platform", "cert package", "backup create", "pki downloads", "trash purge", "config init",
+	"cert export", "cert platform", "cert package", "backup create", "backup verify", "pki downloads", "trash purge", "config init",
 }
 
 var completionNestedPaths = []string{

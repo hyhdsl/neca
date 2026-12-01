@@ -29,23 +29,29 @@ docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web --profile web
 
 ## 备份
 
-至少备份：
+v2.0.0 起使用 `neca backup create` 创建 GPG 公钥加密备份；备份私钥不应放在生产服务器：
 
 ~~~bash
-umask 077
-tar -C /opt/ipsec -czf - config pki clients downloads swanctl web-secrets \
-  docker-compose.neca.yml .env neca.env \
-  | gpg --symmetric --cipher-algo AES256 \
-      --output /root/ipsec-backup-$(date +%Y%m%d-%H%M%S).tar.gz.gpg
-sha256sum /root/ipsec-backup-*.tar.gz.gpg
+neca backup create \
+  --gpg-recipient <接收者指纹> \
+  --out /root/neca-backup-$(date +%Y%m%d-%H%M%S).tar.gz.gpg
 ~~~
 
-GPG 会交互式读取口令；不要把口令写进命令、Git 或普通文档。口令应存入密码管理器，
-备份文件至少保留一份在异机。解密验证：
+- 命令需要 root；`--gpg-recipient` 只接受已导入公钥的指纹（16–64 位十六进制），不接受模糊 uid。
+- 默认备份 `config`、`pki`、`clients`、`downloads`、`swanctl`、`web-secrets` 等；可用 `--root` 与 `--include` 调整。
+- 成功后在归档旁生成 `<归档>.sha256`。若边车写入失败会显示 WARN，但不会删除已生成的加密归档。
+- 备份文件至少保留一份在异机；不要把归档、私钥或口令上传到公开仓库、公开网盘或 CI artifact。
+
+在持有私钥的受控管理终端校验（`backup verify` 需要 root，且只读、不恢复文件）：
 
 ~~~bash
-gpg --decrypt /root/ipsec-backup-<时间>.tar.gz.gpg | tar -tzf - >/dev/null
+neca backup verify --archive /root/neca-backup-<时间>.tar.gz.gpg
+(cd /root && sha256sum -c neca-backup-<时间>.tar.gz.gpg.sha256)
 ~~~
+
+- `backup verify` 校验可选 `.sha256`、GPG 解密、gzip/tar、manifest 以及归档路径/符号链接安全；不会写出明文文件。
+- 未找到 `.sha256` 时仍执行 GPG/tar/manifest 结构校验；`sha256sum -c` 需要边车存在。
+- 验证需要私钥/私钥卡；不要把私钥复制到生产服务器。私钥、口令和恢复材料应存入密码管理器或离线介质。
 
 备份包含 CA 私钥与 Web 会话密钥，必须按最高敏感级别保护：
 

@@ -188,6 +188,9 @@ func writeBackupTree(ctx context.Context, tw *tar.Writer, root, rel string) (int
 			return err
 		}
 		name := filepath.ToSlash(archiveRel)
+		if _, err := normalizeBackupEntryName(name); err != nil {
+			return fmt.Errorf("备份路径名不安全: %w", err)
+		}
 		if name == backupManifestName {
 			return fmt.Errorf("备份路径与保留名称冲突: %s", name)
 		}
@@ -196,6 +199,9 @@ func writeBackupTree(ctx context.Context, tw *tar.Writer, root, rel string) (int
 			link, err = os.Readlink(path)
 			if err != nil {
 				return err
+			}
+			if err := validateBackupLink(name, link); err != nil {
+				return fmt.Errorf("不安全符号链接: %w", err)
 			}
 		} else if !info.Mode().IsRegular() && !info.IsDir() {
 			return nil

@@ -52,12 +52,16 @@ func NormalizeGPGRecipients(values []string) ([]string, error) {
 }
 
 func gpgExecutable(executable string) (string, error) {
+	return gpgExecutableFor(executable, "GPG 加密")
+}
+
+func gpgExecutableFor(executable, operation string) (string, error) {
 	if strings.TrimSpace(executable) == "" {
 		executable = "gpg"
 	}
 	path, err := exec.LookPath(executable)
 	if err != nil {
-		return "", preconditionf("GPG 加密", "找不到 gpg（%s）；请先安装 GnuPG", executable)
+		return "", preconditionf(operation, "找不到 gpg（%s）；请先安装 GnuPG", executable)
 	}
 	return path, nil
 }
@@ -78,16 +82,20 @@ func gpgEnvironment(home string) []string {
 }
 
 func normalizeGPGHome(home string) (string, error) {
+	return normalizeGPGHomeFor(home, "GPG 加密")
+}
+
+func normalizeGPGHomeFor(home, operation string) (string, error) {
 	if strings.TrimSpace(home) == "" {
 		return "", nil
 	}
 	abs, err := filepath.Abs(home)
 	if err != nil {
-		return "", usagef("GPG 加密", "GPG home 路径无效: %v", err)
+		return "", usagef(operation, "GPG home 路径无效: %v", err)
 	}
 	info, err := os.Stat(abs)
 	if err != nil || !info.IsDir() {
-		return "", usagef("GPG 加密", "GPG home 不存在或不是目录: %s", abs)
+		return "", usagef(operation, "GPG home 不存在或不是目录: %s", abs)
 	}
 	return abs, nil
 }

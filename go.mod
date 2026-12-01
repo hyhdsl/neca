@@ -14,7 +14,7 @@ module github.com/hyhdsl/neca
 go 1.26.11
 
 require (
-	github.com/fxamacker/cbor/v2 v2.9.4
+	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/go-webauthn/webauthn v0.18.2
 	golang.org/x/crypto v0.59.0
 	golang.org/x/text v0.44.0

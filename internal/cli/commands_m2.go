@@ -411,13 +411,17 @@ func newPlatformCommand() Command {
 func newPackageCommand() Command {
 	return Command{
 		Name:    "package",
-		Summary: "从现有证书重建平台包（可选 zip）",
+		Summary: "从现有证书重建平台包（可选 zip 与 GPG 签名）",
 		Run: func(env Env) int {
 			pos, values, bools, err := parseFlags(env.Args,
-				[]string{"platforms", "installers", "p12-profile"},
+				[]string{"platforms", "installers", "p12-profile", "gpg-signer", "gpg-homedir"},
 				[]string{"zip", "no-reload"})
 			if err != nil || len(pos) != 1 {
-				return usageFail(env, "用法: package <CN> [--platforms ...] [--installers ...] [--zip]")
+				return usageFail(env, "用法: package <CN> [--platforms ...] [--installers ...] [--zip [--gpg-signer 指纹 --gpg-homedir 目录]]")
+			}
+			signer, err := packageSigner(values["gpg-signer"], values["gpg-homedir"], bools["zip"])
+			if err != nil {
+				return usageFail(env, "%v", err)
 			}
 			deps, err := newCoreDeps()
 			if err != nil {
@@ -435,18 +439,27 @@ func newPackageCommand() Command {
 			if err != nil {
 				return fail(env, err)
 			}
-			auditWrite(env, deps, "package", pos[0], "", "ok")
 			if env.JSON {
-				return emitJSON(env, "package", pos[0], result.Warnings, map[string]any{"platforms": result.Platforms, "messages": result.Messages})
+				data := map[string]any{"platforms": result.Platforms, "messages": result.Messages}
+				if bools["zip"] {
+					entry, err := createZipSigned(env, deps.cfg, pos[0], result.Platforms, signer)
+					if err != nil {
+						return fail(env, err)
+					}
+					data["zip"] = downloadEntryJSON(entry)
+				}
+				auditWrite(env, deps, "package", pos[0], "", "ok")
+				return emitJSON(env, "package", pos[0], result.Warnings, data)
 			}
 			renderMessages(env, result.Messages)
 			renderWarnings(env, result.Warnings)
 			fmt.Fprintf(env.Stdout, "[OK]   平台包已生成: %s\n", strings.Join(result.Platforms, ","))
 			if bools["zip"] {
-				if err := createZip(env, deps.cfg, pos[0], result.Platforms); err != nil {
+				if _, err := createZipSigned(env, deps.cfg, pos[0], result.Platforms, signer); err != nil {
 					return fail(env, err)
 				}
 			}
+			auditWrite(env, deps, "package", pos[0], "", "ok")
 			return ExitOK
 		},
 	}
@@ -500,12 +513,56 @@ func newDownloadsCommand() Command {
 	}
 }
 
-// createZip 生成下载 zip 并输出路径/有效期。
-func createZip(env Env, cfg *core.Config, cn string, platforms []string) error {
-	entry, err := core.CreateDownloadZip(cfg, cn, platforms)
-	if err != nil {
-		return err
+// packageSigner 校验 package 的 GPG 签名参数组合。
+func packageSigner(rawSigner, rawHome string, zip bool) (*core.GPGSignOptions, error) {
+	signer := strings.TrimSpace(rawSigner)
+	home := strings.TrimSpace(rawHome)
+	if signer == "" {
+		if home != "" {
+			return nil, fmt.Errorf("--gpg-homedir 需要 --gpg-signer")
+		}
+		return nil, nil
 	}
-	fmt.Fprintf(env.Stdout, "[OK]   zip: %s（有效期至 %s）\n", entry.Path, entry.ExpiresAt.Format(time.RFC3339))
-	return nil
+	if !zip {
+		return nil, fmt.Errorf("--gpg-signer 需要 --zip")
+	}
+	normalized, err := core.NormalizeGPGSigner(signer)
+	if err != nil {
+		return nil, err
+	}
+	return &core.GPGSignOptions{Signer: normalized, HomeDir: home}, nil
+}
+
+// downloadEntryJSON 返回下载条目的稳定 JSON 结构；旧调用方无需感知签名字段。
+func downloadEntryJSON(entry *core.DownloadEntry) map[string]any {
+	data := map[string]any{
+		"path": entry.Path, "expiresAt": entry.ExpiresAt, "sha256": entry.SHA256,
+	}
+	if entry.SignaturePath != "" {
+		data["signaturePath"] = entry.SignaturePath
+		data["signerFingerprint"] = entry.SignerFingerprint
+		data["signatureSha256"] = entry.SignatureSHA256
+	}
+	return data
+}
+
+// createZipSigned 生成下载 zip，可选分离签名；人类模式输出路径/有效期/签名。
+func createZipSigned(env Env, cfg *core.Config, cn string, platforms []string, signer *core.GPGSignOptions) (*core.DownloadEntry, error) {
+	entry, err := core.CreateDownloadZipSigned(context.Background(), cfg, cn, platforms, signer)
+	if err != nil {
+		return nil, err
+	}
+	if !env.JSON {
+		fmt.Fprintf(env.Stdout, "[OK]   zip: %s（有效期至 %s）\n", entry.Path, entry.ExpiresAt.Format(time.RFC3339))
+		if entry.SignaturePath != "" {
+			fmt.Fprintf(env.Stdout, "[OK]   签名: %s（签名者 %s）\n", entry.SignaturePath, entry.SignerFingerprint)
+		}
+	}
+	return entry, nil
+}
+
+// createZip 生成未签名下载 zip，保留旧调用方接口。
+func createZip(env Env, cfg *core.Config, cn string, platforms []string) error {
+	_, err := createZipSigned(env, cfg, cn, platforms, nil)
+	return err
 }

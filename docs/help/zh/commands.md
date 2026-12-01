@@ -282,6 +282,16 @@ neca cert package alice --platforms windows,android --installers windows --p12-p
 
 从已有证书重建平台包，不签发新证书、不更换密钥。参数与 issue 的平台/安装器/p12 部分相同。
 
+可选对整个 zip 做 GPG 分离签名：
+
+~~~bash
+neca cert package alice --zip --gpg-signer <签名密钥指纹> [--gpg-homedir <目录>]
+~~~
+
+- `--gpg-signer` 需要同时使用 `--zip`；只接受 16–64 位十六进制指纹，私钥由本机 `gpg-agent` 使用。
+- 成功后生成 `<zip>.asc`，并用本机公钥自校验签名者指纹；失败会删除本次 zip。
+- 签名不提供加密；公钥和指纹应通过独立渠道发布。当前 Web 下载页不提供 `.asc` 入口。
+
 ### cert import
 
 ~~~bash

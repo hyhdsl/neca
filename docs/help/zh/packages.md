@@ -36,6 +36,28 @@ neca cert issue alice --platforms windows,linux --installers windows,linux
 `--installers all` 会为支持脚本的平台生成脚本，但 Linux/macOS 脚本仍应在目标
 发行版/版本上人工验证。
 
+## 分离签名（可选）
+
+如果接收者会验证包来源，可以对整个 zip 生成 GPG 分离签名：
+
+~~~bash
+neca cert package alice --zip --gpg-signer <签名密钥指纹> [--gpg-homedir <GNUPGHOME>]
+~~~
+
+- 只有显式提供 `--gpg-signer` 才签名，默认关闭；必须同时使用 `--zip`。
+- `--gpg-signer` 只接受 16–64 位十六进制指纹；签名私钥由本机 `gpg-agent` 使用，neca 不生成、导出或读取私钥。
+- 成功后生成 `<zip>.asc`，并用本机公钥自校验签名者指纹；签名失败会删除本次 zip，不留下未签名或半成品包。
+- 接收者使用独立渠道取得的公钥验证：
+
+~~~bash
+gpg --import <客户端包签名公钥>.asc
+gpg --verify <zip>.asc <zip>
+~~~
+
+- 签名只证明包由对应密钥签署，不提供机密性；zip 内仍有 p12 与密码文件，必须通过受控通道传递。
+- 签名私钥放在服务器会扩大信任边界：建议使用专用签名密钥、限制 GNUPGHOME 权限，并优先考虑智能卡/离线子密钥。私钥丢失或泄露时，签名链本身不能证明包安全。
+- 当前 `.asc` 通过 CLI/下载目录交付；Web 下载页尚未提供签名入口。
+
 ## 压缩包与 TTL
 
 `--zip` 会在 `/opt/ipsec/downloads/` 生成：
@@ -46,6 +68,9 @@ neca cert issue alice --platforms windows,linux --installers windows,linux
 ~~~
 
 默认 30 分钟过期；Web 下载必须登录，并按 sidecar 元数据校验，过期为 410/404。
+
+- 使用 `--gpg-signer` 时还会在同目录生成 `<zip>.asc`；`downloads clean` 会连同 zip、sidecar 和签名一起清理。
+
 查看与清理：
 
 ~~~bash

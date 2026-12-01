@@ -93,6 +93,13 @@ func localizeLine(line string) string {
 			return "[OK]   zip: " + path + " (expires " + strings.TrimSuffix(tail, "）") + ")"
 		}
 	}
+	if strings.HasPrefix(line, "[OK]   签名: ") {
+		rest := strings.TrimPrefix(line, "[OK]   签名: ")
+		path, tail, ok := strings.Cut(rest, "（签名者 ")
+		if ok {
+			return "[OK]   signature: " + path + " (signer " + strings.TrimSuffix(tail, "）") + ")"
+		}
+	}
 	return replaceCommon(line)
 }
 

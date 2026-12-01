@@ -54,7 +54,7 @@ var completionFlags = map[string][]string{
 	"backup verify":     {"--archive", "--gpg-homedir"},
 	"backup restore":    {"--archive", "--out", "--gpg-homedir"},
 	"cert platform":     {"--platforms", "--installers", "--zip", "--no-reload"},
-	"cert package":      {"--platforms", "--installers", "--p12-profile", "--zip", "--no-reload"},
+	"cert package":      {"--platforms", "--installers", "--p12-profile", "--zip", "--gpg-signer", "--gpg-homedir", "--no-reload"},
 	"cert import":       {"--p12", "--password-file", "--cert", "--key", "--key-password-file", "--platforms", "--installers", "--p12-profile", "--allow-expired", "--zip"},
 	"cert import-batch": {"--password-dir", "--platforms", "--installers", "--p12-profile", "--allow-expired"},
 	"pki downloads":     {"--expired", "--all"},

@@ -3,6 +3,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -88,17 +89,55 @@ func TestPassPolicyPasskeyUsesWeb(t *testing.T) {
 	}
 }
 
-// TestNoArgs 校验无参数时进入 M3 交互向导；空 stdin 应立即退出。
-func TestNoArgs(t *testing.T) {
+// TestNoArgsBanner 校验无参数时显示版本、Web/TUI 状态和简易命令，而不是向导。
+func TestNoArgsBanner(t *testing.T) {
 	code, out, errOut := runCLI()
 	if code != ExitOK {
 		t.Fatalf("exit code = %d, want %d", code, ExitOK)
 	}
-	if !strings.Contains(out, "交互向导") {
-		t.Fatalf("无参数时应进入交互向导：%q", out)
+	for _, needle := range []string{"neca ", "neca web", "neca tui", "neca help"} {
+		if !strings.Contains(out, needle) {
+			t.Fatalf("无参数 banner 缺少 %q：%q", needle, out)
+		}
+	}
+	if strings.Contains(out, "交互向导") {
+		t.Fatalf("无参数不应进入向导：%q", out)
 	}
 	if errOut != "" {
-		t.Fatalf("空 stdin 不应写 stderr：%q", errOut)
+		t.Fatalf("banner 不应写 stderr：%q", errOut)
+	}
+}
+
+// TestNoArgsJSON 校验 --json 无参数输出结构化状态。
+func TestNoArgsJSON(t *testing.T) {
+	code, out, errOut := runCLI("--json")
+	if code != ExitOK || errOut != "" {
+		t.Fatalf("json exit=%d stderr=%q", code, errOut)
+	}
+	var envelope struct {
+		OK   bool `json:"ok"`
+		Data struct {
+			Version string `json:"version"`
+			Web     string `json:"web"`
+			TUI     string `json:"tui"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &envelope); err != nil {
+		t.Fatalf("json parse: %v, output=%q", err, out)
+	}
+	if !envelope.OK || envelope.Data.Version == "" || envelope.Data.Web == "" || envelope.Data.TUI == "" {
+		t.Fatalf("unexpected json banner: %+v", envelope)
+	}
+}
+
+// TestWizardRemoved 校验 neca wizard 已不再注册。
+func TestWizardRemoved(t *testing.T) {
+	code, _, errOut := runCLI("wizard")
+	if code != ExitUsage {
+		t.Fatalf("wizard exit = %d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(errOut, "wizard") {
+		t.Fatalf("wizard should be reported as unknown: %q", errOut)
 	}
 }
 

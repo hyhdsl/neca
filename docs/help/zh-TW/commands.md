@@ -56,7 +56,7 @@ neca cert --help
 neca cert issue --help
 ~~~
 
-不帶參數執行 `neca` 會進入互動精靈；`neca wizard` 也可明確進入。精靈頂部顯示版本資訊與 `neca help` 提示；一級選單為憑證管理、匯入 / 匯出、回收桶、維護與診斷、說明。匯入 / 匯出下可匯入 p12、匯入 PEM 憑證 + 私鑰、匯出已簽發 CSV、匯出已撤銷 CSV。每個動作執行前會列印等值的 CLI 指令。
+不帶參數執行 `neca` 會顯示版本、`neca web` / `neca tui` 安裝狀態與簡易指令說明，不進入互動精靈；`neca wizard` 已移除。日常憑證管理使用 `neca tui`；匯入／匯出、維護與設定仍使用 CLI 子命令。
 
 ### neca completion
 
@@ -279,7 +279,7 @@ secrets/
 - 單筆失敗不會回滾其他成功項目；結束代碼 3 表示至少一筆失敗，仍會輸出逐項結果。
 - 過期憑證需要 `allowExpired`／`--allow-expired`；實際匯入仍必須明確 `--yes`；`--dry-run` 不寫入檔案。
 - CN 目錄只放固定檔案；未知非隱藏檔案、子目錄或符號連結會讓該筆失敗。
-- 維持 CLI-only；Web／helper 不接收 p12、私鑰或密碼。精靈沒有批次入口。
+- 維持 CLI-only；Web／helper 不接收 p12、私鑰或密碼。TUI 沒有批次入口；批次匯入仍使用 CLI。
 
 ## pki：索引與下載目錄
 

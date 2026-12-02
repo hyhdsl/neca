@@ -56,7 +56,7 @@ neca cert --help
 neca cert issue --help
 ~~~
 
-Running `neca` with no arguments starts the interactive wizard; `neca wizard` opens it explicitly. The wizard header shows the version and a `neca help` hint; the top-level menu is certificate management, import / export, trash, maintenance & diagnostics, and help. Import / export contains p12 import, PEM cert+key import and issued/revoked CSV export. The equivalent CLI command is printed before each action.
+Running `neca` with no arguments prints the version, `neca web` / `neca tui` installation status, and a short command help; it does not start an interactive wizard, and `neca wizard` has been removed. Use `neca tui` for daily certificate management; import/export, maintenance, and configuration remain CLI commands.
 
 ### neca completion
 
@@ -268,7 +268,7 @@ secrets/
 - A failed item does not roll back successful items. Exit code 3 means at least one item failed; per-item results are still printed.
 - Expired certificates need `allowExpired` / `--allow-expired`; actual import still requires an explicit `--yes`. `--dry-run` writes nothing.
 - A CN directory must contain only the fixed files; unknown non-hidden files, subdirectories or symlinks fail that item.
-- CLI-only: the Web/helper never accepts p12, private keys or passwords. The wizard has no batch entry.
+- CLI-only: the Web/helper never accepts p12, private keys or passwords. The TUI has no batch entry; batch import remains a CLI feature.
 
 ## pki: index and downloads
 

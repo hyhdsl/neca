@@ -42,12 +42,23 @@ install -m 0755 /tmp/neca-tui-smoke /usr/local/bin/neca
 
 run_tui() {
   local rows="$1" cols="$2" term="$3" out
-  out=$((sleep 1; printf '\r'; sleep 1; printf q) | TERM="$term" script -qec "stty rows $rows cols $cols; exec /usr/local/bin/neca tui" /dev/null)
+  out=$((sleep 1; printf '\r'; sleep 1; printf '\003') | TERM="$term" script -qec "stty rows $rows cols $cols; exec /usr/local/bin/neca tui" /dev/null)
   printf '%s' "$out" | grep -q 'TMP01'
   printf '%s' "$out" | grep -q 'TMP03'
   printf '[OK]   %s %sx%s\n' "$term" "$rows" "$cols"
 }
 run_tui 24 80 xterm-256color
 run_tui 40 120 screen-256color
+run_issue_tui() {
+  local rows="$1" cols="$2" term="$3" out
+  out=$((sleep 1; printf 'i'; sleep 1; printf '\033'; sleep 1; printf '\003') | TERM="$term" script -qec "stty rows $rows cols $cols; exec /usr/local/bin/neca tui" /dev/null)
+  printf '%s' "$out" | grep -q '签发证书'
+  printf '%s' "$out" | grep -q 'CN'
+  printf '%s' "$out" | grep -q '▌'
+  printf '[OK]   issue %s %sx%s\n' "$term" "$rows" "$cols"
+}
+run_issue_tui 24 80 xterm-256color
+python3 scripts/tui-update-pty-check.py
+python3 scripts/tui-about-pty-check.py
 python3 scripts/tui-pty-resize.py
-printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize)\n'
+printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize; update/picker; about)\n'

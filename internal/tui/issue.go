@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/hyhdsl/neca/internal/core"
+	"github.com/mattn/go-runewidth"
 )
 
 // IssueInput 是 TUI 签发表单的输入；空 Days/Platforms 由 core 使用配置默认值。
@@ -28,6 +29,7 @@ type issueForm struct {
 	installers string
 	p12        string
 	focus      int
+	cursor     [5]int
 	err        string
 }
 
@@ -48,6 +50,56 @@ func (f *issueForm) active() *string {
 	default:
 		return &f.p12
 	}
+}
+
+func (f *issueForm) clampCursor() {
+	cursor := &f.cursor[f.focus]
+	length := len([]rune(*f.active()))
+	if *cursor < 0 {
+		*cursor = 0
+	}
+	if *cursor > length {
+		*cursor = length
+	}
+}
+
+func (f *issueForm) insertText(value string) {
+	text := []rune(*f.active())
+	cursor := f.cursor[f.focus]
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor > len(text) {
+		cursor = len(text)
+	}
+	inserted := []rune(value)
+	out := make([]rune, 0, len(text)+len(inserted))
+	out = append(out, text[:cursor]...)
+	out = append(out, inserted...)
+	out = append(out, text[cursor:]...)
+	*f.active() = string(out)
+	f.cursor[f.focus] = cursor + len(inserted)
+}
+
+func (f *issueForm) backspace() {
+	text := []rune(*f.active())
+	cursor := f.cursor[f.focus]
+	if cursor < 0 || cursor > len(text) || cursor == 0 {
+		return
+	}
+	out := append(text[:cursor-1], text[cursor:]...)
+	*f.active() = string(out)
+	f.cursor[f.focus] = cursor - 1
+}
+
+func (f *issueForm) deleteForward() {
+	text := []rune(*f.active())
+	cursor := f.cursor[f.focus]
+	if cursor < 0 || cursor >= len(text) {
+		return
+	}
+	out := append(text[:cursor], text[cursor+1:]...)
+	*f.active() = string(out)
 }
 
 func (f *issueForm) input() IssueInput {
@@ -116,8 +168,10 @@ func (m Model) handleIssue(key string) (tea.Model, tea.Cmd) {
 		m.issue = nil
 	case "tab":
 		m.issue.focus = (m.issue.focus + 1) % 5
+		m.issue.clampCursor()
 	case "shift+tab":
 		m.issue.focus = (m.issue.focus + 4) % 5
+		m.issue.clampCursor()
 	case "f1":
 		m.pending = actionDiscardIssue
 	case "enter":
@@ -129,19 +183,34 @@ func (m Model) handleIssue(key string) (tea.Model, tea.Cmd) {
 		m.issue.err = ""
 		_ = in
 		m.screen = ScreenIssueReview
-	case "backspace":
-		value := m.issue.active()
-		r := []rune(*value)
-		if len(r) > 0 {
-			*value = string(r[:len(r)-1])
+	case "left":
+		if m.issue.cursor[m.issue.focus] > 0 {
+			m.issue.cursor[m.issue.focus]--
 		}
 		m.issue.err = ""
+	case "right":
+		if m.issue.cursor[m.issue.focus] < len([]rune(*m.issue.active())) {
+			m.issue.cursor[m.issue.focus]++
+		}
+		m.issue.err = ""
+	case "home":
+		m.issue.cursor[m.issue.focus] = 0
+		m.issue.err = ""
+	case "end":
+		m.issue.cursor[m.issue.focus] = len([]rune(*m.issue.active()))
+		m.issue.err = ""
+	case "backspace":
+		m.issue.backspace()
+		m.issue.err = ""
+	case "delete":
+		m.issue.deleteForward()
+		m.issue.err = ""
 	case "space":
-		*m.issue.active() += " "
+		m.issue.insertText(" ")
 		m.issue.err = ""
 	default:
 		if utf8.RuneCountInString(key) == 1 {
-			*m.issue.active() += key
+			m.issue.insertText(key)
 			m.issue.err = ""
 		}
 	}
@@ -199,19 +268,94 @@ func (m Model) issueView() string {
 		{"安装脚本（可选）", m.issue.installers},
 		{"P12（compat/modern，可选）", m.issue.p12},
 	}
+	contentWidth := m.width - 4
+	if contentWidth < 24 {
+		contentWidth = 24
+	}
+	const labelWidth = 24
+	inputWidth := contentWidth - 2 - labelWidth - 1 - 2
+	if inputWidth < 8 {
+		inputWidth = 8
+	}
 	for i, field := range fields {
 		marker := " "
-		if i == m.issue.focus {
+		focused := i == m.issue.focus
+		if focused {
 			marker = ">"
 		}
-		fmt.Fprintf(&b, "%s %-24s %s\n", marker, field.label, field.value)
+		labelCell := fmt.Sprintf("%s %s", marker, pad(cut(field.label, labelWidth), labelWidth))
+		if focused {
+			labelCell = reverseStyle(labelCell)
+		}
+		box := "[" + m.issue.valueView(field.value, i, inputWidth) + "]"
+		b.WriteString(labelCell + " " + box + "\n")
 	}
 	if m.issue.err != "" {
 		b.WriteString("\n[ERR] " + clean(m.issue.err) + "\n")
 	}
-	b.WriteString("\nTab/Shift+Tab 切换字段    Enter 复核    Esc 取消    F1 导航（先确认放弃）\n")
-	b.WriteString("空字段使用现有配置默认值。\n")
+	b.WriteString("\n空字段使用现有配置默认值。\n")
 	return b.String()
+}
+
+// valueView 渲染单行输入框内部；只在聚焦字段中显示插入光标。
+func (f *issueForm) valueView(value string, index, width int) string {
+	if width < 1 {
+		return ""
+	}
+	value = clean(value)
+	if index != f.focus {
+		return pad(cut(value, width), width)
+	}
+	runes := []rune(value)
+	cursor := f.cursor[index]
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor > len(runes) {
+		cursor = len(runes)
+	}
+	start := 0
+	for start < cursor {
+		prefix := string(runes[start:cursor])
+		prefixWidth := runewidth.StringWidth(prefix)
+		if start > 0 {
+			prefixWidth++
+		}
+		if prefixWidth <= width-1 {
+			break
+		}
+		start++
+	}
+	var out strings.Builder
+	used := 0
+	if start > 0 && width > 2 {
+		out.WriteRune('…')
+		used++
+	}
+	for i := start; i < cursor && used < width-1; i++ {
+		w := runewidth.RuneWidth(runes[i])
+		if used+w > width-1 {
+			break
+		}
+		out.WriteRune(runes[i])
+		used += w
+	}
+	if used < width {
+		out.WriteRune('▌')
+		used++
+	}
+	for i := cursor; i < len(runes) && used < width; i++ {
+		w := runewidth.RuneWidth(runes[i])
+		if used+w > width {
+			break
+		}
+		out.WriteRune(runes[i])
+		used += w
+	}
+	if used < width {
+		out.WriteString(strings.Repeat(" ", width-used))
+	}
+	return out.String()
 }
 
 func (m Model) issueReviewView() string {
@@ -239,6 +383,5 @@ func (m Model) issueReviewView() string {
 	} else {
 		b.WriteString("P12:       配置默认\n")
 	}
-	b.WriteString("\n[Enter] 确认签发    [Esc] 返回修改\n")
 	return b.String()
 }

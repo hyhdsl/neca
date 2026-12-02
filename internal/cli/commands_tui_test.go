@@ -14,8 +14,24 @@ import (
 func TestTUIHelp(t *testing.T) {
 	var out, errOut bytes.Buffer
 	code := runTUI(Env{Args: []string{"--help"}, Stdout: &out, Stderr: &errOut})
-	if code != ExitOK || !strings.Contains(out.String(), "neca tui") {
+	if code != ExitOK || !strings.Contains(out.String(), "neca tui") || !strings.Contains(out.String(), "neca tui update") {
 		t.Fatalf("help code=%d out=%q err=%q", code, out.String(), errOut.String())
+	}
+}
+
+func TestTUIUpdateHelp(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := runTUI(Env{Args: []string{"update", "--help"}, Stdout: &out, Stderr: &errOut})
+	if code != ExitOK || !strings.Contains(out.String(), "neca tui update") {
+		t.Fatalf("update help code=%d out=%q err=%q", code, out.String(), errOut.String())
+	}
+}
+
+func TestTUIRejectsUnknownArgs(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := runTUI(Env{Args: []string{"bogus"}, Stdout: &out, Stderr: &errOut})
+	if code != ExitUsage {
+		t.Fatalf("unknown arg code=%d out=%q err=%q", code, out.String(), errOut.String())
 	}
 }
 

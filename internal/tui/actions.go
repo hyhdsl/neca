@@ -150,7 +150,6 @@ func (m Model) confirmView() string {
 	if m.ynErr {
 		b.WriteString("请输入 Y 或 N；未执行任何操作。\n")
 	}
-	b.WriteString("\n[Enter] 提交    [Esc] 取消\n")
 	return b.String()
 }
 
@@ -163,7 +162,6 @@ func (m Model) resultView() string {
 	b.WriteString(actionLabel(m.lastAction) + "\n\n")
 	if m.actionErr != nil {
 		b.WriteString("[ERR] " + cleanErr(m.actionErr) + "\n")
-		b.WriteString("\n[Enter]/[Esc] 返回列表\n")
 		return b.String()
 	}
 	b.WriteString("[OK] 操作完成\n")
@@ -178,6 +176,5 @@ func (m Model) resultView() string {
 			fmt.Fprintf(&b, "[!] %s\n", clean(warning))
 		}
 	}
-	b.WriteString("\n[Enter]/[Esc] 返回列表\n")
 	return b.String()
 }

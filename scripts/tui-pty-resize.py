@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""在临时 PKI 上通过真实 PTY 验证 neca tui 的动态 resize 与 q 退出。"""
+"""在临时 PKI 上通过真实 PTY 验证 neca tui 的动态 resize 与 Ctrl+C 退出。"""
 import fcntl
 import os
 import pty
@@ -46,7 +46,7 @@ def main() -> int:
         return 1
     set_size(fd, 40, 120)
     time.sleep(1.0)
-    os.write(fd, b"q")
+    os.write(fd, b"\x03")
     rest = drain(fd, 3.0)
     _, status = os.waitpid(pid, 0)
     if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:

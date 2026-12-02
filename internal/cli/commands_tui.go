@@ -26,13 +26,23 @@ func newTUICommand() Command {
 }
 
 func runTUI(env Env) int {
+	updateMode := false
 	if len(env.Args) == 1 && (env.Args[0] == "--help" || env.Args[0] == "-h") {
-		fmt.Fprintln(env.Stdout, "用法: sudo neca tui")
-		fmt.Fprintln(env.Stdout, "启动宿主机 root TUI；需要已安装 /usr/local/libexec/neca/necat。")
+		fmt.Fprintln(env.Stdout, "用法: sudo neca tui [update]")
+		fmt.Fprintln(env.Stdout, "  neca tui         启动宿主机 root TUI")
+		fmt.Fprintln(env.Stdout, "  neca tui update  启动 TUI 升级页面")
+		fmt.Fprintln(env.Stdout, "需要已安装 /usr/local/libexec/neca/necat。")
 		return ExitOK
 	}
-	if len(env.Args) > 0 {
-		fmt.Fprintln(env.Stderr, "[ERR] neca tui 不接受参数")
+	if len(env.Args) == 2 && env.Args[0] == "update" && (env.Args[1] == "--help" || env.Args[1] == "-h") {
+		fmt.Fprintln(env.Stdout, "用法: sudo neca tui update")
+		fmt.Fprintln(env.Stdout, "打开 TUI 升级页面；需要 root、交互式终端和已安装的 necat。")
+		return ExitOK
+	}
+	if len(env.Args) == 1 && env.Args[0] == "update" {
+		updateMode = true
+	} else if len(env.Args) > 0 {
+		fmt.Fprintln(env.Stderr, "[ERR] neca tui 只接受 update 子命令")
 		return ExitUsage
 	}
 	if os.Geteuid() != 0 {
@@ -47,8 +57,13 @@ func runTUI(env Env) int {
 		fmt.Fprintln(env.Stderr, "[ERR] necat 安装路径未找到或不安全；请重新安装宿主机 TUI 组件")
 		return ExitPrecondition
 	}
+	args := []string(nil)
+	if updateMode {
+		args = []string{"--update"}
+	}
 	return tuihandshake.Launch(tuihandshake.LaunchOptions{
 		NecatPath: necatPath,
+		Args:      args,
 		Stdin:     env.Stdin,
 		Stdout:    env.Stdout,
 		Stderr:    env.Stderr,

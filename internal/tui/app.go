@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/hyhdsl/neca/internal/core"
+	"github.com/hyhdsl/neca/internal/version"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -20,6 +21,9 @@ const (
 	ScreenResult
 	ScreenIssue
 	ScreenIssueReview
+	ScreenUpdate
+	ScreenFilePicker
+	ScreenAbout
 )
 
 type listLoadedMsg struct {
@@ -31,6 +35,7 @@ type navRow struct {
 	label  string
 	depth  int
 	parent bool
+	id     string
 	target Screen
 }
 
@@ -48,12 +53,14 @@ type Model struct {
 
 	selected   int
 	listOffset int
+	hOffset    int
 
 	help bool
 	nav  bool
 
-	navIndex    int
-	navCertOpen bool
+	navIndex        int
+	navCertOpen     bool
+	navSettingsOpen bool
 
 	pending      pendingAction
 	ynInput      string
@@ -64,17 +71,23 @@ type Model struct {
 	actionErr    error
 
 	issue *issueForm
+
+	update         *updateModel
+	filePicker     *filePickerModel
+	filePickReturn Screen
+	about          *aboutModel
 }
 
 // NewModel 构造初始模型。
 func NewModel(service Service) Model {
 	return Model{
-		service:     service,
-		width:       100,
-		height:      30,
-		screen:      ScreenHome,
-		loading:     true,
-		navCertOpen: true,
+		service:         service,
+		width:           100,
+		height:          30,
+		screen:          ScreenHome,
+		loading:         true,
+		navCertOpen:     true,
+		navSettingsOpen: true,
 	}
 }
 
@@ -103,6 +116,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = msg.err
 		m.result = msg.result
 		m.clampSelected()
+		m.clampHorizontal()
+		return m, nil
+	case fileDirLoadedMsg:
+		if m.filePicker != nil {
+			m.filePicker.handleLoaded(msg)
+		}
+		return m, nil
+	case updateLoadedMsg:
+		if m.update != nil {
+			m.update.handleLoaded(msg)
+		}
+		return m, nil
+	case updateInstalledMsg:
+		if m.update != nil {
+			m.update.handleInstalled(msg)
+		}
+		return m, nil
+	case aboutLoadedMsg:
+		if m.about != nil {
+			m.about.handleLoaded(msg)
+		}
 		return m, nil
 	case actionDoneMsg:
 		m.busy = false
@@ -122,6 +156,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	if key == "ctrl+c" {
+		if m.screen == ScreenUpdate && m.update != nil && m.update.installing {
+			return m, nil
+		}
 		return m, tea.Quit
 	}
 	if m.pending != actionNone {
@@ -129,6 +166,18 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.screen == ScreenResult {
 		return m.handleResult(key)
+	}
+	if m.nav {
+		return m.handleNav(key)
+	}
+	if m.screen == ScreenFilePicker {
+		return m.handleFilePicker(key)
+	}
+	if m.screen == ScreenUpdate {
+		return m.handleUpdate(key)
+	}
+	if m.screen == ScreenAbout {
+		return m.handleAbout(key)
 	}
 	if m.screen == ScreenIssue {
 		return m.handleIssue(key)
@@ -142,9 +191,6 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.nav {
-		return m.handleNav(key)
-	}
 	switch key {
 	case "f1":
 		m.nav = true
@@ -153,10 +199,6 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	case "?":
 		m.help = true
 		return m, nil
-	case "q":
-		if m.screen == ScreenHome || m.screen == ScreenList || m.screen == ScreenDetail {
-			return m, tea.Quit
-		}
 	}
 	switch m.screen {
 	case ScreenHome:
@@ -172,6 +214,7 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 func (m Model) handleHome(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "enter":
+		m.clampHorizontal()
 		m.screen = ScreenList
 	case "i":
 		m.issue = newIssueForm()
@@ -194,6 +237,12 @@ func (m Model) handleList(key string) (tea.Model, tea.Cmd) {
 	case "k", "up":
 		m.selected--
 		m.clampSelected()
+	case "left", "h":
+		m.hOffset--
+		m.clampHorizontal()
+	case "right", "l":
+		m.hOffset++
+		m.clampHorizontal()
 	case "g":
 		m.selected = 0
 	case "G":
@@ -238,16 +287,196 @@ func (m Model) handleDetail(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m Model) handleUpdate(key string) (tea.Model, tea.Cmd) {
+	if m.update == nil {
+		m.update = newUpdateModel()
+	}
+	if m.update.installing {
+		return m, nil
+	}
+	if m.update.confirm != updateConfirmNone {
+		return m.handleUpdateConfirm(key)
+	}
+	switch key {
+	case "f1":
+		m.nav = true
+		m.navIndex = 0
+		return m, nil
+	case "esc":
+		if m.update.pkg != nil || m.update.pkgPath != "" || m.update.err != "" {
+			m.update.pkg = nil
+			m.update.pkgPath = ""
+			m.update.err = ""
+			m.update.installed = false
+			m.update.confirm = updateConfirmNone
+			m.update.relation = updateRelationUnknown
+			m.update.addLog("已清除升级包。")
+			return m, nil
+		}
+		m.screen = ScreenHome
+		m.update = nil
+	case "up", "k":
+		if m.update.cursor > 0 {
+			m.update.cursor--
+		}
+	case "down", "j":
+		if m.update.cursor < 1 {
+			m.update.cursor++
+		}
+	case "enter":
+		if m.update.installed {
+			return m, nil
+		}
+		if m.update.pkg != nil {
+			m.update.confirm = updateConfirmVersion
+			m.update.addLog("请确认安装包版本与当前版本；按 Y 继续，N/Esc 取消。")
+			return m, nil
+		}
+		if m.update.cursor == 0 {
+			return m.openUpdatePicker()
+		}
+		m.update.err = "GitHub 下载将在下一阶段启用"
+		m.update.addLog("[INFO] GitHub 下载将在下一阶段启用。")
+	case "r":
+		return m.openUpdatePicker()
+	case "pgup":
+		m.update.logOffset -= 5
+		if m.update.logOffset < 0 {
+			m.update.logOffset = 0
+		}
+	case "pgdown":
+		m.update.logOffset += 5
+	}
+	return m, nil
+}
+
+func (m Model) handleUpdateConfirm(key string) (tea.Model, tea.Cmd) {
+	if m.update == nil {
+		return m, nil
+	}
+	switch key {
+	case "y", "Y":
+		if m.update.confirm == updateConfirmVersion && m.update.needsSecondConfirm() {
+			m.update.confirm = updateConfirmRollback
+			m.update.addLog("[WARN] 已确认版本信息；回滚或未知版本关系需要第二次确认。")
+			return m, nil
+		}
+		return m.startUpdateInstall()
+	case "n", "N", "esc":
+		m.update.confirm = updateConfirmNone
+		m.update.addLog("已取消安装；升级包保留。")
+	}
+	return m, nil
+}
+
+func (m Model) startUpdateInstall() (tea.Model, tea.Cmd) {
+	if m.update == nil || m.update.pkg == nil {
+		return m, nil
+	}
+	m.update.confirm = updateConfirmNone
+	m.update.installing = true
+	m.update.err = ""
+	m.update.addLog("版本确认完成，开始安装；安装阶段不要中断进程。")
+	return m, m.update.installCmd()
+}
+
+func (m Model) openUpdatePicker() (tea.Model, tea.Cmd) {
+	picker, cmd := newFilePicker(filePickRequest{
+		Prompt:      "选择 neca 更新包（.tar.gz）",
+		Mode:        filePickSingle,
+		StartDir:    "/root",
+		AllowedExts: []string{".tar.gz", ".tgz"},
+		MaxFiles:    1,
+	})
+	m.filePicker = picker
+	m.filePickReturn = ScreenUpdate
+	m.screen = ScreenFilePicker
+	return m, cmd
+}
+
+func (m Model) handleFilePicker(key string) (tea.Model, tea.Cmd) {
+	if m.filePicker == nil {
+		m.screen = ScreenUpdate
+		return m, nil
+	}
+	cmd, result := m.filePicker.handleKey(key)
+	if result == nil {
+		return m, cmd
+	}
+	returnScreen := m.filePickReturn
+	m.filePicker = nil
+	m.screen = returnScreen
+	if result.Canceled {
+		return m, nil
+	}
+	if len(result.Paths) > 0 && m.update != nil {
+		m.update.pkg = nil
+		m.update.pkgPath = result.Paths[0]
+		m.update.installed = false
+		m.update.confirm = updateConfirmNone
+		m.update.relation = updateRelationUnknown
+		m.update.addLog("已选择：" + result.Paths[0])
+		m.update.addLog("正在校验签名与文件哈希…")
+		return m, m.update.loadCmd(result.Paths[0])
+	}
+	return m, nil
+}
+
+func (m Model) updateView() string {
+	if m.update == nil {
+		return "升级窗口未初始化\n"
+	}
+	return m.update.view(m.width-4, m.height-4)
+}
+
+func (m Model) filePickerView() string {
+	if m.filePicker == nil {
+		return "文件选择窗口未初始化\n"
+	}
+	return m.filePicker.View(m.width-4, m.height-4)
+}
+
+func (m Model) aboutView() string {
+	if m.about == nil {
+		return "关于窗口未初始化\n"
+	}
+	return m.about.view(m.width-4, m.height-4)
+}
+
 func (m *Model) navRows() []navRow {
 	rows := []navRow{
 		{label: "概览", depth: 0, target: ScreenHome},
-		{label: "证书", depth: 0, parent: true},
+		{label: "证书", depth: 0, parent: true, id: "cert"},
 	}
 	if m.navCertOpen {
 		rows = append(rows, navRow{label: "证书列表", depth: 1, target: ScreenList})
 		rows = append(rows, navRow{label: "签发证书", depth: 1, target: ScreenIssue})
 	}
+	rows = append(rows, navRow{label: "设置", depth: 0, parent: true, id: "settings"})
+	if m.navSettingsOpen {
+		rows = append(rows, navRow{label: "更新软件", depth: 1, target: ScreenUpdate})
+		rows = append(rows, navRow{label: "关于", depth: 1, target: ScreenAbout})
+	}
 	return rows
+}
+
+func (m Model) navGroupOpen(row navRow) bool {
+	switch row.id {
+	case "cert":
+		return m.navCertOpen
+	case "settings":
+		return m.navSettingsOpen
+	}
+	return false
+}
+
+func (m *Model) setNavGroup(id string, open bool) {
+	switch id {
+	case "cert":
+		m.navCertOpen = open
+	case "settings":
+		m.navSettingsOpen = open
+	}
 }
 
 func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
@@ -272,23 +501,29 @@ func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
 		m.navIndex -= m.visibleRows()
 	case "right", "l":
 		if rows[m.navIndex].parent {
-			m.navCertOpen = true
+			m.setNavGroup(rows[m.navIndex].id, true)
 		}
 	case "left", "h":
 		if rows[m.navIndex].parent {
-			m.navCertOpen = false
+			m.setNavGroup(rows[m.navIndex].id, false)
 		} else {
 			m.navIndex--
 		}
 	case "enter":
 		row := rows[m.navIndex]
 		if row.parent {
-			m.navCertOpen = !m.navCertOpen
+			m.setNavGroup(row.id, !m.navGroupOpen(row))
 		} else {
 			m.screen = row.target
 			m.nav = false
-			if row.target == ScreenIssue {
+			switch row.target {
+			case ScreenIssue:
 				m.issue = newIssueForm()
+			case ScreenUpdate:
+				m.update = newUpdateModel()
+			case ScreenAbout:
+				m.about = newAboutModel()
+				return m, m.about.loadCmd()
 			}
 		}
 	}
@@ -327,7 +562,7 @@ func (m Model) hasSelection() bool {
 }
 
 func (m Model) visibleRows() int {
-	n := m.height - 8
+	n := m.height - 10
 	if n < 3 {
 		return 3
 	}
@@ -336,39 +571,236 @@ func (m Model) visibleRows() int {
 
 func (m Model) View() tea.View {
 	if m.width < 72 || m.height < 18 {
-		return tea.NewView(fmt.Sprintf("终端尺寸不足\n\n当前：%d×%d    至少：72×18\n", m.width, m.height))
+		view := tea.NewView(fmt.Sprintf("终端尺寸不足\n\n当前：%d×%d    至少：72×18\n", m.width, m.height))
+		view.AltScreen = true
+		return view
 	}
+	view := tea.NewView(m.chromeView(m.screenView(), m.showStatusBand()))
+	view.AltScreen = true
+	return view
+}
+
+func (m Model) screenView() string {
 	if m.busy {
-		return tea.NewView(m.busyView())
+		return m.busyView()
 	}
 	if m.pending != actionNone {
-		return tea.NewView(m.confirmView())
+		return m.confirmView()
 	}
 	if m.screen == ScreenResult {
-		return tea.NewView(m.resultView())
+		return m.resultView()
 	}
 	if m.nav {
-		return tea.NewView(m.navView())
+		return m.navView()
 	}
 	if m.help {
-		return tea.NewView(m.helpView())
+		return m.helpView()
 	}
 	switch m.screen {
 	case ScreenList:
-		return tea.NewView(m.listView())
+		return m.listView()
 	case ScreenDetail:
-		return tea.NewView(m.detailView())
+		return m.detailView()
 	case ScreenIssue:
-		return tea.NewView(m.issueView())
+		return m.issueView()
 	case ScreenIssueReview:
-		return tea.NewView(m.issueReviewView())
+		return m.issueReviewView()
+	case ScreenUpdate:
+		return m.updateView()
+	case ScreenFilePicker:
+		return m.filePickerView()
+	case ScreenAbout:
+		return m.aboutView()
 	default:
-		return tea.NewView(m.homeView())
+		return m.homeView()
+	}
+}
+
+// chromeView 用实线外框、状态栏和底部键位栏包住当前窗口。
+func (m Model) chromeView(content string, statusBand bool) string {
+	innerWidth := m.width - 4
+	contentHeight := m.height - 4
+	if statusBand {
+		contentHeight -= 2
+	}
+	if innerWidth < 1 || contentHeight < 1 {
+		return content
+	}
+	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
+	if len(lines) > contentHeight {
+		lines = lines[:contentHeight]
+	}
+	for len(lines) < contentHeight {
+		lines = append(lines, "")
+	}
+	border := strings.Repeat("─", m.width-2)
+	out := make([]string, 0, m.height)
+	out = append(out, "┌"+border+"┐")
+	if statusBand {
+		out = append(out, "│ "+pad(cut(m.statusLine(), innerWidth), innerWidth)+" │")
+		out = append(out, "├"+border+"┤")
+	}
+	for _, line := range lines {
+		out = append(out, "│ "+pad(cut(line, innerWidth), innerWidth)+" │")
+	}
+	out = append(out, "├"+border+"┤")
+	out = append(out, "│ "+pad(cut(m.footerHint(), innerWidth), innerWidth)+" │")
+	out = append(out, "└"+border+"┘")
+	return strings.Join(out, "\n")
+}
+
+func (m Model) showStatusBand() bool {
+	return m.screen == ScreenHome && !m.busy && m.pending == actionNone && !m.nav && !m.help
+}
+
+func (m Model) statusLine() string {
+	return fmt.Sprintf("NECA %s  |  NECAT 运行中  |  root  |  CA: %s", version.Get().Version, m.caState())
+}
+
+func (m Model) footerHint() string {
+	switch {
+	case m.busy:
+		return "[Ctrl+C] 退出"
+	case m.pending != actionNone:
+		return "Y/N 选择  [Enter] 提交  [Esc] 取消  [Ctrl+C] 退出"
+	case m.screen == ScreenResult:
+		return "[Enter]/[Esc] 返回列表  [Ctrl+C] 退出"
+	case m.nav:
+		return "↑/↓ 选择  [Enter] 进入  [Esc] 关闭  [Ctrl+C] 退出"
+	case m.help:
+		return "[?]/[Esc] 关闭  [Ctrl+C] 退出"
+	case m.screen == ScreenUpdate && m.update != nil && m.update.installing:
+		return "安装中，请稍候（Ctrl+C 暂不可用）"
+	case m.screen == ScreenUpdate && m.update != nil && m.update.installed:
+		return "[Esc] 返回  [Ctrl+C] 退出"
+	case m.screen == ScreenUpdate && m.update != nil && m.update.confirm != updateConfirmNone:
+		return "[Ctrl+C] 退出"
+	case m.screen == ScreenUpdate && m.update != nil && m.update.pkg != nil:
+		return "[Enter] 版本确认  [r] 重选  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出"
+	case m.screen == ScreenUpdate:
+		return "[Enter] 选择  [↑/↓] 方式  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出"
+	case m.screen == ScreenAbout:
+		return "[Esc] 返回  [F1] 导航  [Ctrl+C] 退出"
+	case m.screen == ScreenFilePicker:
+		return "↑↓ 移动  [Enter] 打开  [Space] 选择  [Tab] 按钮  [Esc] 取消  [Ctrl+C] 退出"
+	}
+	switch m.screen {
+	case ScreenList:
+		if m.listTable().maxOffset > 0 {
+			return "[Enter] 详情 [↑↓] 选择 [PgUp/Dn] 翻页 [←→] 横移 [Esc] 返回 [^C] 退出"
+		}
+		return "[Enter] 详情 [j/k] 移动 [PgUp/PgDn] 翻页 [Esc] 返回 [Ctrl+C] 退出"
+	case ScreenDetail:
+		return "[r] 吊销  [t] 回收站  [Esc] 返回  [Ctrl+C] 退出"
+	case ScreenIssue:
+		return "Tab 切换  Enter 复核  F1 导航  Esc 取消  Ctrl+C 退出"
+	case ScreenIssueReview:
+		return "Enter 确认签发  Esc 返回修改  Ctrl+C 退出"
+	default:
+		return "[Enter] 列表  [i] 签发  [F1] 导航  [?] 帮助  [Ctrl+C] 退出"
+	}
+}
+
+type listTableLayout struct {
+	cn, status, expires, serial int
+	available, total, offset    int
+	maxOffset                   int
+}
+
+// listTable 依据证书内容计算自然列宽；不足时保留自然宽度并允许横向移动。
+func (m Model) listTable() listTableLayout {
+	const (
+		fixed     = 5
+		minCN     = 16
+		minStatus = 6
+		minExpiry = 14
+		minSerial = 8
+	)
+	table := listTableLayout{cn: minCN, status: minStatus, expires: minExpiry, serial: minSerial}
+	if m.result != nil {
+		for _, c := range m.result.Certs {
+			if n := runewidth.StringWidth(clean(c.CN)); n > table.cn {
+				table.cn = n
+			}
+			if n := runewidth.StringWidth(clean(c.Status)); n > table.status {
+				table.status = n
+			}
+			if n := runewidth.StringWidth(clean(c.Expires)); n > table.expires {
+				table.expires = n
+			}
+			if n := runewidth.StringWidth(clean(c.Serial)); n > table.serial {
+				table.serial = n
+			}
+		}
+	}
+	if table.cn > 64 {
+		table.cn = 64
+	}
+	if table.status < minStatus {
+		table.status = minStatus
+	}
+	if table.status > 12 {
+		table.status = 12
+	}
+	if table.expires < minExpiry {
+		table.expires = minExpiry
+	}
+	if table.expires > 24 {
+		table.expires = 24
+	}
+	if table.serial < minSerial {
+		table.serial = minSerial
+	}
+	if table.serial > 40 {
+		table.serial = 40
+	}
+	table.available = m.width - 4
+	if table.available < 1 {
+		table.available = 1
+	}
+	natural := table.cn + table.status + table.expires + table.serial + fixed
+	if natural < table.available {
+		extra := table.available - natural
+		cnExtra := extra * 50 / 100
+		expiresExtra := extra * 20 / 100
+		table.cn += cnExtra
+		table.expires += expiresExtra
+		table.serial += extra - cnExtra - expiresExtra
+		natural = table.available
+	}
+	table.total = natural
+	table.maxOffset = table.total - table.available
+	if table.maxOffset < 0 {
+		table.maxOffset = 0
+	}
+	table.offset = m.hOffset
+	if table.offset < 0 {
+		table.offset = 0
+	}
+	if table.offset > table.maxOffset {
+		table.offset = table.maxOffset
+	}
+	return table
+}
+
+// listColumns 保留给测试和调用方使用，返回当前自然列宽。
+func (m Model) listColumns() (cn, status, expires, serial int) {
+	table := m.listTable()
+	return table.cn, table.status, table.expires, table.serial
+}
+
+func (m *Model) clampHorizontal() {
+	table := m.listTable()
+	if m.hOffset < 0 {
+		m.hOffset = 0
+	}
+	if m.hOffset > table.maxOffset {
+		m.hOffset = table.maxOffset
 	}
 }
 
 func (m Model) header(title string) string {
-	return fmt.Sprintf("necat 2.2.0 | root | CA: %s | [F1] 导航 [R] 刷新 [?] 帮助 [q] 退出\n%s\n\n", m.caState(), title)
+	return title + "\n\n"
 }
 
 func (m Model) caState() string {
@@ -378,20 +810,15 @@ func (m Model) caState() string {
 	return "正常"
 }
 
-func (m Model) footer(extra string) string {
-	return "\n" + extra + "\n[R] 刷新  [F1] 导航  [?] 帮助  [q] 退出\n"
-}
-
 func (m Model) homeView() string {
 	var b strings.Builder
-	b.WriteString(m.header("概览"))
+	b.WriteString("证书状态摘要\n\n")
 	if m.loading {
 		b.WriteString("正在读取证书…\n")
 		return b.String()
 	}
 	if m.err != nil {
 		b.WriteString("[ERR] 读取证书失败: " + cleanErr(m.err) + "\n")
-		b.WriteString(m.footer("[Enter] 进入列表"))
 		return b.String()
 	}
 	total, valid, revoked, unindexed := m.counts()
@@ -400,9 +827,7 @@ func (m Model) homeView() string {
 	if m.result != nil {
 		crl = m.result.CRLRevoked
 	}
-	fmt.Fprintf(&b, "CRL 条目  %d\n\n", crl)
-	b.WriteString("[Enter] 查看证书列表    [i] 签发证书\n")
-	b.WriteString(m.footer(""))
+	fmt.Fprintf(&b, "CRL 条目  %d\n", crl)
 	return b.String()
 }
 
@@ -433,12 +858,10 @@ func (m Model) listView() string {
 	}
 	if m.err != nil {
 		b.WriteString("[ERR] 读取证书失败: " + cleanErr(m.err) + "\n")
-		b.WriteString(m.footer("[Esc] 返回概览"))
 		return b.String()
 	}
 	if m.result == nil || len(m.result.Certs) == 0 {
 		b.WriteString("尚无证书。\n")
-		b.WriteString(m.footer("[Esc] 返回概览"))
 		return b.String()
 	}
 	visible := m.visibleRows()
@@ -458,17 +881,21 @@ func (m Model) listView() string {
 	if end > len(m.result.Certs) {
 		end = len(m.result.Certs)
 	}
-	fmt.Fprintf(&b, "  %s %s %s %s\n", pad("CN", 30), pad("状态", 8), pad("到期", 20), pad("序列号", 16))
+	table := m.listTable()
+	header := fmt.Sprintf("  %s %s %s %s", pad("CN", table.cn), pad("状态", table.status), pad("到期", table.expires), pad("序列号", table.serial))
+	b.WriteString(windowDisplay(header, table.offset, table.available))
+	b.WriteByte('\n')
 	for i := m.listOffset; i < end; i++ {
 		c := m.result.Certs[i]
 		marker := " "
 		if i == m.selected {
 			marker = ">"
 		}
-		fmt.Fprintf(&b, "%s %s %s %s %s\n", marker, pad(cut(clean(c.CN), 30), 30), pad(c.Status, 8), pad(cut(clean(c.Expires), 20), 20), pad(cut(c.Serial, 16), 16))
+		row := fmt.Sprintf("%s %s %s %s %s", marker, pad(cut(clean(c.CN), table.cn), table.cn), pad(cut(clean(c.Status), table.status), table.status), pad(cut(clean(c.Expires), table.expires), table.expires), pad(cut(clean(c.Serial), table.serial), table.serial))
+		b.WriteString(selectableRow(windowDisplay(row, table.offset, table.available), table.available, i == m.selected))
+		b.WriteByte('\n')
 	}
 	fmt.Fprintf(&b, "\n第 %d–%d 条 / 共 %d 条\n", m.listOffset+1, end, len(m.result.Certs))
-	b.WriteString(m.footer("[Enter] 详情  [j/k] 移动  [PgUp/PgDn] 翻页  [Esc] 返回"))
 	return b.String()
 }
 
@@ -477,7 +904,6 @@ func (m Model) detailView() string {
 	b.WriteString(m.header("证书详情"))
 	if !m.hasSelection() {
 		b.WriteString("未选择证书。\n")
-		b.WriteString(m.footer("[Esc] 返回列表"))
 		return b.String()
 	}
 	c := m.result.Certs[m.selected]
@@ -489,8 +915,6 @@ func (m Model) detailView() string {
 	if c.Note != "" {
 		fmt.Fprintf(&b, "备注:    %s\n", clean(c.Note))
 	}
-	b.WriteString("\n[r] 吊销   [t] 移入回收站\n")
-	b.WriteString(m.footer("[Esc] 返回列表"))
 	return b.String()
 }
 
@@ -506,15 +930,16 @@ func (m Model) navView() string {
 		indent := strings.Repeat("  ", row.depth)
 		label := row.label
 		if row.parent {
-			if m.navCertOpen {
+			if m.navGroupOpen(row) {
 				label += " [-]"
 			} else {
 				label += " [+]"
 			}
 		}
-		fmt.Fprintf(&b, "%s %s%s\n", marker, indent, label)
+		row := fmt.Sprintf("%s %s%s", marker, indent, label)
+		b.WriteString(selectableRow(row, m.width-4, i == m.navIndex))
+		b.WriteByte('\n')
 	}
-	b.WriteString("\n↑/↓ 选择  →/← 展开/收起  Enter 进入  Esc 关闭\n")
 	return b.String()
 }
 
@@ -523,10 +948,9 @@ func (m Model) helpView() string {
 		"F1 快速导航（仅窗口）\n" +
 		"? 帮助\n" +
 		"Esc 返回/关闭\n" +
-		"q/Ctrl-C 退出\n" +
+		"Ctrl+C 退出\n" +
 		"R 刷新\n" +
-		"j/k 移动；PgUp/PgDn 翻页；Enter 进入\n\n" +
-		"按 ? 或 Esc 关闭\n"
+		"j/k 移动；PgUp/PgDn 翻页；Enter 进入\n"
 }
 
 func clean(s string) string {
@@ -547,34 +971,32 @@ func cleanErr(err error) string {
 }
 
 func pad(s string, width int) string {
-	if current := runewidth.StringWidth(s); current < width {
+	if current := ansiWidth(s); current < width {
 		return s + strings.Repeat(" ", width-current)
 	}
 	return s
 }
 
 func cut(s string, n int) string {
-	if runewidth.StringWidth(s) <= n {
-		return s
-	}
-	if n <= 1 {
-		return "…"
-	}
-	var b strings.Builder
-	width := 0
-	for _, r := range s {
-		w := runewidth.RuneWidth(r)
-		if width+w > n-1 {
-			break
-		}
-		b.WriteRune(r)
-		width += w
-	}
-	return b.String() + "…"
+	return cutStyled(s, n)
+}
+
+// NewModelForUpdate 构造直接进入升级页的模型。
+func NewModelForUpdate(service Service) Model {
+	m := NewModel(service)
+	m.screen = ScreenUpdate
+	m.update = newUpdateModel()
+	return m
 }
 
 // Run 启动 Bubble Tea 主循环。
 func Run(service Service) error {
 	_, err := tea.NewProgram(NewModel(service)).Run()
+	return err
+}
+
+// RunForUpdate 启动直接进入升级页的 TUI。
+func RunForUpdate(service Service) error {
+	_, err := tea.NewProgram(NewModelForUpdate(service)).Run()
 	return err
 }

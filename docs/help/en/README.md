@@ -61,3 +61,17 @@ The application always binds loopback only and never listens on `0.0.0.0`.
 - Project: <https://github.com/hyhdsl/neca>
 - Release: <https://github.com/hyhdsl/neca/releases/tag/v1.7.0>
 - License: <https://github.com/hyhdsl/neca/blob/main/LICENSE>
+
+## ⚖️ License and acknowledgements
+
+This project is released under **AGPL-3.0-only**; distribution or network services must publish the corresponding source under AGPL. See [LICENSE](https://github.com/hyhdsl/neca/blob/main/LICENSE), [NOTICE](https://github.com/hyhdsl/neca/blob/main/NOTICE) and the [secondary-development policy](https://github.com/hyhdsl/neca/blob/main/docs/SECONDARY-DEVELOPMENT.md).
+
+Key upstream projects:
+
+- [Go](https://github.com/golang/go), `golang.org/x/crypto` ([golang/crypto](https://github.com/golang/crypto)) and `golang.org/x/text` ([golang/text](https://github.com/golang/text));
+- [strongSwan](https://github.com/strongswan/strongswan) and [OpenSSL](https://github.com/openssl/openssl) for IKEv2, certificates and PKCS#12;
+- [Bubble Tea](https://github.com/charmbracelet/bubbletea), [go-webauthn](https://github.com/go-webauthn/webauthn), [fxamacker/cbor](https://github.com/fxamacker/cbor), [rsc.io/qr](https://github.com/rsc/qr) and [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite);
+- [Docker Engine](https://github.com/moby/moby), [Buildx](https://github.com/docker/buildx), [QEMU](https://github.com/qemu/qemu) and [GitHub Actions](https://github.com/actions/runner);
+- [Docsify](https://github.com/docsifyjs/docsify), [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), and everyone who filed issues, tested or suggested improvements.
+
+Upstream licenses and copyrights remain with their respective authors.

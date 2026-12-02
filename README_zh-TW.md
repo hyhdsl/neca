@@ -2,6 +2,8 @@
 
 **README 語言 / Language：** [繁體中文（臺灣）](README_zh-TW.md) · [簡體中文](README.md) · [English](README_EN.md)
 
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
+
 > [!NOTE]
 > 本文件為 **README.md 的繁體中文（臺灣）譯本**。內容以簡體中文主版本 [README.md](README.md) 為準；其他語言版本另行安排時間統一更新，可能落後於主版本。英文翻譯：[README_EN.md](README_EN.md)。
 
@@ -129,15 +131,20 @@ docker compose run -T --rm dev make test     # go test -race ./...
 
 ## ⚖️ 授權條款與致謝
 
-**AGPL-3.0-only**：允許商業使用，但散布或網路服務須依 AGPL 公開對應原始碼；必須保留原作者、儲存庫連結與授權條款。詳見 [LICENSE](LICENSE) 與 [二次開發政策](docs/SECONDARY-DEVELOPMENT.md)。
+**AGPL-3.0-only**：允許商業使用，但散布或網路服務須依 AGPL 公開對應原始碼；必須保留原作者、儲存庫連結與授權條款。詳見 [LICENSE](LICENSE)、[NOTICE](NOTICE) 與 [二次開發政策](docs/SECONDARY-DEVELOPMENT.md)。
 
 本專案建立在大量上游工作之上，特別感謝：
 
-- **Go** 標準函式庫與工具鏈，以及 `golang.org/x` 系列相依套件；
-- **strongSwan** 與 IKEv2 社群，為憑證、CRL 與 VPN 設定提供實務基礎；
-- **OpenSSL**，負責憑證、金鑰與 PKCS#12 的核心操作；
-- **Docker / Buildx / QEMU**，支援多架構映像與可重現的開發環境；
-- **GitHub Actions**，提供 CI、發布與映像流水線；
-- **Docsify** 與說明網站相關工具，以及所有提交 Issue、測試與建議的使用者。
+- **Go** 標準函式庫與工具鏈（[golang/go](https://github.com/golang/go)），以及 `golang.org/x/crypto`（[golang/crypto](https://github.com/golang/crypto)）與 `golang.org/x/text`（[golang/text](https://github.com/golang/text)）；
+- **strongSwan** 與 IKEv2 社群（[strongswan/strongswan](https://github.com/strongswan/strongswan)），為憑證、CRL 與 VPN 設定提供實務基礎；
+- **OpenSSL**（[openssl/openssl](https://github.com/openssl/openssl)），負責憑證、金鑰與 PKCS#12 的核心操作；
+- **Bubble Tea v2 / Charmbracelet**（[charmbracelet/bubbletea](https://github.com/charmbracelet/bubbletea)），為主機 necat TUI 提供終端機 UI 基礎；
+- **go-webauthn**（[go-webauthn/webauthn](https://github.com/go-webauthn/webauthn)）、**fxamacker/cbor**（[fxamacker/cbor](https://github.com/fxamacker/cbor)）、**rsc.io/qr**（[rsc/qr](https://github.com/rsc/qr)）與 **modernc.org/sqlite**（[pkg.go.dev](https://pkg.go.dev/modernc.org/sqlite)），用於 necap 的 WebAuthn、序列化、TOTP 二維碼與本機儲存；
+- **Docker Engine / Buildx / QEMU**（[moby/moby](https://github.com/moby/moby)、[docker/buildx](https://github.com/docker/buildx)、[qemu/qemu](https://github.com/qemu/qemu)），支援多架構映像與可重現的開發環境；
+- **GitHub Actions**（[actions/runner](https://github.com/actions/runner)），提供 CI、簽章發布與映像管線；
+- **Docsify**（[docsifyjs/docsify](https://github.com/docsifyjs/docsify)）與說明網站相關工具，以及所有提交 Issue、測試與建議的使用者；
+- **DeepSeek Harness**（[deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)），作為本專案的主要 AI 程式設計與發布協作工具。
 
 上游專案的授權條款與著作權歸其各自作者所有；本專案僅保留必要的引用與授權聲明。
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

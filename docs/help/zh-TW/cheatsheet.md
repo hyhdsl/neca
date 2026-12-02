@@ -1,7 +1,7 @@
 # 常用指令速查
 
-> 適用於 neca v1.7.0。
-> 寫入操作先加 `--dry-run`；互動確認預設為 N，自動化可明確加 `--yes`（會留下稽核紀錄）。
+> 適用於 neca v2.2.0。
+> 寫入操作請先加上 `--dry-run`；互動確認預設為 N，自動化可明確加上 `--yes`（會留下稽核紀錄）。
 
 ## 版本、設定與診斷
 
@@ -74,7 +74,7 @@ neca web lockdown --yes
 
 - `readonly off` 需要 root、helper 可用和 CA 私鑰存在。
 - `lock` 會設定唯讀、遞增 sessionEpoch，使舊工作階段失效。
-- `lockdown` 只停止 Web／helper，不觸碰 SSH、strongSwan 或 VPN。
+- `lockdown` 只停止 Web／helper，不影響 SSH、strongSwan 或 VPN。
 
 ## 匯出與日常維護
 

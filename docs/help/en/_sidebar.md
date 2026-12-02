@@ -8,11 +8,11 @@
 - [🧭 Command cheat sheet](cheatsheet.md)
 - [📚 Command reference](commands.md)
 - [🔐 Certificate management](certificates.md)
-- [💻 Platform packages](packages.md)
+- [💻 Platform packages and client installation](packages.md)
 - [🖥️ Web panel](web.md)
-- [🛡️ necap authentication (v1.7)](necap.md)
+- [🛡️ necap authentication (v2.1)](necap.md)
 - [🔌 Web API (experimental)](api.md)
-- [⚙️ Deployment and operations](operations.md)
+- [⚙️ Deployment and daily operations](operations.md)
 - [🛡️ Security, permissions and backups](security.md)
 - [🧰 Troubleshooting](troubleshooting.md)
 - [❓ FAQ](faq.md)
@@ -22,7 +22,6 @@
 
 ---
 
-- Version: v1.7.0
-- [Project](https://github.com/hyhdsl/neca)
-- [Issues](https://github.com/hyhdsl/neca/issues)
-- [中文完整文档](/ ':ignore :target=_self')
+- Version: v2.2.0
+- [Project repository](https://github.com/hyhdsl/neca)
+- [Report an issue](https://github.com/hyhdsl/neca/issues)

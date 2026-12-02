@@ -1,42 +1,42 @@
 # 📦 Install, upgrade and rollback
 
-> This page has exactly two installation paths: **Docker Compose (Method A)** and **Linux binary (Method B)**.
-> Choose one path; do not mix them. A1–A6 and B1–B4 mark the start and end of each path.
-> Upgrade, rollback and uninstall are shared post-install operations (C1–C3).
+> This page contains exactly two installation paths: **Docker Compose (Method A)** and **Linux binary (Method B)**.
+> Choose one path; do not mix them. The A1–A6 / B1–B4 markers show where each path starts and ends;
+> upgrade, rollback and uninstall are shared post-install procedures (C1–C3).
 
-## 0. Process boundaries
+## 0. Overall process boundaries
 
 | Path | Starts at | Ends at | Requires |
 |---|---|---|---|
-| Method A: Docker Compose | **A1 Prepare directories and files** | **A6 Verify the Docker install** | Docker, Compose and the repo deploy files |
-| Method B: Linux binary | **B1 Download and verify** | **B4 Check config/PKI prerequisites** | Linux amd64/arm64 and OpenSSL; CLI only |
-| Shared flow | **C1 Upgrade** | **C3 Uninstall** | A completed A or B install |
+| Method A: Docker Compose | **A1 Prepare directories and files** | **A6 Verify the Docker installation** | Docker, Compose and the deploy files in the repository |
+| Method B: Linux binary | **B1 Download and verify** | **B4 Check configuration/PKI prerequisites** | Linux amd64/arm64, OpenSSL; CLI only |
+| Shared procedure | **C1 Upgrade** | **C3 Uninstall** | A completed A or B |
 
-**Whole-page start:** choose A or B in this section.
+**Page start:** read this section first and choose A or B.
 
-**Whole-page end:** complete A6 or B4.
-**Do not mix paths:** Docker runs A1–A6; binary runs B1–B4. The binary path does not include Web or helper.
+**Page end:** complete A6 or B4.
+**Do not mix paths:** the Docker path runs from A1 to A6; the binary path runs from B1 to B4. The binary path does not include Web/helper.
 
 ## 0.1 Runtime resource baseline
 
-Measured on Linux amd64 with 2 vCPU and 1.6 GiB RAM on 2026-11-28 under low load. CLI and Web are listed separately; Docker, strongSwan, reverse-proxy and high-concurrency/large-PKI overhead is not included.
+The values below were measured on 2026-11-28 on Linux amd64 with 2 vCPU and 1.6 GiB RAM under low load, plus a safety margin; CLI and Web are listed separately, and host Docker, strongSwan, reverse-proxy or high-concurrency/large-PKI overhead is not included.
 
 | Component | Minimum (low-load headroom) | Recommended |
 |---|---|---|
 | `neca` CLI | 1 vCPU / 64 MiB RAM / 256 MiB free disk | 1 vCPU / 256 MiB / 1 GiB |
 | `neca-web` + helper | 1 vCPU / 256 MiB / 512 MiB free disk | 2 vCPU / 512 MiB / 2 GiB |
 
-Observed: CLI executed `version` under a 16 MiB container limit and used about 2.8 MiB; Web/helper used about 15.5 MiB combined and passed its healthcheck; images were about 126.5 MiB and 135.7 MiB. Docker/OpenSSL/browser prerequisites follow the install steps; unlisted host details only need to pass installation and work normally.
+Observed reference: under a 16 MiB container limit the CLI could run `version` and stayed at about 2.8 MiB RSS; Web/helper together stayed at about 15.5 MiB RSS and the healthcheck reported healthy; the two images were about 126.5 MiB and 135.7 MiB. Docker, OpenSSL and browser prerequisites follow the installation steps on this page; host details that are not listed separately are considered acceptable once the installation verification passes and they work normally.
 
-After downloading release assets, complete [GPG verification](gpg.md) (fingerprint, checksums and Git tag) before running the installation commands.
+After downloading the release assets, complete the public-key fingerprint check, checksums verification and Git tag verification described in [GPG verification](gpg.md) before running any installation command.
 
 ## Method A: Docker Compose installation (A1–A6)
 
-**Scope:** A1–A6; A5 is the optional Web write capability. Completing A6 completes the Docker installation.
+**Path scope:** A1–A6; A5 is the optional Web write capability. Completing A6 completes the Docker installation.
 
 ### A1. Prepare directories and files
 
-From the repository root (or after obtaining the deploy files):
+From the repository root (or wherever the deploy files are available):
 
 ~~~bash
 install -d -m 0755 /opt/ipsec
@@ -47,14 +47,14 @@ install -d -m 0750 -o root -g neca-web /opt/ipsec/config
 install -m 0600 deploy/neca.json.example /opt/ipsec/config/neca.json
 ~~~
 
-`neca.env` carries only bootstrap configuration:
+`neca.env` keeps only the bootstrap entry:
 
 ~~~bash
 NECA_CONFIG=/opt/ipsec/config/neca.json
 ~~~
 
-Put real `SERVER_ID`, `ORG` and `CA_CN` in `/opt/ipsec/config/neca.json`; never commit them.
-Mount the config directory separately so SIGHUP sees atomic replacements.
+Write the real `SERVER_ID`, `ORG` and `CA_CN` into `/opt/ipsec/config/neca.json`; never commit them to the repository.
+The configuration directory is mounted separately into the Web container so that SIGHUP can see the newly and atomically replaced file.
 
 ### A2. Install the command wrapper
 
@@ -64,39 +64,55 @@ neca version
 neca config validate
 ~~~
 
-The wrapper uses `docker compose run -T` in non-interactive environments and forwards `NECA_LANG`.
+In non-interactive environments the wrapper automatically uses `docker compose run -T` and passes `NECA_LANG` into the container.
 
-### A3. Run lite
+### A3. Start lite
 
 ~~~bash
 cd /opt/ipsec
 docker compose -f docker-compose.neca.yml run --rm neca cert list
 ~~~
 
-Pull a pinned image if needed:
+Or pull the pinned version image first:
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.7.0
+docker pull ghcr.io/hyhdsl/neca:v2.2.0
 ~~~
 
-### A4. Optional read-only Web
+### A4. Optional: start the read-only Web panel
 
 ~~~bash
 cd /opt/ipsec
-NECA_IMAGE=ghcr.io/hyhdsl/neca:v1.7.0 ./init-web-secrets.sh
+NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.2.0 ./init-web-secrets.sh
 docker compose -f docker-compose.neca.yml --profile web up -d web
 ~~~
 
-The script interactively asks for the administrator password and creates `/opt/ipsec/web-secrets/`.
-Save the password in a password manager. If your deployment generated a temporary initial password file, delete it after the first login.
+The script interactively prompts for the administrator password (no echo, not written to shell history) and creates
+`/opt/ipsec/web-secrets/`. Save the password to a password manager immediately; if the deployment process generated an
+initial password file elsewhere, delete it after the first login. To reset the password, regenerate `password.hash`.
 
-If `/opt/ipsec/pki/ca` already exists, the script also enables group inheritance and
-fixes `index.txt` to `root:neca-web 0640`, so the Web process does not fail with
-permission denied when reading the index.
+If `/opt/ipsec/pki/ca` already exists, the script also sets group inheritance and fixes `index.txt` to
+`root:neca-web 0640`, so the Web panel does not report permission denied when reading the index.
 
-The default listen address is `127.0.0.1:18080`; the application never listens on `0.0.0.0`. Restart `neca-web` after changing `web.listen`. The recommended path is to connect to the VPN first and reach the panel through a stable domain inside the VPN; public or ordinary internal-network access requires a TLS reverse proxy on the same host forwarding to the loopback port, with TLS, access control, rate limiting and auditing owned by the deployer.
+By default the panel only listens on `127.0.0.1:18080`, and the application is not allowed to listen on `0.0.0.0` directly. Restart `neca-web` after changing `web.listen`. The recommended path is to connect to the VPN first and then access the panel through a stable domain inside the VPN; public-internet or ordinary internal-network access requires the deployer to terminate TLS on the same host with a reverse proxy in front of the loopback port, and the deployer owns TLS, access control, rate limiting and auditing.
 
-### A5. Optional Web writes
+### A4.1 Install the host reload broker (from v2.1.0; required for write capability)
+
+Since v2.1.0 the helper no longer accesses the Docker socket directly; certificate reloads run through the fixed
+`load-creds` interface of the host `neca-reloadd`. Install it as root from the release-assets directory:
+
+~~~bash
+sudo ./install-neca-reloadd.sh --container <VPN container name> \
+  --binary ./neca-reloadd-linux-amd64 --start
+systemctl is-active neca-reloadd
+test -S /run/neca/reload.sock
+stat -c '%a %U:%G' /run/neca/reload.sock
+~~~
+
+The expected socket is `600 root root`. The broker only runs the fixed `load-creds` action; do not extend it to arbitrary
+Docker commands. Do not enable the Web write capability until the broker is installed.
+
+### A5. Optional: enable the Web write capability
 
 ~~~bash
 cd /opt/ipsec
@@ -105,12 +121,12 @@ neca web status
 neca web readonly off
 ~~~
 
-Write access is not the default. `readonly off` requires a healthy helper, correct socket permissions and `ca.key`.
-See [Web panel](web.md) and [Security, permissions and backups](security.md).
+The write capability is not the default. `readonly off` requires a healthy helper, correct socket permissions and an existing CA private key.
+See [Web panel](web.md) and [Security, permissions and backups](security.md) for details.
 
-### A6. Verify the Docker install (Method A ends here)
+### A6. Verify the Docker installation (end of Method A)
 
-After A6, the Docker installation path is complete:
+After A6 the Docker installation path is complete:
 
 ~~~bash
 neca version
@@ -119,36 +135,35 @@ neca web status
 neca doctor
 ~~~
 
-If Web is enabled, open the panel from inside the VPN through a stable domain or through OpenSSH local forwarding, then confirm the login page, certificate list and download entry.
+If the optional Web panel is running, open it through a stable domain inside the VPN or with OpenSSH local forwarding, and confirm the login page, certificate list and download entry points.
 
 ## Method B: Linux binary installation (B1–B4)
 
-**Scope:** B1–B4. This installs the lite CLI only; it does not install Web or helper.
-Certificate operations still require configuration, PKI and OpenSSL.
+**Path scope:** B1–B4. Installs the lite CLI only, without Web/helper; complete certificate operations still need configuration, PKI and OpenSSL.
 
 ### B1. Download and verify the binary
 
 ~~~bash
-VERSION=v1.7.0
+VERSION=v2.2.0
 curl -fLO "https://github.com/hyhdsl/neca/releases/download/${VERSION}/neca-linux-amd64"
 curl -fLO "https://github.com/hyhdsl/neca/releases/download/${VERSION}/checksums.txt"
 grep " neca-linux-amd64$" checksums.txt > /tmp/neca-checksum
 sha256sum -c /tmp/neca-checksum
 ~~~
 
-On arm64, replace `neca-linux-amd64` with `neca-linux-arm64`.
-This path was verified in a Debian bookworm container for download, checksum, install, `--version` and `help`;
-it has not been verified as a direct replacement for the Docker deployment on a deployment host.
+On arm64 hosts replace `neca-linux-amd64` with `neca-linux-arm64`.
+This path has been verified in a Debian bookworm container for download, verification, installation, `--version` and `help`;
+the Docker deployment has not yet been replaced directly on a production host.
 
-### B2. Install to a system path
+### B2. Install to the system path
 
 ~~~bash
 sudo install -m 0755 neca-linux-amd64 /usr/local/bin/neca
 ~~~
 
-Confirm that `openssl` is available. The binary path does not provide a Web panel; return to Method A if you need Web or helper.
+Confirm that `openssl` is available. The binary path does not provide the Web panel; return to Method A when you need Web/helper.
 
-### B3. Verify the binary install
+### B3. Verify the binary installation
 
 ~~~bash
 neca --version
@@ -156,72 +171,85 @@ neca help
 neca --lang en-US help
 ~~~
 
-### B4. Check configuration and PKI prerequisites (Method B ends here)
+### B4. Check configuration and PKI prerequisites (end of Method B)
 
-The binary installs only the CLI. Before issuing or revoking certificates, prepare the configuration,
-PKI directories and OpenSSL as described in [Security, permissions and backups](security.md). Start with:
+The binary only provides the CLI itself; before issuing or revoking, prepare the configuration,
+PKI directory and `openssl` as described in [Security, permissions and backups](security.md). You can run the following first:
 
 ~~~bash
 neca config validate
 neca doctor
 ~~~
 
-Completing B4 completes the binary installation path.
+After B4 the binary installation path is complete.
 
-## Shared flow: upgrade, rollback and uninstall (C1–C3)
+## Shared procedures: upgrade, rollback and uninstall (C1–C3)
 
-**Scope:** C1–C3; starts with an upgrade and ends with an uninstall. These steps apply to a completed A or B install.
+**Path scope:** C1–C3; starts with upgrade and ends with uninstall. These procedures apply to a completed A or B.
 
 ### C1. Upgrade
 
-Back up first:
+Back up before upgrading:
 
 ~~~bash
-tar -C /opt/ipsec -czf /root/ipsec-backup-$(date +%Y%m%d-%H%M%S).tar.gz \
-  pki clients swanctl neca.json web-secrets
+neca backup create --gpg-recipient <recipient fingerprint> \
+  --out /root/neca-backup-$(date +%Y%m%d-%H%M%S).tar.gz.gpg
+neca backup verify --archive /root/neca-backup-<timestamp>.tar.gz.gpg
 ~~~
 
-Docker path: update the compose image tags, then run:
+The command requires root; by default it includes `config`, `pki`, `clients`, `downloads`, `swanctl`, `web-secrets` and more, and it writes a `.sha256` sidecar after success. Verification requires the private key; see
+[Deployment and daily operations](operations.md#backups) for restore and further details.
+
+Docker path: install or update the broker as described in A4.1 first, then update the image tag in the compose file and run:
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v1.7.0
-docker pull ghcr.io/hyhdsl/neca-web:v1.7.0
+docker pull ghcr.io/hyhdsl/neca:v2.2.0
+docker pull ghcr.io/hyhdsl/neca-web:v2.2.0
 docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web up -d web
 ~~~
 
-Binary path: repeat B1–B3 and replace `/usr/local/bin/neca`.
-Changing `readOnly` or `idleTimeout` requires a SIGHUP:
+When the write capability is enabled, recreate the helper as well:
+
+~~~bash
+docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web --profile web-write up -d web web-helper
+~~~
+
+On startup the new helper renames the old `web-audit.log` to legacy and creates a root-only
+`web-audit/` directory; do not mount the audit directory into the Web container.
+
+Binary path: rerun B1–B3 and replace `/usr/local/bin/neca`.
+After changing `readOnly` / `idleTimeout`, send SIGHUP:
 
 ~~~bash
 docker kill --signal=HUP neca-web
 ~~~
 
-`up -d` alone does not make a running Web process reread configuration; listener changes such as `web.listen` still require a restart.
+Running `up -d` alone does not make the running Web process re-read the configuration; listener settings such as `web.listen` still require a restart.
 
 ### C2. Rollback
 
-1. Stop Web/helper.
-2. Restore `pki`, `clients`, `swanctl`, `neca.json` and `web-secrets`.
-3. Switch the compose tags back to the previous release, or restore the previous binary.
-4. Start the services or verify the restored binary with `neca --version`.
+1. Stop Web/helper;
+2. Restore the backed-up `pki`, `clients`, `swanctl`, `neca.json` and `web-secrets`;
+3. Switch the compose image tag back to the previous version, or restore the old binary;
+4. Restart the corresponding containers or run `neca --version` to verify.
 
 ~~~bash
 docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web stop web web-helper
 ~~~
 
-lite and neca-web must use the same version; do not mix an old CLI with a new Web.
+lite and neca-web must use the same version; do not mix an old CLI with a new Web panel.
 
-### C3. Uninstall (shared flow ends here)
+### C3. Uninstall (end of the shared procedures)
 
-Removing containers does not delete `/opt/ipsec` data. To remove the services:
+Stopping and removing the containers does not delete the data under `/opt/ipsec`. Once you are sure the Web panel is no longer needed:
 
 ~~~bash
 docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web --profile web-write down
 ~~~
 
-For the binary install, remove `/usr/local/bin/neca` manually. Back up before uninstalling; do not run commands that delete the data directory.
+For a binary installation you can remove `/usr/local/bin/neca` manually; do not run commands that delete the data directory, and back up before uninstalling.
 
-## Deep dive
+## Further reading
 
-- Deployment, upgrade and rollback are covered in this install guide; internal design docs are kept by the maintainer and not published.
+- This installation page is authoritative for deployment, upgrade and rollback; internal design documents are kept locally by the maintainers and are not published.
 - [Security, permissions and backups](security.md)

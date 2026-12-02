@@ -21,7 +21,7 @@ neca cert list
 install -m 0755 deploy/neca-wrapper.sh /usr/local/bin/neca
 ~~~
 
-`deploy/neca-wrapper.sh` 預設位於原始碼儲存庫根目錄下的 `deploy/` 目錄；上面的指令
+`deploy/neca-wrapper.sh` 預設位於原始碼儲存庫根目錄下的 `deploy/` 目錄；上述指令
 預設在儲存庫根目錄執行。若目前目錄不同，請改用該檔案的實際路徑。
 
 ## 1. 檢視目前憑證
@@ -47,7 +47,7 @@ neca cert issue alice \
   --dry-run
 ~~~
 
-確認後去掉 `--dry-run`：
+確認後移除 `--dry-run`：
 
 ~~~bash
 neca cert issue alice \
@@ -57,7 +57,7 @@ neca cert issue alice \
   --zip
 ~~~
 
-產物在 `/opt/ipsec/clients/alice/`；加 `--zip` 時還會在
+產物在 `/opt/ipsec/clients/alice/`；加上 `--zip` 時還會在
 `/opt/ipsec/downloads/` 產生帶到期時間的壓縮檔。
 
 - 平台名稱：`windows`、`linux`、`macos`、`android`、`ios`，以逗號分隔。
@@ -70,7 +70,7 @@ neca cert issue alice \
 neca cert verify alice
 ~~~
 
-`verify` 檢查 p12 的演算法、憑證張數、密碼長度與用戶端憑證鏈。批次檢查：
+`verify` 檢查 p12 的演算法、憑證數量、密碼長度與用戶端憑證鏈。批次檢查：
 
 ~~~bash
 neca cert verify
@@ -90,23 +90,23 @@ neca pki downloads clean --expired
 
 ## 5. 選用：開啟 Web 面板
 
-Web 預設唯讀，只監聽回送位址。建議先連上 VPN 再從 VPN 內經穩定網域名稱存取，也可以使用系統原生 OpenSSH 本機轉送：
+Web 預設唯讀，只監聽回送位址。建議先連上 VPN，再從 VPN 內經穩定網域名稱存取，也可以使用系統原生 OpenSSH 本機轉送：
 
 ~~~bash
 ssh -L 18080:127.0.0.1:18080 root@<SERVER>
 # 瀏覽器開啟 http://127.0.0.1:18080
 ~~~
 
-若修改過 `web.listen`，請按實際連接埠替換。詳見 [Web 面板](web.md)。
+若修改過 `web.listen`，請依實際連接埠替換。詳見 [Web 面板](web.md)。
 
 ## 6. 輸出與結束代碼
 
 - 輸出前綴：`[OK]`、`[INFO]`、`[WARN]`、`[ERR]`。
-- 結束代碼：`0` 成功；`1` 作業失敗；`2` 用法錯誤；`3` 設定／環境錯誤。
-- 所有指令都支援 `--json`；寫入指令支援 `--dry-run`（以實際指令說明為準）。
+- 結束代碼：`0` 成功；`1` 業務失敗；`2` 用法錯誤；`3` 設定／環境錯誤。
+- 所有指令支援 `--json`；寫入指令支援 `--dry-run`（以實際指令說明為準）。
 
 ## 下一步
 
 - 需要撤銷、重新簽發或刪除：[憑證管理](certificates.md)。
-- 需要 Windows／Linux／macOS／Android／iOS 用戶端套件：[平台套件](packages.md)。
+- 需要 Windows/Linux/macOS/Android/iOS 用戶端套件：[平台套件](packages.md)。
 - 需要 Web 寫入能力：[Web 面板](web.md)。

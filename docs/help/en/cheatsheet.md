@@ -1,7 +1,7 @@
 # Command cheat sheet
 
-> Applies to neca v1.7.0.
-> Run write commands with `--dry-run` first. Interactive confirmation defaults to N; automation may pass `--yes` (audited).
+> Applies to neca v2.2.0.
+> Run write operations with `--dry-run` first; interactive confirmation defaults to N, and automation can pass `--yes` explicitly (audited).
 
 ## Version, config and diagnostics
 
@@ -13,11 +13,12 @@ neca config show
 neca doctor
 ~~~
 
-## List and verify certificates
+## Inspect certificates
 
 ~~~bash
 neca cert list
 neca cert list --json
+neca cert expiring --days 30
 neca cert verify alice
 neca cert verify alice --json
 ~~~
@@ -71,11 +72,11 @@ neca web lock --yes
 neca web lockdown --yes
 ~~~
 
-- `readonly off` requires root, a healthy helper and `ca.key`.
+- `readonly off` requires root, an available helper and the presence of the CA private key.
 - `lock` sets read-only, increments sessionEpoch and invalidates old sessions.
 - `lockdown` stops only Web/helper; it does not touch SSH, strongSwan or the VPN.
 
-## Export and maintenance
+## Export and routine maintenance
 
 ~~~bash
 neca cert export issued
@@ -93,4 +94,4 @@ neca --json cert list
 neca --dry-run cert issue alice --platforms windows
 ~~~
 
-> Full arguments and all subcommands: [Command reference](commands.md). Deployment, upgrades and rollback: [Install, upgrade and rollback](install.md). Web permissions and backups: [Security, permissions and backups](security.md).
+> Full arguments and all subcommands: [Command reference](commands.md). Production deployment, upgrades and rollback: [Install, upgrade and rollback](install.md). Web permissions and backups: [Security, permissions and backups](security.md).

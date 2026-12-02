@@ -135,11 +135,19 @@ jobs:
           name: neca-linux
           path: dist
 
-      - name: 构建 lite 镜像并验证无参数向导
+      - name: 构建 lite 镜像并验证 help 与无参数状态页
         run: |
           docker build --target lite -t neca-ci-lite .
-          printf '0\n' | docker run --rm -i neca-ci-lite 2>&1 | tee /tmp/neca-wizard.txt
-          grep -q 'neca 交互向导' /tmp/neca-wizard.txt
+          docker run --rm neca-ci-lite 2>&1 | tee /tmp/neca-help.txt
+          grep -q 'neca tui' /tmp/neca-help.txt
+          grep -q 'neca web --help' /tmp/neca-help.txt
+          docker run --rm --entrypoint sh neca-ci-lite -c 'exec neca' 2>&1 | tee /tmp/neca-banner.txt
+          grep -q 'neca tui' /tmp/neca-banner.txt
+          grep -q 'neca web --help' /tmp/neca-banner.txt
+          if grep -q '交互向导' /tmp/neca-help.txt /tmp/neca-banner.txt; then
+            echo 'lite image still starts the removed wizard' >&2
+            exit 1
+          fi
 
       - name: 构建 web 镜像并验证 necad 可执行
         run: |

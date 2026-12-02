@@ -2,8 +2,11 @@
 package tui
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -44,14 +47,16 @@ const (
 )
 
 type updateModel struct {
-	cursor     int
-	pkgPath    string
-	pkg        *necaupdate.Package
-	log        []string
-	logOffset  int
-	installing bool
-	installed  bool
-	err        string
+	cursor      int
+	pkgPath     string
+	pkg         *necaupdate.Package
+	log         []string
+	logOffset   int
+	installing  bool
+	downloading bool
+	verifying   bool
+	installed   bool
+	err         string
 
 	currentVersion string
 	relation       updateRelation
@@ -59,8 +64,14 @@ type updateModel struct {
 }
 
 type updateLoadedMsg struct {
+	path        string
+	pkg         *necaupdate.Package
+	err         error
+	removeAfter bool
+}
+
+type updateDownloadedMsg struct {
 	path string
-	pkg  *necaupdate.Package
 	err  error
 }
 
@@ -106,10 +117,56 @@ func (u *updateModel) addLog(line string) {
 }
 
 func (u *updateModel) loadCmd(path string) tea.Cmd {
+	return u.loadCmdWithCleanup(path, false)
+}
+
+func (u *updateModel) loadDownloadedCmd(path string) tea.Cmd {
+	return u.loadCmdWithCleanup(path, true)
+}
+
+func (u *updateModel) loadCmdWithCleanup(path string, removeAfter bool) tea.Cmd {
 	return func() tea.Msg {
 		pkg, err := necaupdate.LoadPackage(path)
-		return updateLoadedMsg{path: path, pkg: pkg, err: err}
+		return updateLoadedMsg{path: path, pkg: pkg, err: err, removeAfter: removeAfter}
 	}
+}
+
+func (u *updateModel) downloadCmd() tea.Cmd {
+	return func() tea.Msg {
+		path, err := necaupdate.DownloadGitHubPackage(context.Background(), runtime.GOARCH)
+		return updateDownloadedMsg{path: path, err: err}
+	}
+}
+
+func (u *updateModel) startDownload() {
+	u.downloading = true
+	u.verifying = false
+	u.pkg = nil
+	u.pkgPath = ""
+	u.installed = false
+	u.confirm = updateConfirmNone
+	u.relation = updateRelationUnknown
+	u.err = ""
+	u.addLog("[INFO] 正在从 GitHub 下载稳定版更新包…")
+}
+
+func (u *updateModel) handleDownloaded(msg updateDownloadedMsg) tea.Cmd {
+	u.downloading = false
+	u.verifying = false
+	if msg.err != nil {
+		u.err = msg.err.Error()
+		u.addLog("[ERR] GitHub 下载失败：" + msg.err.Error())
+		return nil
+	}
+	u.pkgPath = msg.path
+	u.verifying = true
+	u.pkg = nil
+	u.installed = false
+	u.confirm = updateConfirmNone
+	u.relation = updateRelationUnknown
+	u.err = ""
+	u.addLog("[INFO] 下载完成，正在校验签名与文件哈希…")
+	return u.loadDownloadedCmd(msg.path)
 }
 
 func (u *updateModel) installCmd() tea.Cmd {
@@ -132,6 +189,10 @@ func (u *updateModel) installCmd() tea.Cmd {
 }
 
 func (u *updateModel) handleLoaded(msg updateLoadedMsg) {
+	u.verifying = false
+	if msg.removeAfter {
+		defer os.Remove(msg.path)
+	}
 	if msg.err != nil {
 		u.pkg = nil
 		u.err = msg.err.Error()
@@ -261,7 +322,11 @@ func (u *updateModel) view(width, height int) string {
 		currentVersion = version.Get().Version
 	}
 	pkgVersion := "未选择"
-	if u.pkg != nil {
+	if u.downloading {
+		pkgVersion = "下载中"
+	} else if u.verifying {
+		pkgVersion = "校验中"
+	} else if u.pkg != nil {
 		pkgVersion = u.pkg.Info.Version
 	} else if u.pkgPath != "" {
 		pkgVersion = "校验失败"
@@ -270,7 +335,11 @@ func (u *updateModel) view(width, height int) string {
 	leftLines = append(leftLines, "升级包版本", "  "+cut(clean(pkgVersion), left-2))
 	leftLines = append(leftLines, "版本关系", "  "+cut(u.relation.label(), left-2))
 	leftLines = append(leftLines, "升级包文件")
-	if u.pkgPath == "" {
+	if u.downloading {
+		leftLines = append(leftLines, "  GitHub 下载中")
+	} else if u.verifying {
+		leftLines = append(leftLines, "  正在校验")
+	} else if u.pkgPath == "" {
 		leftLines = append(leftLines, "  未选择")
 	} else {
 		leftLines = append(leftLines, "  "+cut(clean(filepath.Base(u.pkgPath)), left-2))
@@ -288,6 +357,10 @@ func (u *updateModel) view(width, height int) string {
 	}
 	var progress string
 	switch {
+	case u.downloading:
+		progress = "GitHub 下载中…"
+	case u.verifying:
+		progress = "正在校验…"
 	case u.installing:
 		progress = "安装中…"
 	case u.installed:
@@ -307,6 +380,12 @@ func (u *updateModel) view(width, height int) string {
 	filled := 0
 	if u.pkg != nil || u.installed {
 		filled = progressWidth
+	}
+	if u.downloading {
+		filled = progressWidth / 4
+	}
+	if u.verifying {
+		filled = progressWidth / 2
 	}
 	if u.installing {
 		filled = progressWidth / 3

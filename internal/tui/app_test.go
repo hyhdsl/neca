@@ -777,6 +777,51 @@ func TestFrameWidthWithReverse(t *testing.T) {
 	}
 }
 
+func TestUpdateGitHubDownloadStartsAndLocksExit(t *testing.T) {
+	m := NewModelForUpdate(&fakeService{})
+	m.width = 100
+	m.height = 30
+	m.update.cursor = 1
+	next, cmd := m.handleKey("enter")
+	m = next.(Model)
+	if !m.update.downloading || cmd == nil || m.update.pkg != nil || m.update.pkgPath != "" {
+		t.Fatalf("GitHub choice should start download: downloading=%v cmd=%v pkg=%v path=%q", m.update.downloading, cmd, m.update.pkg, m.update.pkgPath)
+	}
+	if view := m.View().Content; !strings.Contains(view, "GitHub 下载中") {
+		t.Fatalf("download state missing from view: %q", view)
+	}
+	if got := m.footerHint(); got != "下载中，请稍候（Ctrl+C 暂不可用）" {
+		t.Fatalf("unexpected download footer: %q", got)
+	}
+	next, _ = m.handleKey("esc")
+	m = next.(Model)
+	if !m.update.downloading {
+		t.Fatal("Esc must not interrupt a download")
+	}
+	next, exitCmd := m.handleKey("ctrl+c")
+	m = next.(Model)
+	if exitCmd != nil || !m.update.downloading {
+		t.Fatal("Ctrl+C must be ignored while downloading")
+	}
+}
+
+func TestUpdateManualSelectionStartsVerification(t *testing.T) {
+	m := NewModelForUpdate(&fakeService{})
+	m.width = 100
+	m.height = 30
+	next, _ := m.handleKey("enter")
+	m = next.(Model)
+	m.filePicker.selected = []string{"/tmp/neca-update-test.tar.gz"}
+	next, cmd := m.handleFilePicker("c")
+	m = next.(Model)
+	if !m.update.verifying || cmd == nil || m.update.pkg != nil {
+		t.Fatalf("manual picker should start verification: verifying=%v cmd=%v pkg=%v", m.update.verifying, cmd, m.update.pkg)
+	}
+	if got := m.footerHint(); got != "校验中，请稍候（Ctrl+C 暂不可用）" {
+		t.Fatalf("unexpected verification footer: %q", got)
+	}
+}
+
 func TestUpdatePickerOpenAndCancel(t *testing.T) {
 	m := NewModelForUpdate(&fakeService{})
 	m.width = 100

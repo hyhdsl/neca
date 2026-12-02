@@ -133,6 +133,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.update.handleInstalled(msg)
 		}
 		return m, nil
+	case updateDownloadedMsg:
+		if m.update != nil {
+			return m, m.update.handleDownloaded(msg)
+		}
+		return m, nil
 	case aboutLoadedMsg:
 		if m.about != nil {
 			m.about.handleLoaded(msg)
@@ -156,7 +161,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	if key == "ctrl+c" {
-		if m.screen == ScreenUpdate && m.update != nil && m.update.installing {
+		if m.screen == ScreenUpdate && m.update != nil && (m.update.installing || m.update.downloading || m.update.verifying) {
 			return m, nil
 		}
 		return m, tea.Quit
@@ -291,7 +296,7 @@ func (m Model) handleUpdate(key string) (tea.Model, tea.Cmd) {
 	if m.update == nil {
 		m.update = newUpdateModel()
 	}
-	if m.update.installing {
+	if m.update.installing || m.update.downloading || m.update.verifying {
 		return m, nil
 	}
 	if m.update.confirm != updateConfirmNone {
@@ -335,8 +340,8 @@ func (m Model) handleUpdate(key string) (tea.Model, tea.Cmd) {
 		if m.update.cursor == 0 {
 			return m.openUpdatePicker()
 		}
-		m.update.err = "GitHub 下载将在下一阶段启用"
-		m.update.addLog("[INFO] GitHub 下载将在下一阶段启用。")
+		m.update.startDownload()
+		return m, m.update.downloadCmd()
 	case "r":
 		return m.openUpdatePicker()
 	case "pgup":
@@ -412,6 +417,7 @@ func (m Model) handleFilePicker(key string) (tea.Model, tea.Cmd) {
 	if len(result.Paths) > 0 && m.update != nil {
 		m.update.pkg = nil
 		m.update.pkgPath = result.Paths[0]
+		m.update.verifying = true
 		m.update.installed = false
 		m.update.confirm = updateConfirmNone
 		m.update.relation = updateRelationUnknown
@@ -669,6 +675,10 @@ func (m Model) footerHint() string {
 		return "↑/↓ 选择  [Enter] 进入  [Esc] 关闭  [Ctrl+C] 退出"
 	case m.help:
 		return "[?]/[Esc] 关闭  [Ctrl+C] 退出"
+	case m.screen == ScreenUpdate && m.update != nil && m.update.downloading:
+		return "下载中，请稍候（Ctrl+C 暂不可用）"
+	case m.screen == ScreenUpdate && m.update != nil && m.update.verifying:
+		return "校验中，请稍候（Ctrl+C 暂不可用）"
 	case m.screen == ScreenUpdate && m.update != nil && m.update.installing:
 		return "安装中，请稍候（Ctrl+C 暂不可用）"
 	case m.screen == ScreenUpdate && m.update != nil && m.update.installed:

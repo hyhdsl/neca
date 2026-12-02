@@ -22,6 +22,6 @@
 
 ---
 
-- 版本：v2.1.0
+- 版本：v2.2.0
 - [项目仓库](https://github.com/hyhdsl/neca)
 - [问题反馈](https://github.com/hyhdsl/neca/issues)

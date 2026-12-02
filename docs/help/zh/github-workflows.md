@@ -16,7 +16,7 @@
 - 预检：标签格式、GPG 签名、tag 指向的 commit 来源（稳定 tag 必须在 main/release；RC/preview 可在 v2-dev），以及该 commit 的 `build-and-test` 是否成功。
 - 发布 job：使用受保护的 `release-signing` environment；只有 `v*` 标签可进入。
 - 流程：检出 → 构建 Linux amd64/arm64 的 `neca`、`necad`、`neca-web-helper`、`necap`、`neca-reloadd` → 生成并签名 amd64/arm64 更新包 → 生成 `checksums.txt` → 在临时 GNUPGHOME 中导入发布私钥 → 签名并自验 → 导出公钥 → 创建 Release。
-- 资产：10 个二进制（neca/necad/helper/necap/reloadd × amd64/arm64）+ 3 个 broker 安装资产（installer/service/env example）+ 2 个更新包（`neca-update-linux-amd64/arm64.tar.gz`）+ `checksums.txt` + `checksums.txt.asc` + `neca-gpg-key.asc`，共 18 个。
+- 资产：12 个二进制（neca/necat/necad/helper/necap/reloadd × amd64/arm64）+ 1 个 necat 安装脚本 + 3 个 broker 安装资产（installer/service/env example）+ 2 个更新包（`neca-update-linux-amd64/arm64.tar.gz`）+ `checksums.txt` + `checksums.txt.asc` + `neca-gpg-key.asc`，共 21 个。
 - RC/preview 规则：`v2.0.0-rc.N` 与 `-preview.N` 只保留签名 tag/源码；不创建 GitHub Release、不推送 Docker；只有稳定 tag 才走 Release 与镜像发布。
 - 注意：发布内容来自标签指向的提交；不要在标签创建后改代码再期待 Release 自动更新。验证方式见 [GPG 验证](gpg.md)。
 
@@ -33,9 +33,9 @@
 ## 发布顺序
 
 1. 变更通过 PR 合入 `main`，并等待 `ci.yml` 的 `build-and-test` 成功。
-2. 创建 annotated 标签并推送，例如 `v2.1.0`。
+2. 创建 annotated 标签并推送，例如 `v2.2.0`。
 3. 观察 `release.yml` 与 `docker.yml` 均成功。
-4. 核对 Release 的 18 个资产、checksums、签名与 GHCR 镜像标签。
+4. 核对 Release 的 21 个资产、checksums、签名与 GHCR 镜像标签。
 5. 部署与回滚由另行批准的运维流程执行；本文不记录任何具体服务器信息。
 
 ## 常见问题

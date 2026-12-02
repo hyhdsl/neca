@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// runLocalizedCommand 捕获命令输出并翻译；向导等交互命令不走这里。
+// runLocalizedCommand 捕获命令输出并翻译；交互命令不走这里。
 func runLocalizedCommand(env Env, cmd *Command, stdout, stderr io.Writer) int {
 	var out, errOut bytes.Buffer
 	env.Stdout = &out

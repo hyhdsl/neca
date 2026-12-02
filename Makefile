@@ -31,7 +31,7 @@ LDFLAGS := -s -w \
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all build build-lite build-web build-native test vet vuln fmt fmt-check check-ascii check-locales check-docs check-permissions publish-help publish-help-apply dev docker shadow clean e2e-v2 migration-drill
+.PHONY: help all build build-lite build-tui build-web build-native test vet vuln fmt fmt-check check-ascii check-locales check-docs check-permissions publish-help publish-help-apply dev docker shadow clean e2e-v2 tui-pty-smoke migration-drill update-package
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -44,10 +44,23 @@ e2e-necap: ## 在 neca-dev 中运行 necap+helper+Web 密码/TOTP E2E
 e2e-v2: ## 运行 v2 多用户 Web E2E（能力矩阵/越权/停用/限流/代理启动）
 	docker compose run -T --rm dev bash /src/scripts/v2-e2e.sh
 
+tui-pty-smoke: ## 在临时 PKI 上运行 neca tui 的真实 PTY smoke
+	docker compose run -T --rm dev bash /src/scripts/tui-pty-smoke.sh
+
+update-package: build-lite build-tui ## 生成带 GPG 签名的 TUI 升级包（需 GPG_SIGNER）
+	VERSION="$(VERSION)" GPG_SIGNER="$(GPG_SIGNER)" GPG_HOMEDIR="$(GPG_HOMEDIR)" 		bash scripts/build-update-package.sh
+
 migration-drill: ## v1.7.3→v2 necap 迁移与回滚演练（需 OLD_BIN/NEW_BIN/NECA_BIN）
 	docker compose run -T --rm -e OLD_BIN="$(OLD_BIN)" -e NEW_BIN="$(NEW_BIN)" -e NECA_BIN="$(NECA_BIN)" dev bash /src/scripts/migration-drill.sh
 
-build: build-lite build-web ## 交叉编译 lite + neca-web 的全部二进制到 dist/
+build: build-lite build-tui build-web ## 交叉编译 lite + TUI + neca-web 的全部二进制到 dist/
+
+build-tui: ## 交叉编译 necat TUI（linux/amd64、linux/arm64）
+	@mkdir -p $(DIST)
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat-linux-amd64 ./cmd/necat
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat-linux-arm64 ./cmd/necat
+	install -m 0755 scripts/install-necat.sh $(DIST)/install-necat.sh
+	@echo "[OK]   构建完成：$(DIST)/necat-linux-amd64，$(DIST)/necat-linux-arm64，$(DIST)/install-necat.sh"
 
 build-lite: ## 交叉编译 lite CLI（linux/amd64、linux/arm64）
 	@mkdir -p $(DIST)
@@ -73,6 +86,7 @@ build-web: ## 交叉编译 neca-web 的 necad/helper/reloadd（linux/amd64、lin
 build-native: ## 构建当前平台的 CLI/necad 调试二进制到 dist/
 	@mkdir -p $(DIST)
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca ./cmd/neca
+	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat ./cmd/necat
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necad ./cmd/necad
 
 test: ## 运行全部 Go 测试（-race 竞态检测）

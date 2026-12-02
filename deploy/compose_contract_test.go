@@ -7,17 +7,17 @@ import (
 	"testing"
 )
 
-func TestCLIComposeDefaultsToWizard(t *testing.T) {
+func TestCLIComposeDefaultsToHelp(t *testing.T) {
 	data, err := os.ReadFile("docker-compose.neca.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	compose := string(data)
-	if !strings.Contains(compose, `command: ["wizard"]`) {
-		t.Fatalf("CLI compose command must default to wizard")
+	if !strings.Contains(compose, `command: ["help"]`) {
+		t.Fatalf("CLI compose command must default to help")
 	}
-	if strings.Contains(compose, `command: ["list"]`) || strings.Contains(compose, `command: ["help"]`) {
-		t.Fatalf("CLI compose still forces list/help")
+	if strings.Contains(compose, `command: ["list"]`) || strings.Contains(compose, `command: ["wizard"]`) {
+		t.Fatalf("CLI compose still forces list/wizard")
 	}
 }
 

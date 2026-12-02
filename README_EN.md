@@ -33,7 +33,7 @@
 - ⌨️ **Shell completion**: bash / zsh / fish / PowerShell completion for commands, subcommands and major flags.
 - 🔗 **Certificate-chain verification**: <code>neca cert verify</code> checks certificate chains against the CA; chain failures are warnings and do not change the exit-code contract.
 - 📥 **Batch import**: import p12 or cert+key from per-CN directories, with an optional <code>entry.json</code> override and partial success.
-- 🧭 **Wizard import**: the interactive wizard supports p12 and PEM cert+key; encrypted keys can use a password file and remain CLI-only.
+- 🖥️ **Host TUI**: <code>neca tui</code> provides overview, certificate list, issue, revoke and trash; p12/PEM import remains CLI-only.
 - 🧩 **Extensible**: <code>internal/core/ports</code> provides index-store and config-source interfaces.
 
 ## 🚀 Quick start

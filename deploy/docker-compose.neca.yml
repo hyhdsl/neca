@@ -27,7 +27,7 @@ services:
       - /run/neca:/run/neca:ro
     network_mode: "none"
     entrypoint: ["/usr/local/bin/neca"]
-    command: ["wizard"]
+    command: ["help"]
 
   web:
     image: ${NECA_WEB_IMAGE:-ghcr.io/hyhdsl/neca-web:v1.7.0}

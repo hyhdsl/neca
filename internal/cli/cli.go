@@ -9,7 +9,7 @@
 // 注册，不需要修改 Run 的分发逻辑或帮助文本。这是为 M1/M2 批量增加
 // list/issue/revoke 等命令、以及未来 Web 端复用命令元数据预留的扩展点。
 //
-// 当前已实现：M1 只读命令、M2 写命令、M3 通用开关/JSON/向导/语言。
+// 当前已实现：M1 只读命令、M2 写命令、M3 通用开关/JSON/语言。
 package cli
 
 import (
@@ -41,7 +41,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	return RunWithIO(args, os.Stdin, stdout, stderr)
 }
 
-// RunWithIO 解析参数并执行对应子命令，支持可注入 stdin（向导/测试）。
+// RunWithIO 解析参数并执行对应子命令，支持可注入 stdin（测试）。
 func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	rest, opts, err := parseGlobals(args)
 	if err != nil {
@@ -98,12 +98,8 @@ func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if len(rest) == 0 {
-		if opts.JSON {
-			env.Action = "wizard"
-			return emitUsageJSONError(env, fmt.Errorf("wizard is not available in JSON mode"))
-		}
-		env.Action = "wizard"
-		return runWizard(env, registry)
+		env.Action = "banner"
+		return runBanner(env)
 	}
 
 	cmd, ok := registry.Lookup(rest[0])
@@ -146,7 +142,7 @@ func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if opts.JSON {
 		return runJSONCommand(env, cmd, stdout, stderr)
 	}
-	if lang == "en-US" && cmd.Name != "wizard" && !opts.Quiet {
+	if lang == "en-US" && !opts.Quiet {
 		return runLocalizedCommand(env, cmd, stdout, stderr)
 	}
 	return cmd.Run(env)
@@ -192,10 +188,8 @@ func newBuiltinRegistry() *Registry {
 	registry.MustRegister(backendCommand(newWebCommand(), "web", true))
 	registry.MustRegister(backendCommand(newPassCommand(), "pass", true))
 	registry.MustRegister(backendCommand(newDoctorCommand(), "meta", false))
+	registry.MustRegister(newTUICommand())
 	registry.MustRegister(backendCommand(newCompletionCommand(registry), "meta", false))
-
-	// M3 交互向导。
-	registry.MustRegister(backendCommand(newWizardCommand(registry), "meta", true))
 
 	// 内置命令使用语言文件中的说明；第三方/测试注册的自定义命令保持 Summary。
 	for _, cmd := range registry.Commands() {

@@ -56,7 +56,27 @@ neca cert --help
 neca cert issue --help
 ~~~
 
-Running `neca` with no arguments starts the interactive wizard; `neca wizard` opens it explicitly. The wizard header shows the version and a `neca help` hint; the top-level menu is certificate management, import / export, trash, maintenance & diagnostics, and help. Import / export contains p12 import, PEM cert+key import and issued/revoked CSV export. The equivalent CLI command is printed before each action.
+Running `neca` with no arguments prints the version, `neca web` / `neca tui` installation status, and a short command help; it does not start an interactive wizard, and `neca wizard` has been removed. Use `neca tui` for daily certificate management; import/export, maintenance, and configuration remain CLI commands.
+
+### neca tui
+
+~~~bash
+neca tui
+neca tui update
+~~~
+
+Runs full-screen in the terminal or SSH session that starts it; it is not a separate GUI window. You can run it in another terminal tab or window, SSH session, or tmux window. A solid rectangular border fills the terminal. Only the home screen shows the NECA status/version summary; other screens do not repeat it. Every screen has a current-window key band at the bottom, and the layout reflows on resize.
+
+- Editable fields use a single-line `[ value ]` box. The focused field's label is reversed, while the input box itself is not; an insertion cursor `▌` marks the edit position. Left/Right, Home/End, Backspace and Delete are supported.
+- The current list or navigation item is reversed across its full row while keeping a `>` prefix, so it remains identifiable on terminals without reverse video. Moving the selection restores the old row.
+- The certificate table sizes columns from content. When it overflows, use Left/Right or h/l to pan horizontally, j/k to move vertically, and PgUp/PgDn to page.
+- F1 settings contains Update software and About. `neca tui update` opens the update page directly; F1 → Settings → Update software also opens it. The first version accepts a manually selected signed `.tar.gz` package, verifies the pinned GPG signer fingerprint, manifest and file hashes, backs up the current binaries, and atomically replaces the host `neca`/`necat`. You can also choose GitHub download for the stable update package (fixed HTTPS endpoint, size limit, same signature/hash checks); it is available once a stable Release publishes the package. Ctrl+C is ignored while downloading or installing.
+- Before installation, the page shows the installed and package versions and requires Y/N confirmation. Equal versions prompt for reinstall; a lower package version is treated as a rollback and requires a second confirmation before writing. The prompt is pinned to the bottom of the content area; `[WARN]` is highlighted yellow (red for rollback), `[Y] Continue` green and `[N]/[Esc] Cancel` red. `NO_COLOR` or dumb terminals keep the text markers without ANSI.
+- Selecting a manual package opens the file picker: the left pane lists selected files, and the right pane shows the prompt, current path and a `📁`/`📄` browser. A `📁../` row at the top returns to the parent directory and is shown only when a parent exists. Each file or directory row shows its local modification time. Space selects, Enter opens a directory, Tab switches between confirm/cancel, and Esc cancels. The picker reads directory entries only, never file contents; root may browse the whole filesystem.
+- F1 → Settings → About shows host installation status for neca, necat and neca-reloadd, plus Docker container detection for necad, neca-web-helper and necap. Installed versions come from each component's version command; missing or stopped components are marked explicitly. The repository URL appears at the bottom.
+- Maintainers can build a package with `make update-package GPG_SIGNER=<fingerprint>`; both building and verification require system `gpg`.
+
+Exit with Ctrl+C; Esc goes back or closes the current layer; q is not an exit key.
 
 ### neca completion
 
@@ -268,7 +288,7 @@ secrets/
 - A failed item does not roll back successful items. Exit code 3 means at least one item failed; per-item results are still printed.
 - Expired certificates need `allowExpired` / `--allow-expired`; actual import still requires an explicit `--yes`. `--dry-run` writes nothing.
 - A CN directory must contain only the fixed files; unknown non-hidden files, subdirectories or symlinks fail that item.
-- CLI-only: the Web/helper never accepts p12, private keys or passwords. The wizard has no batch entry.
+- CLI-only: the Web/helper never accepts p12, private keys or passwords. The TUI has no batch entry; batch import remains a CLI feature.
 
 ## pki: index and downloads
 

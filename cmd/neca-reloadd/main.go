@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hyhdsl/neca/internal/reload"
+	"github.com/hyhdsl/neca/internal/version"
 )
 
 func main() {
@@ -23,8 +24,13 @@ func main() {
 	allowUID := flag.Uint("allow-uid", envUint("NECA_RELOADD_ALLOW_UID", 0), "允许调用 broker 的对端 UID")
 	cooldown := flag.Duration("cooldown", envDuration("NECA_RELOADD_COOLDOWN", time.Second), "两次重载的最小间隔")
 	timeout := flag.Duration("timeout", envDuration("NECA_RELOADD_TIMEOUT", 60*time.Second), "固定命令超时")
+	showVersion := flag.Bool("version", false, "显示版本后退出")
 	flag.Parse()
 
+	if *showVersion {
+		fmt.Println(version.Get().StringFor("neca-reloadd"))
+		return
+	}
 	if *container == "" {
 		fmt.Fprintln(os.Stderr, "缺少 -container 或 NECA_RELOADD_CONTAINER")
 		os.Exit(2)

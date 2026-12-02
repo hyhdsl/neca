@@ -1,0 +1,113 @@
+// 本文件把 necat 的只读列表与危险操作接入 core，避免 TUI 复制证书业务逻辑。
+package tui
+
+import (
+	"context"
+	"strings"
+
+	"github.com/hyhdsl/neca/internal/core"
+	"github.com/hyhdsl/neca/internal/deps"
+)
+
+// Service 是 TUI 需要的最小业务接口，便于测试替换。
+type Service interface {
+	List(ctx context.Context) (*core.ListResult, error)
+	Issue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
+	Revoke(ctx context.Context, cn string) (*core.CertificateResult, error)
+	Trash(ctx context.Context, cn string) (*core.CertificateResult, error)
+}
+
+type coreService struct {
+	d *deps.Deps
+}
+
+// NewService 加载现有配置并构造 TUI 业务适配器。
+func NewService() (Service, error) {
+	d, err := deps.New()
+	if err != nil {
+		return nil, err
+	}
+	return &coreService{d: d}, nil
+}
+
+func (s *coreService) List(ctx context.Context) (*core.ListResult, error) {
+	return core.ListCerts(ctx, s.d.Config, s.d.Store, s.d.OpenSSL)
+}
+
+func (s *coreService) Issue(ctx context.Context, in IssueInput) (*core.CertificateResult, error) {
+	installersRaw := strings.TrimSpace(in.Installers)
+	if installersRaw == "" {
+		installersRaw = s.d.Config.Installers
+	}
+	installers, err := core.ParseInstallers(installersRaw)
+	if err != nil {
+		return nil, err
+	}
+	profile := s.d.Config.P12Profile
+	if strings.TrimSpace(in.P12Profile) != "" {
+		profile, err = core.ParseP12Profile(strings.TrimSpace(in.P12Profile))
+		if err != nil {
+			return nil, err
+		}
+	}
+	result, err := core.IssueCertificate(ctx, s.d.Config, s.d.Store, s.d.OpenSSL, core.IssueRequest{
+		CN:         in.CN,
+		Days:       in.Days,
+		Platforms:  in.Platforms,
+		Installers: installers,
+		P12Profile: profile,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if warning := s.audit("issue", in.CN, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
+func (s *coreService) Revoke(ctx context.Context, cn string) (*core.CertificateResult, error) {
+	result, err := core.RevokeCertificate(ctx, s.d.Config, s.d.Store, s.d.OpenSSL, s.d.Engine, cn, false)
+	if err != nil {
+		return nil, err
+	}
+	if warning := s.audit("revoke", cn, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
+func (s *coreService) Trash(ctx context.Context, cn string) (*core.CertificateResult, error) {
+	result, err := core.TrashCertificate(ctx, s.d.Config, s.d.Store, s.d.OpenSSL, s.d.Engine, cn)
+	if err != nil {
+		return nil, err
+	}
+	if warning := s.audit("trash", cn, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
+func (s *coreService) audit(action, cn string, result *core.CertificateResult) string {
+	if result == nil {
+		return ""
+	}
+	outcome := "ok"
+	if result.Already {
+		outcome = "already"
+	}
+	req := core.AuditRequest{
+		Origin:    "tui",
+		RequestID: core.NewAuditRequestID(),
+		Actor:     "root",
+		Target:    cn,
+		Action:    action,
+		CN:        cn,
+		Serial:    result.Serial,
+		Result:    outcome,
+	}
+	if err := core.AppendAuditEntry(s.d.Config, req); err != nil {
+		return "审计日志写入失败；业务操作已完成，请检查审计配置"
+	}
+	return ""
+}

@@ -34,7 +34,7 @@
 - ⌨️ **Shell completion**：bash / zsh / fish / PowerShell 自動補齊指令、子命令與主要旗標。
 - 🔗 **憑證鏈校驗**：<code>neca cert verify</code> 使用 CA 校驗憑證鏈；鏈失敗只告警，不改變結束代碼約定。
 - 📥 **批次匯入**：依 CN 目錄批次匯入 p12 或 cert+key；可選 <code>entry.json</code> 覆寫，單筆失敗不影響其他成功項目。
-- 🧭 **精靈匯入**：互動精靈支援 p12 與 PEM cert+key；加密私鑰可指定密碼檔，仍維持 CLI-only。
+- 🖥️ **主機 TUI**：<code>neca tui</code> 提供概覽、憑證列表、簽發、撤銷與回收桶；p12/PEM 匯入仍走 CLI-only。
 - 🧩 **可擴充**：<code>internal/core/ports</code> 提供索引儲存與設定來源介面。
 
 ## 🚀 快速開始

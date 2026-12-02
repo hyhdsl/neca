@@ -85,14 +85,33 @@ jobs:
       - name: Build linux binaries
         run: make build
 
+      - name: Build signed update packages
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$RUNNER_TEMP/gnupg"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          key_id="$(gpg --show-keys --with-colons keys/neca-release-signing.asc | awk -F: '$1=="fpr"{print $10; exit}')"
+          test -n "$key_id"
+          for arch in amd64 arm64; do
+            VERSION="$GITHUB_REF_NAME" ARCH="$arch" GPG_SIGNER="$key_id" \
+              GPG_PASSPHRASE="$GPG_PASSPHRASE" bash scripts/build-update-package.sh
+          done
+
       - name: Checksums
         run: |
           cd dist
           sha256sum neca-linux-amd64 neca-linux-arm64 \
+            necat-linux-amd64 necat-linux-arm64 \
+            install-necat.sh \
             necad-linux-amd64 necad-linux-arm64 \
             neca-web-helper-linux-amd64 neca-web-helper-linux-arm64 \
             necap-linux-amd64 necap-linux-arm64 \
-            neca-reloadd-linux-amd64 neca-reloadd-linux-arm64 > checksums.txt
+            neca-reloadd-linux-amd64 neca-reloadd-linux-arm64 \
+            neca-update-linux-amd64.tar.gz neca-update-linux-arm64.tar.gz > checksums.txt
 
       - name: Sign checksums
         env:
@@ -122,6 +141,9 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             dist/neca-linux-amd64 \
             dist/neca-linux-arm64 \
+            dist/necat-linux-amd64 \
+            dist/necat-linux-arm64 \
+            dist/install-necat.sh \
             dist/necad-linux-amd64 \
             dist/necad-linux-arm64 \
             dist/neca-web-helper-linux-amd64 \
@@ -133,6 +155,8 @@ jobs:
             dist/install-neca-reloadd.sh \
             dist/neca-reloadd.service \
             dist/neca-reloadd.env.example \
+            dist/neca-update-linux-amd64.tar.gz \
+            dist/neca-update-linux-arm64.tar.gz \
             dist/checksums.txt \
             dist/checksums.txt.asc \
             dist/neca-gpg-key.asc \

@@ -48,7 +48,6 @@ var helpTexts = map[string]string{
 	"config export-env":   "help.config.export-env",
 	"config migrate":      "help.config.migrate",
 	"config path":         "help.config.path",
-	"wizard":              "help.wizard",
 	"completion":          "help.completion",
 	"cert import":         "help.cert.import",
 	"cert import-batch":   "help.cert.import-batch",

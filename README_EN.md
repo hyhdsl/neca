@@ -2,6 +2,8 @@
 
 **README language / 语言：** [简体中文（authoritative）](README.md) · [繁體中文](README_zh-TW.md) · [English (current)](README_EN.md)
 
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
+
 > [!IMPORTANT]
 > This English README is a convenience translation. The [Chinese README](README.md) is the **authoritative version**; this translation may lag behind and is not guaranteed to be current. Other language versions will be updated separately on a scheduled basis. Normally, only the Chinese README is kept up to date.
 >
@@ -128,15 +130,20 @@ Common checks: <code>make check-docs</code>, <code>make check-locales</code>, <c
 
 ## ⚖️ License and acknowledgements
 
-**AGPL-3.0-only**: commercial use is allowed, but distribution or network services must publish the corresponding source under AGPL; keep the original author, repository link and license. See [LICENSE](LICENSE) and the [secondary-development policy](docs/SECONDARY-DEVELOPMENT.md).
+**AGPL-3.0-only**: commercial use is allowed, but distribution or network services must publish the corresponding source under AGPL; keep the original author, repository link and license. See [LICENSE](LICENSE), [NOTICE](NOTICE) and the [secondary-development policy](docs/SECONDARY-DEVELOPMENT.md).
 
 This project builds on substantial upstream work. Special thanks to:
 
-- **Go** standard library and toolchain, plus the `golang.org/x` dependencies;
-- **strongSwan** and the IKEv2 community for certificate, CRL and VPN practice;
-- **OpenSSL** for certificate, key and PKCS#12 operations;
-- **Docker / Buildx / QEMU** for multi-architecture images and reproducible development;
-- **GitHub Actions** for CI, release and image pipelines;
-- **Docsify** and help-site tooling, and everyone who filed issues, tested or suggested improvements.
+- **Go** standard library and toolchain ([golang/go](https://github.com/golang/go)), plus `golang.org/x/crypto` ([golang/crypto](https://github.com/golang/crypto)) and `golang.org/x/text` ([golang/text](https://github.com/golang/text));
+- **strongSwan** and the IKEv2 community ([strongswan/strongswan](https://github.com/strongswan/strongswan)) for certificate, CRL and VPN practice;
+- **OpenSSL** ([openssl/openssl](https://github.com/openssl/openssl)) for certificate, key and PKCS#12 operations;
+- **Bubble Tea v2 / Charmbracelet** ([charmbracelet/bubbletea](https://github.com/charmbracelet/bubbletea)) for the host necat TUI terminal UI foundation;
+- **go-webauthn** ([go-webauthn/webauthn](https://github.com/go-webauthn/webauthn)), **fxamacker/cbor** ([fxamacker/cbor](https://github.com/fxamacker/cbor)), **rsc.io/qr** ([rsc/qr](https://github.com/rsc/qr)) and **modernc.org/sqlite** ([pkg.go.dev](https://pkg.go.dev/modernc.org/sqlite)) for necap WebAuthn, serialization, TOTP QR codes and local storage;
+- **Docker Engine / Buildx / QEMU** ([moby/moby](https://github.com/moby/moby), [docker/buildx](https://github.com/docker/buildx), [qemu/qemu](https://github.com/qemu/qemu)) for multi-architecture images and reproducible development;
+- **GitHub Actions** ([actions/runner](https://github.com/actions/runner)) for CI, signed releases and image pipelines;
+- **Docsify** ([docsifyjs/docsify](https://github.com/docsifyjs/docsify)) and help-site tooling, and everyone who filed issues, tested or suggested improvements;
+- **DeepSeek Harness** ([deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)) as the primary AI coding and release-collaboration tool for this project.
 
 Upstream licenses and copyrights remain with their respective authors; this project retains only the necessary notices.
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

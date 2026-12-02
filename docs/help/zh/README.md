@@ -47,3 +47,17 @@ lite 与 neca-web 使用同一版本标签；Web 默认只监听回环地址，�
 - 正式版：<https://github.com/hyhdsl/neca/releases/tag/v2.2.0>
 - 许可：<https://github.com/hyhdsl/neca/blob/main/LICENSE>
 
+## ⚖️ 许可与致谢
+
+本项目以 **AGPL-3.0-only** 发布；分发或网络服务须按 AGPL 公开对应源码。详见 [LICENSE](https://github.com/hyhdsl/neca/blob/main/LICENSE)、[NOTICE](https://github.com/hyhdsl/neca/blob/main/NOTICE) 与 [二次开发政策](https://github.com/hyhdsl/neca/blob/main/docs/SECONDARY-DEVELOPMENT.md)。
+
+主要上游项目：
+
+- [Go](https://github.com/golang/go) 与 `golang.org/x/crypto`（[golang/crypto](https://github.com/golang/crypto)）、`golang.org/x/text`（[golang/text](https://github.com/golang/text)）；
+- [strongSwan](https://github.com/strongswan/strongswan)、[OpenSSL](https://github.com/openssl/openssl)，为 IKEv2、证书与 PKCS#12 提供基础；
+- [Bubble Tea](https://github.com/charmbracelet/bubbletea)、[go-webauthn](https://github.com/go-webauthn/webauthn)、[fxamacker/cbor](https://github.com/fxamacker/cbor)、[rsc.io/qr](https://github.com/rsc/qr) 与 [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite)；
+- [Docker Engine](https://github.com/moby/moby)、[Buildx](https://github.com/docker/buildx)、[QEMU](https://github.com/qemu/qemu) 与 [GitHub Actions](https://github.com/actions/runner)；
+- [Docsify](https://github.com/docsifyjs/docsify)、[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，以及所有提交 Issue、测试和建议的使用者。
+
+上游项目的许可证与版权归其各自作者所有。
+

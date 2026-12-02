@@ -2,6 +2,8 @@
 
 **README 语言 / Language：** [简体中文（当前）](README.md) · [繁體中文](README_zh-TW.md) · [English](README_EN.md)
 
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
+
 > [!NOTE]
 > 本文件为**中文主版本**。其他语言版本正在按 v2.0.0 同步；v2.0.0 变更仍以中文版本为权威。英文翻译：[README_EN.md](README_EN.md)。
 
@@ -126,15 +128,20 @@ docker compose run -T --rm dev make test     # go test -race ./...
 
 ## ⚖️ 许可与致谢
 
-**AGPL-3.0-only**：允许商业使用，但分发或网络服务须按 AGPL 公开对应源码；必须保留原作者、仓库链接与许可。详见 [LICENSE](LICENSE) 与 [二次开发政策](docs/SECONDARY-DEVELOPMENT.md)。
+**AGPL-3.0-only**：允许商业使用，但分发或网络服务须按 AGPL 公开对应源码；必须保留原作者、仓库链接与许可。详见 [LICENSE](LICENSE)、[NOTICE](NOTICE) 与 [二次开发政策](docs/SECONDARY-DEVELOPMENT.md)。
 
 本项目建立在大量上游工作之上，特别感谢：
 
-- **Go** 标准库与工具链，以及 `golang.org/x` 系列依赖；
-- **strongSwan** 与 IKEv2 社区，为证书、CRL 与 VPN 配置提供实践基础；
-- **OpenSSL**，承担证书、密钥与 PKCS#12 的核心操作；
-- **Docker / Buildx / QEMU**，支持多架构镜像与可复现的开发环境；
-- **GitHub Actions**，提供 CI、发布与镜像流水线；
-- **Docsify** 与帮助站相关工具，以及所有提交 Issue、测试和建议的使用者。
+- **Go** 标准库与工具链（[golang/go](https://github.com/golang/go)），以及 `golang.org/x/crypto`（[golang/crypto](https://github.com/golang/crypto)）与 `golang.org/x/text`（[golang/text](https://github.com/golang/text)）；
+- **strongSwan** 与 IKEv2 社区（[strongswan/strongswan](https://github.com/strongswan/strongswan)），为证书、CRL 与 VPN 配置提供实践基础；
+- **OpenSSL**（[openssl/openssl](https://github.com/openssl/openssl)），承担证书、密钥与 PKCS#12 的核心操作；
+- **Bubble Tea v2 / Charmbracelet**（[charmbracelet/bubbletea](https://github.com/charmbracelet/bubbletea)），为宿主机 necat TUI 提供终端 UI 基础；
+- **go-webauthn**（[go-webauthn/webauthn](https://github.com/go-webauthn/webauthn)）、**fxamacker/cbor**（[fxamacker/cbor](https://github.com/fxamacker/cbor)）、**rsc.io/qr**（[rsc/qr](https://github.com/rsc/qr)）与 **modernc.org/sqlite**（[pkg.go.dev](https://pkg.go.dev/modernc.org/sqlite)），用于 necap 的 WebAuthn、序列化、TOTP 二维码与本地存储；
+- **Docker Engine / Buildx / QEMU**（[moby/moby](https://github.com/moby/moby)、[docker/buildx](https://github.com/docker/buildx)、[qemu/qemu](https://github.com/qemu/qemu)），支持多架构镜像与可复现的开发环境；
+- **GitHub Actions**（[actions/runner](https://github.com/actions/runner)），提供 CI、签名发布与镜像流水线；
+- **Docsify**（[docsifyjs/docsify](https://github.com/docsifyjs/docsify)）与帮助站相关工具，以及所有提交 Issue、测试和建议的使用者；
+- **DeepSeek Harness**（[deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)），作为本项目的主要 AI 编程与发布协作工具。
 
 上游项目的许可证与版权归其各自作者所有；本项目仅保留必要的引用与许可声明。
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

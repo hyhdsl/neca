@@ -139,8 +139,8 @@ jobs:
         run: |
           docker build --target lite -t neca-ci-lite .
           docker run --rm neca-ci-lite 2>&1 | tee /tmp/neca-help.txt
-          grep -q 'neca tui' /tmp/neca-help.txt
-          grep -q 'neca web --help' /tmp/neca-help.txt
+          grep -q '^  tui ' /tmp/neca-help.txt
+          grep -q '^  web ' /tmp/neca-help.txt
           docker run --rm --entrypoint sh neca-ci-lite -c 'exec neca' 2>&1 | tee /tmp/neca-banner.txt
           grep -q 'neca tui' /tmp/neca-banner.txt
           grep -q 'neca web --help' /tmp/neca-banner.txt

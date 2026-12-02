@@ -9,11 +9,12 @@ VERSION="${VERSION:-$(git -C "$ROOT_DIR" describe --tags --always --dirty)}"
 ARCH="${ARCH:-$(uname -m)}"
 SIGNER="${GPG_SIGNER:-}"
 HOMEDIR="${GPG_HOMEDIR:-}"
+PASSPHRASE="${GPG_PASSPHRASE:-}"
 OUT="${OUT:-}"
 
 usage() {
   echo "用法: VERSION=v2.2.0 GPG_SIGNER=<指纹> bash scripts/build-update-package.sh" >&2
-  echo "可选环境变量: ARCH=amd64|arm64 DIST=dist OUT=/path/to/package.tar.gz GPG_HOMEDIR=/path" >&2
+  echo "可选环境变量: ARCH=amd64|arm64 DIST=dist OUT=/path/to/package.tar.gz GPG_HOMEDIR=/path GPG_PASSPHRASE=<仅 CI 使用>" >&2
   exit 2
 }
 
@@ -53,7 +54,12 @@ GPG_ARGS=(--batch --yes --armor --detach-sign --local-user "$SIGNER")
 if [[ -n "$HOMEDIR" ]]; then
   GPG_ARGS+=(--homedir "$HOMEDIR")
 fi
-gpg "${GPG_ARGS[@]}" --output "$TMP/manifest.json.asc" "$TMP/manifest.json"
+if [[ -n "$PASSPHRASE" ]]; then
+  printf '%s' "$PASSPHRASE" | gpg "${GPG_ARGS[@]}" --pinentry-mode loopback --passphrase-fd 0 \
+    --output "$TMP/manifest.json.asc" "$TMP/manifest.json"
+else
+  gpg "${GPG_ARGS[@]}" --output "$TMP/manifest.json.asc" "$TMP/manifest.json"
+fi
 GPG_VERIFY=(--batch --verify)
 if [[ -n "$HOMEDIR" ]]; then
   GPG_VERIFY+=(--homedir "$HOMEDIR")

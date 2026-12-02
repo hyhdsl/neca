@@ -16,7 +16,7 @@
 - 預檢：標籤格式、GPG 簽章、tag 來源（穩定 tag 必須在 main/release；RC/preview 可在 v2-dev），以及該 commit 的 `build-and-test` 是否成功。
 - 發布 job：使用受保護的 `release-signing` environment；只有 `v*` 標籤可進入。
 - 流程：檢出 → 建置 Linux amd64/arm64 的 `neca`、`necad`、`neca-web-helper`、`necap`、`neca-reloadd` → 產生並簽章 amd64/arm64 更新包 → 產生 `checksums.txt` → 在暫存 GNUPGHOME 中匯入發布私鑰 → 簽章並自驗 → 匯出公鑰 → 建立 Release。
-- 資產：10 個二進位檔（neca/necad/helper/necap/reloadd × amd64/arm64）+ 3 個 broker 安裝資產（installer/service/env example）+ 2 個更新包（`neca-update-linux-amd64/arm64.tar.gz`）+ `checksums.txt` + `checksums.txt.asc` + `neca-gpg-key.asc`，共 18 個。
+- 資產：12 個二進位檔（neca/necat/necad/helper/necap/reloadd × amd64/arm64）+ 1 個 necat 安裝腳本 + 3 個 broker 安裝資產（installer/service/env example）+ 2 個更新包（`neca-update-linux-amd64/arm64.tar.gz`）+ `checksums.txt` + `checksums.txt.asc` + `neca-gpg-key.asc`，共 21 個。
 - RC/preview 規則：`v2.0.0-rc.N` 與 `-preview.N` 只保留簽章 tag/原始碼；不建立 GitHub Release、不推送 Docker；只有穩定 tag 才走 Release 與映像發布。
 - 注意：發布內容來自標籤指向的提交；不要在標籤建立後改程式碼再期待 Release 自動更新。驗證方式見 [GPG 驗證](gpg.md)。
 
@@ -31,9 +31,9 @@
 ## 發布順序
 
 1. 變更通過 PR 合入 `main`，並等待 `ci.yml` 的 `build-and-test` 成功。
-2. 建立 annotated 標籤並推送，例如 `v1.7.0`。
+2. 建立 annotated 標籤並推送，例如 `v2.2.0`。
 3. 觀察 `release.yml` 與 `docker.yml` 均成功。
-4. 核對 Release 的 18 個資產、checksums、簽章與 GHCR 映像標籤。
+4. 核對 Release 的 21 個資產、checksums、簽章與 GHCR 映像標籤。
 5. 部署與復原由另行批准的維運流程執行；本文不記錄任何特定伺服器資訊。
 
 ## 常見問題

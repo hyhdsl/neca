@@ -16,7 +16,7 @@ The repository has three workflows: quality gating, Release assets and container
 - Preflight: tag format, GPG signature, source branch (stable tags on main/release; RC/preview may be on v2-dev), and whether that commit's `build-and-test` succeeded.
 - Release job: uses the protected `release-signing` environment; only `v*` tags may enter.
 - Flow: checkout → build Linux amd64/arm64 `neca`, `necad`, `neca-web-helper`, `necap` and `neca-reloadd` → build and sign amd64/arm64 update packages → generate `checksums.txt` → import the release private key into a temporary GNUPGHOME → sign and self-verify → export the public key → create the Release.
-- Assets: 10 binaries (neca/necad/helper/necap/reloadd × amd64/arm64) + 3 broker install assets (installer/service/env example) + 2 update packages (`neca-update-linux-amd64/arm64.tar.gz`) + `checksums.txt` + `checksums.txt.asc` + `neca-gpg-key.asc`, 18 in total.
+- Assets: 12 binaries (neca/necat/necad/helper/necap/reloadd × amd64/arm64) + 1 necat installer + 3 broker install assets (installer/service/env example) + 2 update packages (`neca-update-linux-amd64/arm64.tar.gz`) + `checksums.txt` + `checksums.txt.asc` + `neca-gpg-key.asc`, 21 in total.
 - RC/preview rule: `v2.0.0-rc.N` and `-preview.N` retain signed tags/source only; no GitHub Release and no Docker image. Only stable tags use the Release and image paths.
 - The release comes from the tagged commit; do not change code after tagging and expect the Release to update. See [GPG verification](gpg.md).
 
@@ -33,9 +33,9 @@ The repository has three workflows: quality gating, Release assets and container
 ## Release order
 
 1. Merge the change through a PR to `main` and wait for `build-and-test`.
-2. Create and push an annotated tag, for example `v1.7.0`.
+2. Create and push an annotated tag, for example `v2.2.0`.
 3. Confirm both `release.yml` and `docker.yml` succeed.
-4. Check the 18 Release assets, checksums, signature and GHCR tags.
+4. Check the 21 Release assets, checksums, signature and GHCR tags.
 5. Deployment and rollback use a separately approved operations process; this page records no server details.
 
 ## Troubleshooting

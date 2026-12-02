@@ -76,14 +76,14 @@ docker compose -f docker-compose.neca.yml run --rm neca cert list
 或先拉取固定版本镜像：
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v2.1.0
+docker pull ghcr.io/hyhdsl/neca:v2.2.0
 ~~~
 
 ### A4. 可选：启动只读 Web
 
 ~~~bash
 cd /opt/ipsec
-NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.1.0 ./init-web-secrets.sh
+NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.2.0 ./init-web-secrets.sh
 docker compose -f docker-compose.neca.yml --profile web up -d web
 ~~~
 
@@ -144,7 +144,7 @@ neca doctor
 ### B1. 下载与校验二进制
 
 ~~~bash
-VERSION=v2.1.0
+VERSION=v2.2.0
 curl -fLO "https://github.com/hyhdsl/neca/releases/download/${VERSION}/neca-linux-amd64"
 curl -fLO "https://github.com/hyhdsl/neca/releases/download/${VERSION}/checksums.txt"
 grep " neca-linux-amd64$" checksums.txt > /tmp/neca-checksum
@@ -203,8 +203,8 @@ neca backup verify --archive /root/neca-backup-<时间>.tar.gz.gpg
 Docker 方式：先按 A4.1 安装/更新 broker，再更新 compose 中的镜像标签后执行：
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v2.1.0
-docker pull ghcr.io/hyhdsl/neca-web:v2.1.0
+docker pull ghcr.io/hyhdsl/neca:v2.2.0
+docker pull ghcr.io/hyhdsl/neca-web:v2.2.0
 docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web up -d web
 ~~~
 

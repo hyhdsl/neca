@@ -539,7 +539,7 @@ func TestRevokeYNAndResult(t *testing.T) {
 	m.height = 30
 	m.screen = ScreenDetail
 
-	next, _ := m.handleKey("r")
+	next, _ := m.handleKey("v")
 	m = next.(Model)
 	if m.pending != actionRevoke {
 		t.Fatalf("expected revoke pending, got %v", m.pending)
@@ -552,7 +552,7 @@ func TestRevokeYNAndResult(t *testing.T) {
 		t.Fatal("N must cancel without mutation")
 	}
 
-	next, _ = m.handleKey("r")
+	next, _ = m.handleKey("v")
 	m = next.(Model)
 	next, cmd := m.handleKey("y")
 	m = next.(Model)
@@ -563,6 +563,87 @@ func TestRevokeYNAndResult(t *testing.T) {
 	m = next.(Model)
 	if m.screen != ScreenResult || fake.revoked != "alice" || m.actionErr != nil {
 		t.Fatalf("unexpected result: screen=%v revoked=%q err=%v", m.screen, fake.revoked, m.actionErr)
+	}
+}
+
+func TestDetailRefreshDoesNotRevoke(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{Certs: []core.CertInfo{{CN: "alice", Status: "有效", Serial: "A1B2"}}}}
+	m := NewModel(fake)
+	m.loading = false
+	m.result = fake.result
+	m.screen = ScreenDetail
+	m.selected = 0
+	next, cmd := m.handleKey("r")
+	m = next.(Model)
+	if cmd == nil || m.pending != actionNone || !m.loading {
+		t.Fatalf("detail r must refresh, not revoke: cmd=%v pending=%v loading=%v", cmd, m.pending, m.loading)
+	}
+}
+
+func TestHelpOnReadOnlyScreens(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.screen = ScreenExpiring
+	next, _ := m.handleKey("?")
+	m = next.(Model)
+	if !m.help {
+		t.Fatal("question mark must open help on a read-only screen")
+	}
+	next, _ = m.handleKey("?")
+	m = next.(Model)
+	if m.help {
+		t.Fatal("question mark must close help")
+	}
+}
+
+func TestQuestionMarkStaysTextWhileEditing(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.screen = ScreenIssue
+	m.issue = &issueForm{editing: true, focus: issueFieldCN}
+	next, _ := m.handleKey("?")
+	m = next.(Model)
+	if m.help {
+		t.Fatal("? must not open help while editing an issue field")
+	}
+	if !strings.Contains(m.issue.cn, "?") {
+		t.Fatalf("? was not inserted into the field: %q", m.issue.cn)
+	}
+}
+
+func TestNavGG(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.nav = true
+	next, _ := m.handleKey("G")
+	m = next.(Model)
+	if m.navIndex != len(m.navRows())-1 {
+		t.Fatalf("G should jump to last nav row: index=%d", m.navIndex)
+	}
+	next, _ = m.handleKey("g")
+	m = next.(Model)
+	if m.navIndex != 0 {
+		t.Fatalf("g should jump to first nav row: index=%d", m.navIndex)
+	}
+}
+
+func TestAboutRefresh(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.about = newAboutModel(nil)
+	m.about.loading = false
+	m.screen = ScreenAbout
+	next, cmd := m.handleKey("r")
+	m = next.(Model)
+	if cmd == nil || !m.about.loading {
+		t.Fatalf("About r must refresh: cmd=%v loading=%v", cmd, m.about.loading)
+	}
+}
+
+func TestUpdateOOpensPicker(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.screen = ScreenUpdate
+	m.update = newUpdateModel()
+	next, cmd := m.handleKey("o")
+	m = next.(Model)
+	if m.screen != ScreenFilePicker || m.filePicker == nil || cmd == nil {
+		t.Fatalf("Update o must open file picker: screen=%v picker=%v cmd=%v", m.screen, m.filePicker, cmd)
 	}
 }
 
@@ -931,7 +1012,7 @@ func TestListHorizontalPan(t *testing.T) {
 	if m.hOffset != 1 {
 		t.Fatalf("horizontal offset = %d, want 1", m.hOffset)
 	}
-	if !strings.Contains(m.footerHint(), "横移") || !strings.Contains(m.footerHint(), "[Esc] 返回") || !strings.Contains(m.footerHint(), "[^C] 退出") {
+	if !strings.Contains(m.footerHint(), "横移") || !strings.Contains(m.footerHint(), "[Esc] 返回") || !strings.Contains(m.footerHint(), "[Ctrl+C] 退出") {
 		t.Fatalf("overflow footer missing hints: %q", m.footerHint())
 	}
 	lines := strings.Split(m.View().Content, "\n")

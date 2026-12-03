@@ -382,6 +382,17 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	if m.screen == ScreenFilePicker {
 		return m.handleFilePicker(key)
 	}
+	if m.help {
+		if key == "?" || key == "esc" {
+			m.help = false
+		}
+		return m, nil
+	}
+	issueEditing := m.screen == ScreenIssue && m.issue != nil && m.issue.editing
+	if key == "?" && m.screen != ScreenDeleteConfirm && !issueEditing {
+		m.help = true
+		return m, nil
+	}
 	if m.screen == ScreenUpdate {
 		return m.handleUpdate(key)
 	}
@@ -421,19 +432,10 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	if m.screen == ScreenIssueReview {
 		return m.handleIssueReview(key)
 	}
-	if m.help {
-		if key == "?" || key == "esc" {
-			m.help = false
-		}
-		return m, nil
-	}
 	switch key {
 	case "f1":
 		m.nav = true
 		m.navIndex = 0
-		return m, nil
-	case "?":
-		m.help = true
 		return m, nil
 	}
 	switch m.screen {
@@ -508,6 +510,10 @@ func (m Model) handleDetail(key string) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.screen = ScreenList
 	case "r":
+		m.loading = true
+		m.err = nil
+		return m, loadCmd(m.service)
+	case "v":
 		if m.hasSelection() {
 			m.beginAction(actionRevoke)
 		}
@@ -609,7 +615,7 @@ func (m Model) handleUpdate(key string) (tea.Model, tea.Cmd) {
 		}
 		m.update.startDownload()
 		return m, m.update.downloadCmd()
-	case "r":
+	case "o":
 		return m.openUpdatePicker()
 	case "x":
 		m.update.clearCache()
@@ -802,6 +808,10 @@ func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
 		m.navIndex += m.visibleRows()
 	case "pgup":
 		m.navIndex -= m.visibleRows()
+	case "g":
+		m.navIndex = 0
+	case "G":
+		m.navIndex = len(rows) - 1
 	case "right", "l":
 		if rows[m.navIndex].parent {
 			m.setNavGroup(rows[m.navIndex].id, true)

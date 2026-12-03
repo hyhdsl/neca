@@ -18,10 +18,10 @@
 
 ## 2. 下載驗證材料
 
-以目前的穩定版 v2.2.0 為例；其他版本請將版本號替換為該 Release 的標籤：
+以目前的穩定版 v2.2.1 為例；其他版本請將版本號替換為該 Release 的標籤：
 
 ~~~bash
-gh release download v2.2.0 --repo hyhdsl/neca \
+gh release download v2.2.1 --repo hyhdsl/neca \
   --pattern checksums.txt \
   --pattern checksums.txt.asc \
   --pattern neca-gpg-key.asc
@@ -60,11 +60,11 @@ sha256sum -c checksums.txt
 
 ## 5. 驗證 Git 標籤
 
-Git 標籤使用既有個人 neca 金鑰，與 Release 資產簽章是兩條獨立的驗證鏈。歷史缺口見第 1 節；以下以 v2.2.0 示範已簽章的標籤：
+Git 標籤使用既有個人 neca 金鑰，與 Release 資產簽章是兩條獨立的驗證鏈。歷史缺口見第 1 節；以下以 v2.2.1 示範已簽章的標籤：
 
 ~~~bash
 git fetch --tags
-git tag -v v2.2.0
+git tag -v v2.2.1
 ~~~
 
 預期簽章者指紋：
@@ -73,7 +73,7 @@ git tag -v v2.2.0
 4DE8259A9C3E832137506D3C9398D6D10FD5A903
 ~~~
 
-v2.2.0 的標籤已簽章；v1.7.0 的歷史標籤仍漏簽。只驗證 Release 資產不能說明建置來源與標籤所指向的提交完全一致。
+v2.2.1 的標籤已簽章；v1.7.0 的歷史標籤仍漏簽。只驗證 Release 資產不能說明建置來源與標籤所指向的提交完全一致。
 
 ## 6. 常見問題
 

@@ -1,6 +1,6 @@
 # 🏠 neca Help Center
 
-> Applies to **neca v2.2.0**. **Neko's Efficient Certificate Administrator (neca)** is a strongSwan IKEv2 user-certificate management tool, not the VPN server itself; it issues, revokes and reissues certificates, generates client packages and maintains the CRL.
+> Applies to **neca v2.2.1**. **Neko's Efficient Certificate Administrator (neca)** is a strongSwan IKEv2 user-certificate management tool, not the VPN server itself; it issues, revokes and reissues certificates, generates client packages and maintains the CRL.
 
 > **AI disclosure**: the code writing, debugging, testing, CI/build/deploy scripts, documentation and help-site content of this project are produced by AI; the human maintainer owns requirements, review, functional acceptance and production operations. See [AI-DISCLOSURE.md](https://github.com/hyhdsl/neca/blob/main/AI-DISCLOSURE.md) for the full statement. AI output may contain errors; review it yourself and verify before production use.
 
@@ -44,7 +44,7 @@ lite and neca-web share the same version tag. The Web panel only listens on the 
 ## 📦 Version and source
 
 - Project: <https://github.com/hyhdsl/neca>
-- Release: <https://github.com/hyhdsl/neca/releases/tag/v2.2.0>
+- Release: <https://github.com/hyhdsl/neca/releases/tag/v2.2.1>
 - License: <https://github.com/hyhdsl/neca/blob/main/LICENSE>
 
 ## ⚖️ License and acknowledgements

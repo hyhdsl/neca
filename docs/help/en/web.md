@@ -41,7 +41,7 @@ In `/opt/ipsec/config/neca.json`:
 
 ~~~bash
 cd /opt/ipsec
-NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.2.0 ./init-web-secrets.sh
+NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.2.1 ./init-web-secrets.sh
 ~~~
 
 The script reads the administrator password interactively and creates `web-secrets/`, `session.key`,
@@ -101,6 +101,12 @@ Public-internet or ordinary internal-network access is a supported but non-recom
 - The local chain does not resist a compromised host root, root helper/broker, SSH, cloud console or other host software;
   remote/offline anchoring is not implemented yet.
 - Web has no API for reading the audit; when forensics is needed, root must copy and verify it separately.
+
+### Fail-closed dependency handling (from v2.2.1)
+
+- Before a write, the helper checks the root Web audit and the reload broker; if either is unavailable, `/v1/execute` and `/v1/settings` return 503 and the issue/modify operation is not executed.
+- `/healthz` remains reachable and exposes dependency state through `auditOK`, `brokerOK` and `dependencyError`; `ok=false` when a dependency fails.
+- `/v1/audit` returns 503 when audit storage is unavailable and 500 when the append fails; an operation whose audit append fails returns 500 and is not cached as a successful response.
 
 ## Expiry overview
 

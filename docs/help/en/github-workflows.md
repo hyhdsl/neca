@@ -33,7 +33,7 @@ The project has exactly three workflows on GitHub, covering the quality gate, Re
 ## Release order
 
 1. Merge the change into `main` through a PR and wait for `build-and-test` in `ci.yml` to succeed.
-2. Create and push an annotated tag, for example `v2.2.0`.
+2. Create and push an annotated tag, for example `v2.2.1`.
 3. Confirm that both `release.yml` and `docker.yml` succeed.
 4. Check the 21 Release assets, the checksums, the signature and the GHCR image tags.
 5. Deployment and rollback are performed by a separately approved operations process; this page records no server-specific information.

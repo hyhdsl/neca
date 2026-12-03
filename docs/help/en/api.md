@@ -150,7 +150,8 @@ Common status codes:
 | 401 | Not logged in or session expired |
 | 403 | CSRF failure, read-only mode or insufficient permission |
 | 409 | Precondition conflict, requestId conflict |
-| 503 | Helper unavailable |
+| 500 | Audit append failed |
+| 503 | Helper or a write dependency (audit/broker) is unavailable |
 
 - Sessions are idle for 30 minutes by default; the absolute limit is 24 hours.
 - Login failures are rate-limited; the API offers no token that bypasses login.

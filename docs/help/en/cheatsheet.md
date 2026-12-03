@@ -1,6 +1,6 @@
 # Command cheat sheet
 
-> Applies to neca v2.2.0.
+> Applies to neca v2.2.1.
 > Run write operations with `--dry-run` first; interactive confirmation defaults to N, and automation can pass `--yes` explicitly (audited).
 
 ## Version, config and diagnostics

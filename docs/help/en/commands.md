@@ -1,6 +1,6 @@
 # Command reference
 
-> Applies to **neca v2.2.0**. This page covers every built-in subcommand, argument, interactive confirmation and exit code.
+> Applies to **neca v2.2.1**. This page covers every built-in subcommand, argument, interactive confirmation and exit code.
 > Global options may appear anywhere on the command line; append `--help` to any command to see that level's usage.
 > For write operations, run with `--dry-run` first and execute for real only after checking the output.
 

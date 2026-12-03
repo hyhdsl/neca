@@ -121,8 +121,8 @@ it finds world-readable private keys, p12 files, metadata or exported files.
 Pin version tags; do not use `latest` as a production dependency:
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v2.2.0
-docker pull ghcr.io/hyhdsl/neca-web:v2.2.0
+docker pull ghcr.io/hyhdsl/neca:v2.2.1
+docker pull ghcr.io/hyhdsl/neca-web:v2.2.1
 ~~~
 
 Back up before upgrading; verify after upgrading:

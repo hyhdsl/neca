@@ -5,7 +5,7 @@
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
 > [!NOTE]
-> The Chinese README is the **authoritative master**. The other language versions are synchronized to v2.2.0; the Chinese version remains authoritative for v2.2.0 changes. English translation: [README_EN.md](README_EN.md).
+> The Chinese README is the **authoritative master**. The other language versions are synchronized to v2.2.1; the Chinese version remains authoritative for v2.2.1 changes. English translation: [README_EN.md](README_EN.md).
 
 > [!WARNING]
 > **AI disclosure (read before use)**: code, debugging, tests, CI/build/deploy scripts, documentation and help-site content are primarily produced by AI coding assistants; the human maintainer owns requirements, review, functional acceptance and production operations. The full boundary is documented in [AI-DISCLOSURE_EN.md](AI-DISCLOSURE_EN.md).
@@ -20,7 +20,7 @@
 
 **Neko's Efficient Certificate Administrator (neca, also written NECA)** is a lightweight certificate management tool for strongSwan IKEv2. It is one Go CLI, one optional web panel that is read-only by default, and one controlled root-helper write boundary.
 
-🌐 [Home](https://neca.nekobiglazyer.work) · 🇨🇳 [Chinese docs](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v2.2.0](https://github.com/hyhdsl/neca/releases/tag/v2.2.0)
+🌐 [Home](https://neca.nekobiglazyer.work) · 🇨🇳 [Chinese docs](https://neca.nekobiglazyer.work/zh/) · 🇬🇧 [English](https://neca.nekobiglazyer.work/en/) · 📦 [v2.2.1](https://github.com/hyhdsl/neca/releases/tag/v2.2.1)
 
 ## ✨ Features
 
@@ -42,7 +42,7 @@
 Pin the version tag, dry-run first, then issue:
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v2.2.0
+docker pull ghcr.io/hyhdsl/neca:v2.2.1
 neca version
 neca cert list
 neca cert issue alice --platforms windows,android --zip --dry-run
@@ -59,7 +59,7 @@ When deploying, mount <code>/opt/ipsec</code> into the container and run it thro
 Since v1.5.1, official Releases provide a GPG-signed <code>checksums.txt.asc</code> and the public key <code>neca-gpg-key.asc</code>. Release assets are signed with a dedicated Ed25519 release key, while Git tags use the existing personal neca key; the two chains are independent. The Git tag chain has a historical gap: v1.6.0, v1.7.0 and the v1.7 preview tags are unsigned, so do not run <code>git tag -v</code> on v1.7.0; see GPG verification for details.
 
 ~~~bash
-gh release download v2.2.0 --repo hyhdsl/neca --pattern checksums.txt --pattern checksums.txt.asc --pattern neca-gpg-key.asc
+gh release download v2.2.1 --repo hyhdsl/neca --pattern checksums.txt --pattern checksums.txt.asc --pattern neca-gpg-key.asc
 gpg --import neca-gpg-key.asc
 gpg --fingerprint E514EB7C153AA24A3E4241F846CC03EE21F66795
 gpg --verify checksums.txt.asc checksums.txt
@@ -92,6 +92,8 @@ neca web readonly off
 
 Deployment configuration lives at <code>/opt/ipsec/config/neca.json</code>; the Web panel sees SIGHUP hot reloads through the configuration-directory mount. By default the Web panel only listens on the loopback address. The recommended path is to connect to the VPN first and then reach the panel through a stable domain inside the VPN; public-internet or ordinary internal-network access is a supported but non-recommended deployment, and the deployer must terminate TLS on the same host with a reverse proxy in front of the loopback port and owns TLS, access control, rate limiting and auditing. The application itself always binds to loopback only and is not allowed to listen on <code>0.0.0.0</code> directly.
 
+> **v2.2.1 fail-closed**: Web writes return 503 without executing when the root Web audit or reload broker is unavailable; `/healthz` exposes dependency state via `auditOK`/`brokerOK`.
+
 > **v2.0.0 changes**: the Web panel is enabled and read-only by default (`readOnly=true`); Web no longer provides a write-mode toggle, so write mode is managed only by the CLI `neca web readonly on|off` and the global write lock is retained. RBAC moves to primary groups `read` / `executor` / `administrator`: executor grants per-user `download` / `issue` / `revoke` / `unrevoke` / `delete` (`download` covers user certificates only); administrator automatically holds all executor/read rights plus `edit-user` / `admin`; `write` is a derived group that is neither stored nor assignable. The schema moves to v4. The `cert-issue` group issues user certificates only (including VPN client certificates); Web TLS, VPN server and CA certificates remain administrator/root only. v2.0.0-rc keeps signed tags/source only: no Release is created and no Docker images are pushed. v1.7 stopped receiving security maintenance once v2.0.0 shipped; security issues are recorded through the repository Security Advisory.
 
 ## 📚 Documentation
@@ -121,10 +123,10 @@ Common checks: <code>make check-docs</code>, <code>make check-locales</code>, <c
 
 ## 📌 Status
 
-- **Current stable**: v2.2.0
+- **Current stable**: v2.2.1
 - **Next release**: v2.3 (to be planned; published separately once the scope is confirmed)
 - **Branches**: main is the v2 mainline; release/2.x is used only for release preparation
-- **Boundaries**: v2.2.0 adds the host necat TUI and signed update packages; v2.0 introduced multi-user/RBAC; v1.7 was single-admin and no longer receives security maintenance; the Web API is still marked experimental, so back up and read the v2 documentation before upgrading
+- **Boundaries**: v2.2.0 adds the host necat TUI and signed update packages; v2.2.1 changes Web writes to fail closed when dependencies are unavailable; v2.0 introduced multi-user/RBAC; v1.7 was single-admin and no longer receives security maintenance; the Web API is still marked experimental, so back up and read the v2 documentation before upgrading
 - **Security window**: v1.7 no longer receives fixes; v2.2.x accepts security fixes; no public security commitment is made
 
 ## ⚖️ License and acknowledgements

@@ -22,6 +22,6 @@
 
 ---
 
-- 版本：v2.2.0
+- 版本：v2.2.1
 - [專案儲存庫](https://github.com/hyhdsl/neca)
 - [問題回饋](https://github.com/hyhdsl/neca/issues)

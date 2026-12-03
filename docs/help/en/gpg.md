@@ -18,10 +18,10 @@ When verifying, do not rely only on `Good signature` in the gpg output; always c
 
 ## 2. Download verification material
 
-The current stable release v2.2.0 is used as the example; for any other release, replace the version with that Release's tag:
+The current stable release v2.2.1 is used as the example; for any other release, replace the version with that Release's tag:
 
 ~~~bash
-gh release download v2.2.0 --repo hyhdsl/neca \
+gh release download v2.2.1 --repo hyhdsl/neca \
   --pattern checksums.txt \
   --pattern checksums.txt.asc \
   --pattern neca-gpg-key.asc
@@ -60,11 +60,11 @@ Verification passes only when all of the following conditions hold:
 
 ## 5. Verify the Git tag
 
-Git tags use the existing personal neca key and form a verification chain independent of Release asset signing. See section 1 for the historical gap; the signed tag is demonstrated below with v2.2.0:
+Git tags use the existing personal neca key and form a verification chain independent of Release asset signing. See section 1 for the historical gap; the signed tag is demonstrated below with v2.2.1:
 
 ~~~bash
 git fetch --tags
-git tag -v v2.2.0
+git tag -v v2.2.1
 ~~~
 
 Expected signer fingerprint:
@@ -73,7 +73,7 @@ Expected signer fingerprint:
 4DE8259A9C3E832137506D3C9398D6D10FD5A903
 ~~~
 
-The v2.2.0 tag is signed; the historical v1.7.0 tag is still unsigned. Verifying Release assets alone does not prove that the build source matches the commit the tag points to.
+The v2.2.1 tag is signed; the historical v1.7.0 tag is still unsigned. Verifying Release assets alone does not prove that the build source matches the commit the tag points to.
 
 ## 6. Troubleshooting
 

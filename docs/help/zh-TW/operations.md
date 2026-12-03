@@ -97,8 +97,8 @@ NECA_ROOT=/opt/ipsec bash scripts/check-deploy-permissions.sh
 固定版本標籤，不要以 `latest` 作為正式環境相依：
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v2.2.0
-docker pull ghcr.io/hyhdsl/neca-web:v2.2.0
+docker pull ghcr.io/hyhdsl/neca:v2.2.1
+docker pull ghcr.io/hyhdsl/neca-web:v2.2.1
 ~~~
 
 升級前備份；升級後驗證：

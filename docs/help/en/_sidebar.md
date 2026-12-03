@@ -22,6 +22,6 @@
 
 ---
 
-- Version: v2.2.0
+- Version: v2.2.1
 - [Project repository](https://github.com/hyhdsl/neca)
 - [Report an issue](https://github.com/hyhdsl/neca/issues)

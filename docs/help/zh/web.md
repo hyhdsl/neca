@@ -41,7 +41,7 @@ Web 容器没有 `ca.key`、客户端私钥或 `docker.sock`；helper 挂载 PKI
 
 ~~~bash
 cd /opt/ipsec
-NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.2.0 ./init-web-secrets.sh
+NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.2.1 ./init-web-secrets.sh
 ~~~
 
 脚本以交互方式读取管理员密码并创建 `web-secrets/`、`session.key`、
@@ -101,6 +101,12 @@ ssh -L 18080:127.0.0.1:18080 root@<SERVER>
 - 本地链不抵抗宿主 root、root helper/broker、SSH、云控制台或其他宿主软件被攻陷；
   当前未实现远程/离线锚点。
 - Web 没有读取审计的 API；需要取证时由 root 另行复制/校验。
+
+### 依赖不可用时的 fail-closed（v2.2.1 起）
+
+- helper 在写入前检查 root Web 审计与 reload broker；任一不可用时，`/v1/execute` 与 `/v1/settings` 返回 503，不执行签发或修改。
+- `/healthz` 始终可访问，并以 `auditOK`、`brokerOK` 和 `dependencyError` 暴露依赖状态；依赖故障时 `ok=false`。
+- `/v1/audit` 在审计存储不可用时返回 503，写入失败返回 500；操作审计写入失败会返回 500，且不会把成功响应放入缓存。
 
 ## 到期概览
 

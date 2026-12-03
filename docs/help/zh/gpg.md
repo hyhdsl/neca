@@ -18,10 +18,10 @@
 
 ## 2. 下载验证材料
 
-以当前稳定版 v2.2.0 为例；其他版本把版本号替换为该 Release 的 tag：
+以当前稳定版 v2.2.1 为例；其他版本把版本号替换为该 Release 的 tag：
 
 ~~~bash
-gh release download v2.2.0 --repo hyhdsl/neca \
+gh release download v2.2.1 --repo hyhdsl/neca \
   --pattern checksums.txt \
   --pattern checksums.txt.asc \
   --pattern neca-gpg-key.asc
@@ -60,11 +60,11 @@ sha256sum -c checksums.txt
 
 ## 5. 验证 Git tag
 
-Git tag 使用既有个人 neca 密钥，与 Release 资产签名是两条验证链。历史缺口见第 1 节；当前用 v2.2.0 演示已签 tag：
+Git tag 使用既有个人 neca 密钥，与 Release 资产签名是两条验证链。历史缺口见第 1 节；当前用 v2.2.1 演示已签 tag：
 
 ~~~bash
 git fetch --tags
-git tag -v v2.2.0
+git tag -v v2.2.1
 ~~~
 
 预期签名者指纹：
@@ -73,7 +73,7 @@ git tag -v v2.2.0
 4DE8259A9C3E832137506D3C9398D6D10FD5A903
 ~~~
 
-v2.2.0 的 tag 已签名；v1.7.0 的历史 tag 仍漏签。只验证 Release 资产不能说明构建来源与 tag 指向的提交完全一致。
+v2.2.1 的 tag 已签名；v1.7.0 的历史 tag 仍漏签。只验证 Release 资产不能说明构建来源与 tag 指向的提交完全一致。
 
 ## 6. 常见问题
 

@@ -76,14 +76,14 @@ docker compose -f docker-compose.neca.yml run --rm neca cert list
 Or pull the pinned version image first:
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v2.2.0
+docker pull ghcr.io/hyhdsl/neca:v2.2.1
 ~~~
 
 ### A4. Optional: start the read-only Web panel
 
 ~~~bash
 cd /opt/ipsec
-NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.2.0 ./init-web-secrets.sh
+NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.2.1 ./init-web-secrets.sh
 docker compose -f docker-compose.neca.yml --profile web up -d web
 ~~~
 
@@ -144,7 +144,7 @@ If the optional Web panel is running, open it through a stable domain inside the
 ### B1. Download and verify the binary
 
 ~~~bash
-VERSION=v2.2.0
+VERSION=v2.2.1
 curl -fLO "https://github.com/hyhdsl/neca/releases/download/${VERSION}/neca-linux-amd64"
 curl -fLO "https://github.com/hyhdsl/neca/releases/download/${VERSION}/checksums.txt"
 grep " neca-linux-amd64$" checksums.txt > /tmp/neca-checksum
@@ -203,8 +203,8 @@ The command requires root; by default it includes `config`, `pki`, `clients`, `d
 Docker path: install or update the broker as described in A4.1 first, then update the image tag in the compose file and run:
 
 ~~~bash
-docker pull ghcr.io/hyhdsl/neca:v2.2.0
-docker pull ghcr.io/hyhdsl/neca-web:v2.2.0
+docker pull ghcr.io/hyhdsl/neca:v2.2.1
+docker pull ghcr.io/hyhdsl/neca-web:v2.2.1
 docker compose -f /opt/ipsec/docker-compose.neca.yml --profile web up -d web
 ~~~
 

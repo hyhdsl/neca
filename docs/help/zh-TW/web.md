@@ -41,7 +41,7 @@ Web 容器沒有 `ca.key`、用戶端私鑰或 `docker.sock`；helper 掛載 PKI
 
 ~~~bash
 cd /opt/ipsec
-NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.2.0 ./init-web-secrets.sh
+NECA_IMAGE=ghcr.io/hyhdsl/neca:v2.2.1 ./init-web-secrets.sh
 ~~~
 
 指令碼會以互動方式讀取管理員密碼並建立 `web-secrets/`、`session.key`、
@@ -101,6 +101,12 @@ ssh -L 18080:127.0.0.1:18080 root@<SERVER>
 - 本機鏈不抵抗主機 root、root helper/broker、SSH、雲端主控台或其他主機軟體被入侵；
   目前未實作遠端／離線錨點。
 - Web 沒有讀取稽核的 API；需要取證時由 root 另行複製／驗證。
+
+### 相依不可用時的 fail-closed（v2.2.1 起）
+
+- helper 在寫入前檢查 root Web 稽核與 reload broker；任一無法使用時，`/v1/execute` 與 `/v1/settings` 回傳 503，不執行簽發或修改。
+- `/healthz` 始終可存取，並以 `auditOK`、`brokerOK` 與 `dependencyError` 揭露相依狀態；相依故障時 `ok=false`。
+- `/v1/audit` 在稽核儲存無法使用時回傳 503，寫入失敗回傳 500；操作稽核寫入失敗會回傳 500，且不會把成功回應放入快取。
 
 ## 到期概覽
 

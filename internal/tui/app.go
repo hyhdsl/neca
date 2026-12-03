@@ -20,6 +20,8 @@ const (
 	ScreenList
 	ScreenDetail
 	ScreenExpiring
+	ScreenVerify
+	ScreenTrash
 	ScreenResult
 	ScreenIssue
 	ScreenIssueReview
@@ -38,6 +40,16 @@ type expiringLoadedMsg struct {
 	days   int
 	result *ExpiryView
 	err    error
+}
+
+type verifyLoadedMsg struct {
+	result *core.VerifyResult
+	err    error
+}
+
+type trashLoadedMsg struct {
+	entries []core.TrashEntry
+	err     error
 }
 
 type navRow struct {
@@ -64,6 +76,14 @@ type Model struct {
 	expiringLoading bool
 	expiringErr     error
 	expiryDays      int
+
+	verify        *core.VerifyResult
+	verifyLoading bool
+	verifyErr     error
+
+	trashEntries []core.TrashEntry
+	trashLoading bool
+	trashErr     error
 
 	selected   int
 	listOffset int
@@ -183,6 +203,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.expiring = msg.result
 		m.expiringErr = msg.err
 		return m, nil
+	case verifyLoadedMsg:
+		m.verifyLoading = false
+		m.verify = msg.result
+		m.verifyErr = msg.err
+		return m, nil
+	case trashLoadedMsg:
+		m.trashLoading = false
+		m.trashEntries = msg.entries
+		m.trashErr = msg.err
+		return m, nil
 	case actionDoneMsg:
 		m.busy = false
 		m.lastAction = msg.action
@@ -239,6 +269,12 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.screen == ScreenExpiring {
 		return m.handleExpiring(key)
+	}
+	if m.screen == ScreenVerify {
+		return m.handleVerify(key)
+	}
+	if m.screen == ScreenTrash {
+		return m.handleTrash(key)
 	}
 	if m.screen == ScreenIssue {
 		return m.handleIssue(key)
@@ -531,6 +567,8 @@ func (m *Model) navRows() []navRow {
 	if m.navCertOpen {
 		rows = append(rows, navRow{label: tuiText("list.title"), depth: 1, target: ScreenList})
 		rows = append(rows, navRow{label: tuiText("app.expiring"), depth: 1, target: ScreenExpiring})
+		rows = append(rows, navRow{label: tuiText("app.verify"), depth: 1, target: ScreenVerify})
+		rows = append(rows, navRow{label: tuiText("app.trash"), depth: 1, target: ScreenTrash})
 		rows = append(rows, navRow{label: tuiText("actions.issue_certificate"), depth: 1, target: ScreenIssue})
 	}
 	rows = append(rows, navRow{label: tuiText("app.settings"), depth: 0, parent: true, id: "settings"})
@@ -603,12 +641,20 @@ func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
 				m.expiringLoading = true
 				m.expiringErr = nil
 				return m, loadExpiringCmd(m.service, m.expiryDays)
+			case ScreenVerify:
+				m.verifyLoading = true
+				m.verifyErr = nil
+				return m, loadVerifyCmd(m.service)
+			case ScreenTrash:
+				m.trashLoading = true
+				m.trashErr = nil
+				return m, loadTrashCmd(m.service)
 			case ScreenIssue:
 				m.issue = newIssueForm()
 			case ScreenUpdate:
 				m.update = newUpdateModel()
 			case ScreenAbout:
-				m.about = newAboutModel()
+				m.about = newAboutModel(m.service)
 				return m, m.about.loadCmd()
 			}
 		}
@@ -689,6 +735,10 @@ func (m Model) screenView() string {
 		return m.detailView()
 	case ScreenExpiring:
 		return m.expiringView()
+	case ScreenVerify:
+		return m.verifyView()
+	case ScreenTrash:
+		return m.trashView()
 	case ScreenIssue:
 		return m.issueView()
 	case ScreenIssueReview:
@@ -785,6 +835,10 @@ func (m Model) footerHint() string {
 		return tuiText("app.select_enter_apply_esc_back_ctrl_c_quit")
 	case m.screen == ScreenExpiring:
 		return tuiText("app.footer_expiring")
+	case m.screen == ScreenVerify:
+		return tuiText("app.footer_verify")
+	case m.screen == ScreenTrash:
+		return tuiText("app.footer_trash")
 	case m.screen == ScreenFilePicker:
 		if m.filePicker != nil && m.filePicker.detailOpen {
 			return tuiText("app.select_enter_confirm_esc_back_ctrl_c_quit")

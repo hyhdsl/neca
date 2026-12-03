@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"net"
 	"strings"
 	"time"
 
@@ -18,10 +19,25 @@ type ExpiryView struct {
 	Certs   []core.ExpiringCert
 }
 
+// P0Status 是 TUI P0 只读运行状态；不包含证书私钥或密码内容。
+type P0Status struct {
+	ReloadMode      string
+	ReloadSocket    string
+	BrokerReachable bool
+	IndexRows       int
+	TrashEntries    int
+	DownloadCount   int
+	DownloadBytes   int64
+	Warnings        []string
+}
+
 // Service 是 TUI 需要的最小业务接口，便于测试替换。
 type Service interface {
 	List(ctx context.Context) (*core.ListResult, error)
 	Expiring(ctx context.Context, days int) (*ExpiryView, error)
+	Verify(ctx context.Context) (*core.VerifyResult, error)
+	TrashList(ctx context.Context) ([]core.TrashEntry, error)
+	Status(ctx context.Context) (*P0Status, error)
 	Issue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
 	Revoke(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Trash(ctx context.Context, cn string) (*core.CertificateResult, error)
@@ -43,6 +59,53 @@ func NewService() (Service, error) {
 
 func (s *coreService) List(ctx context.Context) (*core.ListResult, error) {
 	return core.ListCerts(ctx, s.d.Config, s.d.Store, s.d.OpenSSL)
+}
+
+// Verify 只读取客户端 p12 并执行现有校验逻辑，不修改证书或密码。
+func (s *coreService) Verify(ctx context.Context) (*core.VerifyResult, error) {
+	return core.VerifyClients(ctx, s.d.Config, s.d.OpenSSL, nil)
+}
+
+// TrashList 只读取回收站 manifest，不恢复或删除条目。
+func (s *coreService) TrashList(context.Context) ([]core.TrashEntry, error) {
+	return core.ListTrash(s.d.Config)
+}
+
+// Status 读取 reload/index/trash/downloads 的只读状态。
+func (s *coreService) Status(ctx context.Context) (*P0Status, error) {
+	status := &P0Status{
+		ReloadMode:   s.d.Config.ReloadMode,
+		ReloadSocket: s.d.Config.ReloadSocket,
+	}
+	if status.ReloadSocket != "" {
+		conn, err := net.DialTimeout("unix", status.ReloadSocket, 250*time.Millisecond)
+		if err == nil {
+			status.BrokerReachable = true
+			_ = conn.Close()
+		}
+	}
+	rows, err := s.d.Store.Load(ctx)
+	if err != nil {
+		status.Warnings = append(status.Warnings, err.Error())
+	} else {
+		status.IndexRows = len(rows)
+	}
+	trash, err := core.ListTrash(s.d.Config)
+	if err != nil {
+		status.Warnings = append(status.Warnings, err.Error())
+	} else {
+		status.TrashEntries = len(trash)
+	}
+	downloads, err := core.ListDownloads(s.d.Config)
+	if err != nil {
+		status.Warnings = append(status.Warnings, err.Error())
+	} else {
+		status.DownloadCount = len(downloads)
+		for _, item := range downloads {
+			status.DownloadBytes += item.Size
+		}
+	}
+	return status, nil
 }
 
 // Expiring 只读取 Web 证书列表并计算 30/60/90 天到期窗口，不修改证书。

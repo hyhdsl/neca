@@ -27,6 +27,12 @@ type fakeService struct {
 	expiry     *ExpiryView
 	expiryErr  error
 	expiryDays int
+	verify     *core.VerifyResult
+	verifyErr  error
+	trash      []core.TrashEntry
+	trashErr   error
+	status     *P0Status
+	statusErr  error
 }
 
 func (f *fakeService) List(context.Context) (*core.ListResult, error) {
@@ -39,6 +45,24 @@ func (f *fakeService) Expiring(_ context.Context, days int) (*ExpiryView, error)
 		return f.expiry, f.expiryErr
 	}
 	return &ExpiryView{Days: days}, f.expiryErr
+}
+
+func (f *fakeService) Verify(context.Context) (*core.VerifyResult, error) {
+	if f.verify != nil {
+		return f.verify, f.verifyErr
+	}
+	return &core.VerifyResult{}, f.verifyErr
+}
+
+func (f *fakeService) TrashList(context.Context) ([]core.TrashEntry, error) {
+	return f.trash, f.trashErr
+}
+
+func (f *fakeService) Status(context.Context) (*P0Status, error) {
+	if f.status != nil {
+		return f.status, f.statusErr
+	}
+	return &P0Status{}, f.statusErr
 }
 
 func (f *fakeService) Issue(_ context.Context, in IssueInput) (*core.CertificateResult, error) {
@@ -159,6 +183,33 @@ func TestExpiringScreen(t *testing.T) {
 	m = next.(Model)
 	if fake.expiryDays != 60 || m.expiring == nil || m.expiring.Days != 60 {
 		t.Fatalf("60-day reload not applied: days=%d data=%+v", fake.expiryDays, m.expiring)
+	}
+}
+
+func TestP0ReadOnlyScreens(t *testing.T) {
+	fake := &fakeService{
+		result: &core.ListResult{},
+		verify: &core.VerifyResult{Reports: []core.VerifyReport{{CN: "alice", CertCount: 2, PasswordLen: 12, ChainChecked: true, ChainOK: true, OKMessage: "alice"}}},
+		trash:  []core.TrashEntry{{ID: "trash-1", CN: "bob", Files: []core.TrashFile{{Source: "/x"}}}},
+		status: &P0Status{ReloadMode: "creds", ReloadSocket: "/run/neca-reload.sock", BrokerReachable: true, IndexRows: 7, TrashEntries: 1, DownloadCount: 2, DownloadBytes: 2048},
+	}
+	m := NewModel(fake)
+	m.width = 100
+	m.height = 30
+	m.screen = ScreenVerify
+	m.verify = fake.verify
+	if got := m.View().Content; !strings.Contains(got, tuiText("verify.title")) || !strings.Contains(got, "alice") {
+		t.Fatalf("verify view missing content: %q", got)
+	}
+	m.screen = ScreenTrash
+	m.trashEntries = fake.trash
+	if got := m.View().Content; !strings.Contains(got, tuiText("trash.title")) || !strings.Contains(got, "bob") {
+		t.Fatalf("trash view missing content: %q", got)
+	}
+	m.screen = ScreenAbout
+	m.about = &aboutModel{loading: false, info: aboutInfo{Status: fake.status}}
+	if got := m.View().Content; !strings.Contains(got, strings.TrimSpace(tuiText("about.runtime_status"))) || !strings.Contains(got, "creds") || !strings.Contains(got, "2.0 KB") {
+		t.Fatalf("about status missing content: %q", got)
 	}
 }
 
@@ -667,7 +718,7 @@ func TestAboutViewAndSettingsNavigation(t *testing.T) {
 	if !strings.Contains(m.navView(), "设置") || !strings.Contains(m.navView(), "更新软件") || !strings.Contains(m.navView(), "关于") {
 		t.Fatalf("settings navigation entries missing: %q", m.navView())
 	}
-	m.navIndex = 5
+	m.navIndex = 7
 	next, _ = m.handleKey("enter")
 	m = next.(Model)
 	if m.navSettingsOpen {
@@ -679,7 +730,7 @@ func TestAboutViewAndSettingsNavigation(t *testing.T) {
 		t.Fatal("settings group should reopen")
 	}
 	m.nav = true
-	m.navIndex = 8
+	m.navIndex = 10
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil {
@@ -774,26 +825,26 @@ func TestF1NavFromUpdateAndAboutFullPath(t *testing.T) {
 	m.height = 30
 	next, _ := m.handleKey("f1")
 	m = next.(Model)
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 10; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil || m.nav {
-		t.Fatalf("eight downs from update should open about: screen=%v about=%v cmd=%v nav=%v", m.screen, m.about, cmd, m.nav)
+		t.Fatalf("ten downs from update should open about: screen=%v about=%v cmd=%v nav=%v", m.screen, m.about, cmd, m.nav)
 	}
 
 	next, _ = m.handleKey("f1")
 	m = next.(Model)
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 9; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}
 	next, _ = m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenUpdate || m.nav {
-		t.Fatalf("seven downs from about should open update: screen=%v nav=%v", m.screen, m.nav)
+		t.Fatalf("nine downs from about should open update: screen=%v nav=%v", m.screen, m.nav)
 	}
 }
 
@@ -1253,7 +1304,7 @@ func TestEnglishUIRendersWithoutHanFallback(t *testing.T) {
 	m.filePicker = fp
 	views["filepicker"] = m.View().Content
 	m.screen = ScreenAbout
-	m.about = newAboutModel()
+	m.about = newAboutModel(nil)
 	views["about"] = m.View().Content
 	m.nav = true
 	views["nav"] = m.navView()

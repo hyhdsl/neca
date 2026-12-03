@@ -244,5 +244,18 @@
   "language.language_changed": "語言已切換",
   "language.failed_to_save_language": "語言儲存失敗：",
   "language.failed_to_switch_language": "語言切換失敗：",
-  "app.select_enter_apply_esc_back_ctrl_c_quit": "↑/↓ 選擇  Enter 套用  Esc 返回  Ctrl+C 結束"
+  "app.select_enter_apply_esc_back_ctrl_c_quit": "↑/↓ 選擇  Enter 套用  Esc 返回  Ctrl+C 結束",
+  "app.expiring": "到期憑證",
+  "app.footer_expiring": "[1/2/3] 切換視窗  [r] 重新整理  [Esc] 返回  [F1] 導覽  [Ctrl+C] 退出",
+  "expiring.title": "到期概覽",
+  "expiring.loading": "正在讀取到期概覽…\n",
+  "expiring.read_failed": "[ERROR] 讀取到期概覽失敗: ",
+  "expiring.summary": "已過期: %d    30 天內: %d    60 天內: %d    90 天內: %d\n",
+  "expiring.tab_30": "[1] 30 天",
+  "expiring.tab_60": "[2] 60 天",
+  "expiring.tab_90": "[3] 90 天",
+  "expiring.table_cn": "CN",
+  "expiring.table_expires": "到期",
+  "expiring.table_days": "剩餘天數",
+  "expiring.empty": "未來 %d 天內沒有即將到期的有效憑證。\n"
 }

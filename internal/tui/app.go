@@ -19,6 +19,7 @@ const (
 	ScreenHome Screen = iota
 	ScreenList
 	ScreenDetail
+	ScreenExpiring
 	ScreenResult
 	ScreenIssue
 	ScreenIssueReview
@@ -30,6 +31,12 @@ const (
 
 type listLoadedMsg struct {
 	result *core.ListResult
+	err    error
+}
+
+type expiringLoadedMsg struct {
+	days   int
+	result *ExpiryView
 	err    error
 }
 
@@ -52,6 +59,11 @@ type Model struct {
 	loading bool
 	err     error
 	result  *core.ListResult
+
+	expiring        *ExpiryView
+	expiringLoading bool
+	expiringErr     error
+	expiryDays      int
 
 	selected   int
 	listOffset int
@@ -90,6 +102,7 @@ func NewModel(service Service) Model {
 		height:          30,
 		screen:          ScreenHome,
 		loading:         true,
+		expiryDays:      30,
 		navCertOpen:     true,
 		navSettingsOpen: true,
 		languageIndex:   tuiCurrentLanguageIndex(),
@@ -165,6 +178,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.about.handleLoaded(msg)
 		}
 		return m, nil
+	case expiringLoadedMsg:
+		m.expiringLoading = false
+		m.expiring = msg.result
+		m.expiringErr = msg.err
+		return m, nil
 	case actionDoneMsg:
 		m.busy = false
 		m.lastAction = msg.action
@@ -218,6 +236,9 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.screen == ScreenLanguage {
 		return m.handleLanguage(key)
+	}
+	if m.screen == ScreenExpiring {
+		return m.handleExpiring(key)
 	}
 	if m.screen == ScreenIssue {
 		return m.handleIssue(key)
@@ -509,6 +530,7 @@ func (m *Model) navRows() []navRow {
 	}
 	if m.navCertOpen {
 		rows = append(rows, navRow{label: tuiText("list.title"), depth: 1, target: ScreenList})
+		rows = append(rows, navRow{label: tuiText("app.expiring"), depth: 1, target: ScreenExpiring})
 		rows = append(rows, navRow{label: tuiText("actions.issue_certificate"), depth: 1, target: ScreenIssue})
 	}
 	rows = append(rows, navRow{label: tuiText("app.settings"), depth: 0, parent: true, id: "settings"})
@@ -577,6 +599,10 @@ func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
 			m.screen = row.target
 			m.nav = false
 			switch row.target {
+			case ScreenExpiring:
+				m.expiringLoading = true
+				m.expiringErr = nil
+				return m, loadExpiringCmd(m.service, m.expiryDays)
 			case ScreenIssue:
 				m.issue = newIssueForm()
 			case ScreenUpdate:
@@ -661,6 +687,8 @@ func (m Model) screenView() string {
 		return m.listView()
 	case ScreenDetail:
 		return m.detailView()
+	case ScreenExpiring:
+		return m.expiringView()
 	case ScreenIssue:
 		return m.issueView()
 	case ScreenIssueReview:
@@ -755,6 +783,8 @@ func (m Model) footerHint() string {
 		return tuiText("app.back_navigate_quit")
 	case m.screen == ScreenLanguage:
 		return tuiText("app.select_enter_apply_esc_back_ctrl_c_quit")
+	case m.screen == ScreenExpiring:
+		return tuiText("app.footer_expiring")
 	case m.screen == ScreenFilePicker:
 		if m.filePicker != nil && m.filePicker.detailOpen {
 			return tuiText("app.select_enter_confirm_esc_back_ctrl_c_quit")

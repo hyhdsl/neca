@@ -244,5 +244,18 @@
   "language.language_changed": "Language changed",
   "language.failed_to_save_language": "Failed to save language: ",
   "language.failed_to_switch_language": "Failed to switch language: ",
-  "app.select_enter_apply_esc_back_ctrl_c_quit": "↑/↓ Select  Enter Apply  Esc Back  Ctrl+C Quit"
+  "app.select_enter_apply_esc_back_ctrl_c_quit": "↑/↓ Select  Enter Apply  Esc Back  Ctrl+C Quit",
+  "app.expiring": "Expiring certificates",
+  "app.footer_expiring": "[1/2/3] Switch window  [r] Refresh  [Esc] Back  [F1] Navigate  [Ctrl+C] Quit",
+  "expiring.title": "Expiration overview",
+  "expiring.loading": "Loading expiration overview…\n",
+  "expiring.read_failed": "[ERROR] Failed to load expiration overview: ",
+  "expiring.summary": "Expired: %d    Within 30 days: %d    Within 60 days: %d    Within 90 days: %d\n",
+  "expiring.tab_30": "[1] 30 days",
+  "expiring.tab_60": "[2] 60 days",
+  "expiring.tab_90": "[3] 90 days",
+  "expiring.table_cn": "CN",
+  "expiring.table_expires": "Expires",
+  "expiring.table_days": "Days left",
+  "expiring.empty": "No valid certificates expire within the next %d days.\n"
 }

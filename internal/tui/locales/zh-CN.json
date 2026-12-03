@@ -244,5 +244,18 @@
   "language.language_changed": "语言已切换",
   "language.failed_to_save_language": "语言保存失败：",
   "language.failed_to_switch_language": "语言切换失败：",
-  "app.select_enter_apply_esc_back_ctrl_c_quit": "↑/↓ 选择  Enter 应用  Esc 返回  Ctrl+C 退出"
+  "app.select_enter_apply_esc_back_ctrl_c_quit": "↑/↓ 选择  Enter 应用  Esc 返回  Ctrl+C 退出",
+  "app.expiring": "到期证书",
+  "app.footer_expiring": "[1/2/3] 切换窗口  [r] 刷新  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出",
+  "expiring.title": "到期概览",
+  "expiring.loading": "正在读取到期概览…\n",
+  "expiring.read_failed": "[ERROR] 读取到期概览失败: ",
+  "expiring.summary": "已过期: %d    30 天内: %d    60 天内: %d    90 天内: %d\n",
+  "expiring.tab_30": "[1] 30 天",
+  "expiring.tab_60": "[2] 60 天",
+  "expiring.tab_90": "[3] 90 天",
+  "expiring.table_cn": "CN",
+  "expiring.table_expires": "到期",
+  "expiring.table_days": "剩余天数",
+  "expiring.empty": "未来 %d 天内没有即将到期的有效证书。\n"
 }

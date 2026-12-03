@@ -4,15 +4,24 @@ package tui
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/hyhdsl/neca/internal/core"
 	"github.com/hyhdsl/neca/internal/deps"
 	necaI18n "github.com/hyhdsl/neca/internal/i18n"
 )
 
+// ExpiryView 是 TUI 只读到期概览；Days 是当前列表窗口。
+type ExpiryView struct {
+	Days    int
+	Summary core.ExpirySummary
+	Certs   []core.ExpiringCert
+}
+
 // Service 是 TUI 需要的最小业务接口，便于测试替换。
 type Service interface {
 	List(ctx context.Context) (*core.ListResult, error)
+	Expiring(ctx context.Context, days int) (*ExpiryView, error)
 	Issue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
 	Revoke(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Trash(ctx context.Context, cn string) (*core.CertificateResult, error)
@@ -34,6 +43,23 @@ func NewService() (Service, error) {
 
 func (s *coreService) List(ctx context.Context) (*core.ListResult, error) {
 	return core.ListCerts(ctx, s.d.Config, s.d.Store, s.d.OpenSSL)
+}
+
+// Expiring 只读取 Web 证书列表并计算 30/60/90 天到期窗口，不修改证书。
+func (s *coreService) Expiring(ctx context.Context, days int) (*ExpiryView, error) {
+	if days != 30 && days != 60 && days != 90 {
+		days = 30
+	}
+	list, err := core.ListWebCerts(ctx, s.d.Config, s.d.Store, s.d.OpenSSL)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	return &ExpiryView{
+		Days:    days,
+		Summary: core.BuildExpirySummary(list.Certs, now),
+		Certs:   core.ExpiringWithin(list.Certs, now, days),
+	}, nil
 }
 
 // SetLanguage 持久化控制台语言；写盘成功后才更新内存配置。

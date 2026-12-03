@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -28,6 +29,7 @@ type aboutInfo struct {
 	Components  []aboutComponent
 	DockerReady bool
 	DockerNote  string
+	Status      *P0Status
 }
 
 type aboutLoadedMsg struct {
@@ -37,15 +39,25 @@ type aboutLoadedMsg struct {
 type aboutModel struct {
 	loading bool
 	info    aboutInfo
+	service Service
 }
 
-func newAboutModel() *aboutModel {
-	return &aboutModel{loading: true}
+func newAboutModel(service Service) *aboutModel {
+	return &aboutModel{loading: true, service: service}
 }
 
 func (a *aboutModel) loadCmd() tea.Cmd {
 	return func() tea.Msg {
-		return aboutLoadedMsg{Info: collectAboutInfo()}
+		info := collectAboutInfo()
+		if a.service != nil {
+			status, err := a.service.Status(context.Background())
+			if err != nil {
+				info.Status = &P0Status{Warnings: []string{err.Error()}}
+			} else {
+				info.Status = status
+			}
+		}
+		return aboutLoadedMsg{Info: info}
 	}
 }
 
@@ -223,6 +235,25 @@ func (a *aboutModel) view(width, height int) string {
 		}
 		line := pad(c.Name, nameWidth) + " " + pad(c.status(), statusWidth) + " " + version
 		b.WriteString("  " + cut(line, width-2) + "\n")
+	}
+	if a.info.Status != nil {
+		s := a.info.Status
+		b.WriteString(tuiText("about.runtime_status"))
+		socket := tuiText("about.broker_not_configured")
+		if s.ReloadSocket != "" {
+			socket = tuiText("about.broker_unreachable")
+			if s.BrokerReachable {
+				socket = tuiText("about.broker_reachable")
+			}
+		}
+		fmt.Fprintf(&b, tuiText("about.reload_status"), s.ReloadMode, socket)
+		fmt.Fprintf(&b, tuiText("about.index_rows"), s.IndexRows)
+		fmt.Fprintf(&b, tuiText("about.trash_entries"), s.TrashEntries)
+		fmt.Fprintf(&b, tuiText("about.downloads"), s.DownloadCount, formatFileSize(s.DownloadBytes))
+		for _, warning := range s.Warnings {
+			b.WriteString("  " + cut(tuiText("about.status_warning")+clean(warning), width-2) + "\n")
+		}
+		b.WriteString("\n")
 	}
 	b.WriteString(tuiText("about.repository") + necaRepositoryURL + "\n")
 	b.WriteString(tuiText("about.note_container_components_are_probed_through_docker_no"))

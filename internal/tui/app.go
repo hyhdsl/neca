@@ -34,6 +34,9 @@ const (
 	ScreenFilePicker
 	ScreenAbout
 	ScreenLanguage
+	ScreenBackupCreate
+	ScreenBackupRestore
+	ScreenBackupResult
 )
 
 type listLoadedMsg struct {
@@ -70,6 +73,22 @@ type downloadsCleanedMsg struct {
 
 type backupVerifyLoadedMsg struct {
 	result *core.BackupVerifyResult
+	err    error
+}
+
+type backupRestoreVerifyLoadedMsg struct {
+	path   string
+	result *core.BackupVerifyResult
+	err    error
+}
+
+type backupCreateDoneMsg struct {
+	result *BackupCreateResult
+	err    error
+}
+
+type backupRestoreDoneMsg struct {
+	result *core.BackupRestoreResult
 	err    error
 }
 
@@ -140,6 +159,19 @@ type Model struct {
 	backupResult  *core.BackupVerifyResult
 	backupLoading bool
 	backupErr     error
+
+	backupCreate        *backupCreateForm
+	backupRestore       *backupRestoreForm
+	backupCreateResult  *BackupCreateResult
+	backupRestoreResult *core.BackupRestoreResult
+	backupResultErr     error
+	backupResultAction  pendingAction
+	backupResultReturn  Screen
+
+	pendingBackupRecipient string
+	pendingBackupOut       string
+	pendingBackupArchive   string
+	pendingBackupTarget    string
 
 	configRows     []string
 	configSelected int
@@ -307,6 +339,33 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.backupResult = msg.result
 		m.backupErr = msg.err
 		return m, nil
+	case backupRestoreVerifyLoadedMsg:
+		if m.backupRestore != nil && strings.TrimSpace(m.backupRestore.archive.value) == msg.path {
+			m.backupRestore.verifying = false
+			m.backupRestore.verify = msg.result
+			m.backupRestore.verifyErr = msg.err
+		}
+		return m, nil
+	case backupCreateDoneMsg:
+		m.busy = false
+		m.backupCreateResult = msg.result
+		m.backupResultErr = msg.err
+		m.backupResultAction = actionBackupCreate
+		m.backupResultReturn = ScreenBackupCreate
+		m.screen = ScreenBackupResult
+		return m, nil
+	case backupRestoreDoneMsg:
+		m.busy = false
+		m.backupRestoreResult = msg.result
+		m.backupResultErr = msg.err
+		m.backupResultAction = actionBackupRestore
+		m.backupResultReturn = ScreenBackupRestore
+		if msg.err == nil && m.backupRestore != nil {
+			m.backupRestore.target.value = ""
+			m.backupRestore.target.cursor = 0
+		}
+		m.screen = ScreenBackupResult
+		return m, nil
 	case configLoadedMsg:
 		m.configLoading = false
 		m.configErr = msg.err
@@ -355,6 +414,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	if key == "ctrl+c" {
+		if m.busy && (m.lastAction == actionBackupCreate || m.lastAction == actionBackupRestore) {
+			return m, nil
+		}
 		if m.screen == ScreenUpdate && m.update != nil && m.update.downloading {
 			m.update.cancelDownload()
 			m.quitAfterDownload = true
@@ -419,6 +481,15 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.screen == ScreenBackupVerify {
 		return m.handleBackupVerify(key)
+	}
+	if m.screen == ScreenBackupCreate {
+		return m.handleBackupCreate(key)
+	}
+	if m.screen == ScreenBackupRestore {
+		return m.handleBackupRestore(key)
+	}
+	if m.screen == ScreenBackupResult {
+		return m.handleBackupResult(key)
 	}
 	if m.screen == ScreenConfig {
 		return m.handleConfig(key)
@@ -719,6 +790,18 @@ func (m Model) handleFilePicker(key string) (tea.Model, tea.Cmd) {
 		m.backupResult = nil
 		m.backupErr = nil
 		return m, loadBackupVerifyCmd(m.service, m.backupPath)
+	case ScreenBackupRestore:
+		if m.backupRestore == nil {
+			m.backupRestore = newBackupRestoreForm()
+		}
+		m.backupRestore.archive.value = result.Paths[0]
+		m.backupRestore.archive.cursor = len([]rune(result.Paths[0]))
+		m.backupRestore.verify = nil
+		m.backupRestore.verifyErr = nil
+		m.backupRestore.verifying = true
+		m.backupRestore.err = nil
+		m.backupRestore.focus = 1
+		return m, loadBackupRestoreVerifyCmd(m.service, result.Paths[0])
 	}
 	return m, nil
 }
@@ -763,6 +846,8 @@ func (m *Model) navRows() []navRow {
 		rows = append(rows, navRow{label: tuiText("app.config"), depth: 1, target: ScreenConfig})
 		rows = append(rows, navRow{label: tuiText("app.web_status"), depth: 1, target: ScreenWeb})
 		rows = append(rows, navRow{label: tuiText("app.backup_verify"), depth: 1, target: ScreenBackupVerify})
+		rows = append(rows, navRow{label: tuiText("app.backup_create"), depth: 1, target: ScreenBackupCreate})
+		rows = append(rows, navRow{label: tuiText("app.backup_restore"), depth: 1, target: ScreenBackupRestore})
 		rows = append(rows, navRow{label: tuiText("app.update_software"), depth: 1, target: ScreenUpdate})
 		rows = append(rows, navRow{label: tuiText("app.about"), depth: 1, target: ScreenAbout})
 	}
@@ -861,6 +946,10 @@ func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
 				return m, loadWebStatusCmd(m.service)
 			case ScreenBackupVerify:
 				m.backupErr = nil
+			case ScreenBackupCreate:
+				m.backupCreate = newBackupCreateForm()
+			case ScreenBackupRestore:
+				m.backupRestore = newBackupRestoreForm()
 			case ScreenAbout:
 				m.about = newAboutModel(m.service)
 				return m, m.about.loadCmd()
@@ -963,6 +1052,12 @@ func (m Model) screenView() string {
 		return m.deleteView()
 	case ScreenBackupVerify:
 		return m.backupVerifyView()
+	case ScreenBackupCreate:
+		return m.backupCreateView()
+	case ScreenBackupRestore:
+		return m.backupRestoreView()
+	case ScreenBackupResult:
+		return m.backupResultView()
 	case ScreenConfig:
 		return m.configView()
 	case ScreenWeb:
@@ -1028,6 +1123,9 @@ func (m Model) statusLine() string {
 func (m Model) footerHint() string {
 	switch {
 	case m.busy:
+		if m.lastAction == actionBackupCreate || m.lastAction == actionBackupRestore {
+			return tuiText("app.backup_working_ctrl_c_disabled")
+		}
 		return tuiText("app.quit")
 	case m.pending != actionNone:
 		return tuiText("app.select_enter_confirm_y_n_shortcut_esc_cancel_quit")
@@ -1073,6 +1171,12 @@ func (m Model) footerHint() string {
 		return tuiText("app.footer_delete_confirm")
 	case m.screen == ScreenBackupVerify:
 		return tuiText("app.footer_backup_verify")
+	case m.screen == ScreenBackupCreate:
+		return tuiText("app.footer_backup_create")
+	case m.screen == ScreenBackupRestore:
+		return tuiText("app.footer_backup_restore")
+	case m.screen == ScreenBackupResult:
+		return tuiText("app.footer_backup_result")
 	case m.screen == ScreenConfig:
 		return tuiText("app.footer_config")
 	case m.screen == ScreenWeb:

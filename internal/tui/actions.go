@@ -26,6 +26,8 @@ const (
 	actionDelete
 	actionPurge
 	actionDiscardIssue
+	actionBackupCreate
+	actionBackupRestore
 )
 
 type actionDoneMsg struct {
@@ -50,7 +52,16 @@ func (m *Model) beginAction(action pendingAction) {
 // actionConfirmDialog 构建当前危险操作的确认框；正文按操作类型生成。
 func (m Model) actionConfirmDialog() yesNoDialog {
 	body := []string{}
-	if m.pending == actionCleanExpired || m.pending == actionCleanAll {
+	if m.pending == actionBackupCreate {
+		body = append(body, tuiText("backup.create_confirm_body"),
+			tuiText("backup.create_confirm_recipient")+clean(m.pendingBackupRecipient),
+			tuiText("backup.create_confirm_out")+clean(m.pendingBackupOut), "")
+	} else if m.pending == actionBackupRestore {
+		body = append(body, tuiText("backup.restore_confirm_body"),
+			tuiText("backup.restore_confirm_archive")+clean(m.pendingBackupArchive),
+			tuiText("backup.restore_confirm_target")+clean(m.pendingBackupTarget), "",
+			tuiText("backup.restore_confirm_no_overwrite"))
+	} else if m.pending == actionCleanExpired || m.pending == actionCleanAll {
 		// downloads 清理与当前证书无关，不显示选中证书目标。
 	} else if m.pending == actionRestoreTrash {
 		body = append(body, tuiText("actions.target_cn")+clean(m.pendingTrashCN), "")
@@ -89,6 +100,10 @@ func (m *Model) resetActionConfirm() {
 	m.confirmFocus = confirmNo
 	m.pendingTrashID = ""
 	m.pendingTrashCN = ""
+	m.pendingBackupRecipient = ""
+	m.pendingBackupOut = ""
+	m.pendingBackupArchive = ""
+	m.pendingBackupTarget = ""
 }
 
 func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
@@ -111,6 +126,17 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 		m.navIndex = 0
 		return m, nil
 	}
+	if action == actionBackupCreate || action == actionBackupRestore {
+		recipient, out := m.pendingBackupRecipient, m.pendingBackupOut
+		archive, target := m.pendingBackupArchive, m.pendingBackupTarget
+		m.resetActionConfirm()
+		m.busy = true
+		m.lastAction = action
+		if action == actionBackupCreate {
+			return m, backupCreateCmd(m.service, recipient, out)
+		}
+		return m, backupRestoreCmd(m.service, archive, target)
+	}
 	cn := m.selectedCN()
 	trashID := m.pendingTrashID
 	if action == actionRestoreTrash {
@@ -123,6 +149,7 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 	}
 	m.resetActionConfirm()
 	m.busy = true
+	m.lastAction = action
 	return m, m.actionCmd(action, cn, trashID)
 }
 
@@ -193,6 +220,10 @@ func actionLabel(action pendingAction) string {
 		return tuiText("actions.purge_certificate")
 	case actionDiscardIssue:
 		return tuiText("actions.discard_unsaved_content")
+	case actionBackupCreate:
+		return tuiText("actions.backup_create")
+	case actionBackupRestore:
+		return tuiText("actions.backup_restore")
 	default:
 		return tuiText("actions.operation")
 	}

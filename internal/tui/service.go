@@ -320,13 +320,20 @@ func (s *coreService) VerifyBackup(ctx context.Context, path string) (*core.Back
 	return core.VerifyBackup(ctx, core.BackupVerifyOptions{ArchivePath: path})
 }
 
-// Config 返回 core 已脱敏的有效配置快照。
+// Config 重新读取只读配置并返回 core 已脱敏的有效配置快照。
 func (s *coreService) Config(ctx context.Context) (map[string]any, error) {
-	return core.ConfigSnapshot(s.d.Config), nil
+	cfg, err := core.LoadConfigReadOnly()
+	if err != nil {
+		return nil, err
+	}
+	return core.ConfigSnapshot(cfg), nil
 }
 
 func (s *coreService) WebStatus(ctx context.Context) (*WebStatusView, error) {
-	cfg := s.d.Config
+	cfg, err := core.LoadConfigReadOnly()
+	if err != nil {
+		return nil, err
+	}
 	if cfg == nil {
 		return nil, fmt.Errorf("configuration is not loaded")
 	}

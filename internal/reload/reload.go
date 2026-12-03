@@ -69,6 +69,39 @@ func NewClient(socket string) *Client {
 	}
 }
 
+// Health 只检查 broker 的 /healthz，不触发重载。
+func (c *Client) Health(ctx context.Context) error {
+	if c == nil || c.http == nil || c.socket == "" {
+		return errors.New("reload broker 未配置")
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, "http://unix/healthz", nil)
+	if err != nil {
+		return fmt.Errorf("创建 broker health 请求: %w", err)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("连接 reload broker: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return fmt.Errorf("读取 broker health 响应: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("reload broker health 返回 HTTP %d", resp.StatusCode)
+	}
+	var out Response
+	if err := json.Unmarshal(data, &out); err != nil {
+		return fmt.Errorf("解析 broker health 响应: %w", err)
+	}
+	if !out.OK {
+		return errors.New("reload broker health 未返回成功")
+	}
+	return nil
+}
+
 // Reload 请求 broker 执行固定命令 docker exec <container> swanctl --load-creds。
 func (c *Client) Reload(ctx context.Context) error {
 	if c == nil || c.http == nil || c.socket == "" {

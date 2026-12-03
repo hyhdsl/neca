@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -52,6 +53,8 @@ type Service interface {
 	Trash(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Restore(ctx context.Context, id string) (*core.CertificateResult, error)
 	VerifyBackup(ctx context.Context, path string) (*core.BackupVerifyResult, error)
+	CreateBackup(ctx context.Context, recipient, out string) (*BackupCreateResult, error)
+	RestoreBackup(ctx context.Context, archive, out string) (*core.BackupRestoreResult, error)
 	Config(ctx context.Context) (map[string]any, error)
 	WebStatus(ctx context.Context) (*WebStatusView, error)
 	SetLanguage(lang string) error
@@ -78,6 +81,18 @@ type WebStatusView struct {
 	HelperReadOnly  bool
 	HelperVersion   string
 	HelperErr       string
+}
+
+// BackupCreateResult 是一次加密备份的结果摘要；不含归档内的敏感内容。
+type BackupCreateResult struct {
+	Path         string
+	Files        int
+	Bytes        int64
+	Includes     []string
+	Skipped      []string
+	ChecksumPath string
+	Checksum     string
+	Warnings     []string
 }
 
 type coreService struct {
@@ -320,6 +335,51 @@ func (s *coreService) VerifyBackup(ctx context.Context, path string) (*core.Back
 	return core.VerifyBackup(ctx, core.BackupVerifyOptions{ArchivePath: path})
 }
 
+// CreateBackup 使用配置根目录和当前 GPG 公钥指纹创建加密备份，并写入 sha256 边车。
+func (s *coreService) CreateBackup(ctx context.Context, recipient, out string) (*BackupCreateResult, error) {
+	recipients, err := core.NormalizeGPGRecipients([]string{recipient})
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Dir(s.d.Config.PKIDir)
+	result, err := core.CreateBackup(ctx, core.BackupOptions{
+		Root:    root,
+		OutPath: out,
+		GPG:     core.GPGEncryptOptions{Recipients: recipients},
+	})
+	if err != nil {
+		_ = s.auditBackup("backup-create", "error")
+		return nil, err
+	}
+	view := &BackupCreateResult{
+		Path: result.Path, Files: result.Files, Bytes: result.Bytes,
+		Includes: append([]string(nil), result.Includes...),
+		Skipped:  append([]string(nil), result.Skipped...),
+	}
+	checksumPath, checksum, sidecarErr := core.WriteSHA256Sidecar(result.Path)
+	if sidecarErr != nil {
+		view.Warnings = append(view.Warnings, tuiText("service.sha256_sidecar_write_failed")+sidecarErr.Error())
+	} else {
+		view.ChecksumPath = checksumPath
+		view.Checksum = checksum
+	}
+	if warning := s.auditBackup("backup-create", "ok"); warning != "" {
+		view.Warnings = append(view.Warnings, warning)
+	}
+	return view, nil
+}
+
+// RestoreBackup 恢复到一个全新的目录；core 负责校验、staging 和拒绝覆盖。
+func (s *coreService) RestoreBackup(ctx context.Context, archive, out string) (*core.BackupRestoreResult, error) {
+	result, err := core.RestoreBackup(ctx, core.BackupRestoreOptions{ArchivePath: archive, OutPath: out})
+	if err != nil {
+		_ = s.auditBackup("backup-restore", "error")
+		return nil, err
+	}
+	_ = s.auditBackup("backup-restore", "ok")
+	return result, nil
+}
+
 // Config 重新读取只读配置并返回 core 已脱敏的有效配置快照。
 func (s *coreService) Config(ctx context.Context) (map[string]any, error) {
 	cfg, err := core.LoadConfigReadOnly()
@@ -423,6 +483,20 @@ func (s *coreService) Restore(ctx context.Context, id string) (*core.Certificate
 		result.Warnings = append(result.Warnings, warning)
 	}
 	return result, nil
+}
+
+func (s *coreService) auditBackup(action, outcome string) string {
+	req := core.AuditRequest{
+		Origin:    "tui",
+		RequestID: core.NewAuditRequestID(),
+		Actor:     "root",
+		Action:    action,
+		Result:    outcome,
+	}
+	if err := core.AppendAuditEntry(s.d.Config, req); err != nil {
+		return tuiText("service.audit_log_write_failed_the_business_operation_complete")
+	}
+	return ""
 }
 
 func (s *coreService) audit(action, cn string, result *core.CertificateResult) string {

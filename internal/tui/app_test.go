@@ -42,10 +42,19 @@ type fakeService struct {
 	downloads  []core.DownloadEntry
 	backup     *core.BackupVerifyResult
 	backupPath string
-	configSnap map[string]any
-	webStatus  *WebStatusView
-	status     *P0Status
-	statusErr  error
+
+	backupCreateRecipient string
+	backupCreateOut       string
+	backupCreateResult    *BackupCreateResult
+	backupCreateErr       error
+	backupRestoreArchive  string
+	backupRestoreOut      string
+	backupRestoreResult   *core.BackupRestoreResult
+	backupRestoreErr      error
+	configSnap            map[string]any
+	webStatus             *WebStatusView
+	status                *P0Status
+	statusErr             error
 }
 
 func (f *fakeService) List(context.Context) (*core.ListResult, error) {
@@ -134,6 +143,24 @@ func (f *fakeService) VerifyBackup(_ context.Context, path string) (*core.Backup
 		return f.backup, nil
 	}
 	return &core.BackupVerifyResult{Path: path, Files: 1, Bytes: 2, ChecksumVerified: true}, nil
+}
+
+func (f *fakeService) CreateBackup(_ context.Context, recipient, out string) (*BackupCreateResult, error) {
+	f.backupCreateRecipient = recipient
+	f.backupCreateOut = out
+	if f.backupCreateResult != nil || f.backupCreateErr != nil {
+		return f.backupCreateResult, f.backupCreateErr
+	}
+	return &BackupCreateResult{Path: out, Files: 2, Bytes: 4096, ChecksumPath: out + ".sha256"}, nil
+}
+
+func (f *fakeService) RestoreBackup(_ context.Context, archive, out string) (*core.BackupRestoreResult, error) {
+	f.backupRestoreArchive = archive
+	f.backupRestoreOut = out
+	if f.backupRestoreResult != nil || f.backupRestoreErr != nil {
+		return f.backupRestoreResult, f.backupRestoreErr
+	}
+	return &core.BackupRestoreResult{OutPath: out, Files: 2, Bytes: 4096}, nil
 }
 
 func (f *fakeService) Config(context.Context) (map[string]any, error) {
@@ -452,9 +479,139 @@ func TestP3NavLabels(t *testing.T) {
 	m := NewModel(&fakeService{})
 	m.nav = true
 	view := m.navView()
-	for _, label := range []string{"有效配置", "Web 状态", "备份校验"} {
+	for _, label := range []string{"有效配置", "Web 状态", "备份校验", "备份创建", "备份恢复"} {
 		if !strings.Contains(view, label) {
 			t.Fatalf("P3 nav label %q missing: %q", label, view)
+		}
+	}
+}
+
+func TestP4BackupCreateFlow(t *testing.T) {
+	fake := &fakeService{}
+	m := NewModel(fake)
+	m.screen = ScreenBackupCreate
+	m.backupCreate = newBackupCreateForm()
+	m.backupCreate.recipient.value = "0123456789ABCDEF"
+	m.backupCreate.recipient.cursor = len([]rune(m.backupCreate.recipient.value))
+	m.backupCreate.out.value = "/root/neca-p4.tar.gz.gpg"
+	m.backupCreate.out.cursor = len([]rune(m.backupCreate.out.value))
+	m.backupCreate.focus = 1
+
+	next, _ := m.handleBackupCreate("enter")
+	m = next.(Model)
+	if m.pending != actionBackupCreate {
+		t.Fatalf("create confirmation not opened: %v", m.pending)
+	}
+	if !strings.Contains(m.confirmView(), "/root/neca-p4.tar.gz.gpg") {
+		t.Fatalf("create confirmation misses output: %q", m.confirmView())
+	}
+	next, cmd := m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil || !m.busy {
+		t.Fatalf("create command not started: busy=%v cmd=%v", m.busy, cmd)
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if m.screen != ScreenBackupResult {
+		t.Fatalf("create did not open result: screen=%v err=%v", m.screen, m.backupResultErr)
+	}
+	if fake.backupCreateRecipient != "0123456789ABCDEF" || fake.backupCreateOut != "/root/neca-p4.tar.gz.gpg" {
+		t.Fatalf("create args not passed: recipient=%q out=%q", fake.backupCreateRecipient, fake.backupCreateOut)
+	}
+	view := m.backupResultView()
+	if !strings.Contains(view, "/root/neca-p4.tar.gz.gpg") || !strings.Contains(view, "sha256") {
+		t.Fatalf("create result missing summary: %q", view)
+	}
+}
+
+func TestP4BackupRestoreFlow(t *testing.T) {
+	fake := &fakeService{}
+	m := NewModel(fake)
+	m.screen = ScreenBackupRestore
+	m.backupRestore = newBackupRestoreForm()
+	m.backupRestore.archive.value = "/root/neca-p4.tar.gz.gpg"
+	m.backupRestore.archive.cursor = len([]rune(m.backupRestore.archive.value))
+	m.backupRestore.verify = &core.BackupVerifyResult{Files: 2, Bytes: 2048}
+	m.backupRestore.target.value = "/root/neca-restore-p4"
+	m.backupRestore.target.cursor = len([]rune(m.backupRestore.target.value))
+	m.backupRestore.focus = 1
+
+	next, _ := m.handleBackupRestore("enter")
+	m = next.(Model)
+	if m.pending != actionBackupRestore {
+		t.Fatalf("restore confirmation not opened: %v", m.pending)
+	}
+	if !strings.Contains(m.confirmView(), "/root/neca-restore-p4") {
+		t.Fatalf("restore confirmation misses target: %q", m.confirmView())
+	}
+	next, cmd := m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil || !m.busy {
+		t.Fatalf("restore command not started: busy=%v cmd=%v", m.busy, cmd)
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if m.screen != ScreenBackupResult {
+		t.Fatalf("restore did not open result: screen=%v err=%v", m.screen, m.backupResultErr)
+	}
+	if fake.backupRestoreArchive != "/root/neca-p4.tar.gz.gpg" || fake.backupRestoreOut != "/root/neca-restore-p4" {
+		t.Fatalf("restore args not passed: archive=%q out=%q", fake.backupRestoreArchive, fake.backupRestoreOut)
+	}
+	view := m.backupResultView()
+	if !strings.Contains(view, "/root/neca-restore-p4") || !strings.Contains(view, "2") {
+		t.Fatalf("restore result missing summary: %q", view)
+	}
+}
+
+func TestP4BackupRestoreRequiresVerificationAndAllowsOAndR(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.screen = ScreenBackupRestore
+	m.backupRestore = newBackupRestoreForm()
+	m.backupRestore.archive.value = "/root/neca-p4.tar.gz.gpg"
+	m.backupRestore.target.value = "/root/neca-restore-p4"
+	m.backupRestore.focus = 1
+	next, _ := m.handleBackupRestore("enter")
+	m = next.(Model)
+	if m.pending != actionNone || m.backupRestore.err == nil {
+		t.Fatalf("restore must require verification: pending=%v err=%v", m.pending, m.backupRestore.err)
+	}
+
+	m.backupRestore.verify = &core.BackupVerifyResult{Files: 1, Bytes: 1}
+	m.backupRestore.target.value = ""
+	m.backupRestore.target.cursor = 0
+	next, _ = m.handleBackupRestore("o")
+	m = next.(Model)
+	if m.backupRestore.target.value != "o" {
+		t.Fatalf("o must be typeable in target: %q", m.backupRestore.target.value)
+	}
+	next, _ = m.handleBackupRestore("r")
+	m = next.(Model)
+	if m.backupRestore.target.value != "or" {
+		t.Fatalf("r must be typeable in target: %q", m.backupRestore.target.value)
+	}
+}
+
+func TestP4BackupBusyDisablesQuit(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.busy = true
+	m.lastAction = actionBackupCreate
+	next, cmd := m.handleKey("ctrl+c")
+	m = next.(Model)
+	if cmd != nil || !m.busy {
+		t.Fatalf("backup busy must ignore Ctrl+C: busy=%v cmd=%v", m.busy, cmd)
+	}
+	if m.footerHint() != tuiText("app.backup_working_ctrl_c_disabled") {
+		t.Fatalf("backup busy footer missing disabled notice: %q", m.footerHint())
+	}
+}
+
+func TestP4NavLabels(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.nav = true
+	view := m.navView()
+	for _, label := range []string{"备份创建", "备份恢复"} {
+		if !strings.Contains(view, label) {
+			t.Fatalf("P4 nav label %q missing: %q", label, view)
 		}
 	}
 }
@@ -1128,7 +1285,7 @@ func TestAboutViewAndSettingsNavigation(t *testing.T) {
 		t.Fatal("settings group should reopen")
 	}
 	m.nav = true
-	m.navIndex = 14
+	m.navIndex = len(m.navRows()) - 1
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil {
@@ -1223,26 +1380,38 @@ func TestF1NavFromUpdateAndAboutFullPath(t *testing.T) {
 	m.height = 30
 	next, _ := m.handleKey("f1")
 	m = next.(Model)
-	for i := 0; i < 14; i++ {
+	aboutIndex, updateIndex := -1, -1
+	for i, row := range m.navRows() {
+		switch row.target {
+		case ScreenAbout:
+			aboutIndex = i
+		case ScreenUpdate:
+			updateIndex = i
+		}
+	}
+	if aboutIndex < 0 || updateIndex < 0 {
+		t.Fatalf("missing nav targets: about=%d update=%d rows=%+v", aboutIndex, updateIndex, m.navRows())
+	}
+	for i := 0; i < aboutIndex; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil || m.nav {
-		t.Fatalf("fourteen downs from update should open about: screen=%v about=%v cmd=%v nav=%v", m.screen, m.about, cmd, m.nav)
+		t.Fatalf("navigation to about failed: screen=%v about=%v cmd=%v nav=%v", m.screen, m.about, cmd, m.nav)
 	}
 
 	next, _ = m.handleKey("f1")
 	m = next.(Model)
-	for i := 0; i < 13; i++ {
+	for i := 0; i < updateIndex; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}
 	next, _ = m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenUpdate || m.nav {
-		t.Fatalf("thirteen downs from about should open update: screen=%v nav=%v", m.screen, m.nav)
+		t.Fatalf("navigation to update failed: screen=%v nav=%v", m.screen, m.nav)
 	}
 }
 

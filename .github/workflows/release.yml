@@ -13,8 +13,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  i18n:
+    name: i18n-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check translation coverage against zh-CN
+        run: python3 scripts/check-i18n.py
+
   preflight:
     name: release-preflight
+    needs: i18n
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -116,7 +116,14 @@ func safeGPGOutput(out []byte) string {
 	if len(lines) > 4 {
 		lines = lines[len(lines)-4:]
 	}
-	return strings.Join(lines, " | ")
+	normalized := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.Join(strings.Fields(line), " ")
+		if line != "" {
+			normalized = append(normalized, line)
+		}
+	}
+	return strings.Join(normalized, " | ")
 }
 
 // EnsureSignatureVerifier 在编译期确认 GPGVerifier 实现接口。

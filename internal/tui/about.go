@@ -94,20 +94,20 @@ func collectAboutInfo() aboutInfo {
 	}
 	dockerPath, dockerErr := exec.LookPath("docker")
 	if dockerErr != nil {
-		info.DockerNote = "Docker 不可用，容器部件未探测"
+		info.DockerNote = tuiText("about.docker_unavailable_container_components_not_probed")
 		for _, item := range containers {
 			info.Components = append(info.Components, aboutComponent{
-				Name: item.name, Container: true, Note: "Docker 不可用",
+				Name: item.name, Container: true, Note: tuiText("about.docker_unavailable"),
 			})
 		}
 		return info
 	}
 	running, err := runningContainers(dockerPath)
 	if err != nil {
-		info.DockerNote = "Docker 守护进程不可用，容器部件未探测"
+		info.DockerNote = tuiText("about.docker_daemon_unavailable_container_components_not_pro")
 		for _, item := range containers {
 			info.Components = append(info.Components, aboutComponent{
-				Name: item.name, Container: true, Note: "Docker 不可用",
+				Name: item.name, Container: true, Note: tuiText("about.docker_unavailable"),
 			})
 		}
 		return info
@@ -116,7 +116,7 @@ func collectAboutInfo() aboutInfo {
 	for _, item := range containers {
 		component := aboutComponent{Name: item.name, Container: true}
 		if _, ok := running[item.container]; !ok {
-			component.Note = "容器未运行"
+			component.Note = tuiText("about.container_not_running")
 			info.Components = append(info.Components, component)
 			continue
 		}
@@ -138,11 +138,11 @@ func probeExecutable(path string, args ...string) (bool, string, string) {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, path, args...).CombinedOutput()
 	if err != nil {
-		return true, "版本读取失败", "命令执行失败"
+		return true, tuiText("about.version_read_failed"), tuiText("about.command_execution_failed")
 	}
 	version := firstOutputLine(out)
 	if version == "" {
-		return true, "", "已安装，无版本输出"
+		return true, "", tuiText("about.installed_no_version_output")
 	}
 	return true, version, ""
 }
@@ -169,11 +169,11 @@ func probeDockerExec(dockerPath, container, binary string) (bool, string, string
 	defer cancel()
 	out, err := exec.CommandContext(ctx, dockerPath, "exec", container, binary, "--version").CombinedOutput()
 	if err != nil {
-		return false, "版本读取失败", "容器内未安装或无法读取"
+		return false, tuiText("about.version_read_failed"), tuiText("about.not_installed_or_unreadable_in_container")
 	}
 	version := firstOutputLine(out)
 	if version == "" {
-		return true, "", "容器内无版本输出"
+		return true, "", tuiText("about.no_version_output_in_container")
 	}
 	return true, version, ""
 }
@@ -193,25 +193,25 @@ func firstOutputLine(out []byte) string {
 
 func (c aboutComponent) status() string {
 	if c.Installed {
-		return "已安装"
+		return tuiText("about.installed")
 	}
 	if c.Container {
-		return "未检测"
+		return tuiText("about.not_detected")
 	}
-	return "未安装"
+	return tuiText("about.not_installed")
 }
 
 func (a *aboutModel) view(width, height int) string {
 	if width < 24 || height < 8 {
-		return "关于窗口尺寸不足\n"
+		return tuiText("about.about_window_too_small")
 	}
 	var b strings.Builder
-	b.WriteString("关于 neca\n\n")
+	b.WriteString(tuiText("about.about_neca"))
 	if a.loading {
-		b.WriteString("正在读取部件信息…\n")
+		b.WriteString(tuiText("about.reading_component_information"))
 		return b.String()
 	}
-	b.WriteString("部件              安装      版本 / 状态\n")
+	b.WriteString(tuiText("about.component_installed_version_status"))
 	nameWidth, statusWidth := 14, 6
 	for _, c := range a.info.Components {
 		version := c.Version
@@ -224,8 +224,8 @@ func (a *aboutModel) view(width, height int) string {
 		line := pad(c.Name, nameWidth) + " " + pad(c.status(), statusWidth) + " " + version
 		b.WriteString("  " + cut(line, width-2) + "\n")
 	}
-	b.WriteString("\n仓库地址  " + necaRepositoryURL + "\n")
-	b.WriteString("说明      容器部件通过 Docker 探测；未运行时显示未检测。\n")
+	b.WriteString(tuiText("about.repository") + necaRepositoryURL + "\n")
+	b.WriteString(tuiText("about.note_container_components_are_probed_through_docker_no"))
 	if a.info.DockerNote != "" {
 		b.WriteString("          " + cut(a.info.DockerNote, width-12) + "\n")
 	}

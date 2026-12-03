@@ -23,7 +23,7 @@ type Env struct {
 	Actor     string // v2 操作者；空值回退到操作系统用户
 	Target    string // v2 操作对象（资产/租户）；空值回退到证书 CN
 
-	Stdin  io.Reader // 交互向导输入
+	Stdin  io.Reader // 交互命令输入
 	Stdout io.Writer // 正常输出
 	Stderr io.Writer // 错误与告警
 	Args   []string  // 子命令之后的参数（不含子命令名）
@@ -73,6 +73,7 @@ const (
 // 不改变现有命令行为。
 type Command struct {
 	Name         string           // 子命令名，例如 "list"
+	Interactive  bool             // 交互命令必须直接使用真实 TTY，不能走输出缓冲
 	Aliases      []string         // 兼容别名；不得与任何命令名/别名冲突
 	Summary      string           // 帮助列表里的一句话说明（默认语言）
 	SummaryKey   string           // 可选 i18n key；内置命令由注册表设置

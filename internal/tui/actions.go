@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/hyhdsl/neca/internal/core"
@@ -34,62 +33,77 @@ func (m Model) selectedCN() string {
 	return m.result.Certs[m.selected].CN
 }
 
-func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
-	switch key {
-	case "esc":
-		m.pending = actionNone
-		m.ynInput = ""
-		m.ynErr = false
-	case "backspace":
-		m.ynInput = ""
-		m.ynErr = false
-	case "enter":
-		value := strings.ToLower(strings.TrimSpace(m.ynInput))
-		if value == "" || value == "n" {
-			m.pending = actionNone
-			m.ynInput = ""
-			m.ynErr = false
-			return m, nil
-		}
-		if value != "y" {
-			m.ynErr = true
-			return m, nil
-		}
-		action := m.pending
-		if action == actionDiscardIssue {
-			m.pending = actionNone
-			m.ynInput = ""
-			m.ynErr = false
-			m.issue = nil
-			m.screen = ScreenHome
-			m.nav = true
-			m.navIndex = 0
-			return m, nil
-		}
-		cn := m.selectedCN()
-		if action == actionNone || cn == "" {
-			m.pending = actionNone
-			return m, nil
-		}
-		m.pending = actionNone
-		m.ynInput = ""
-		m.ynErr = false
-		m.busy = true
-		return m, m.actionCmd(action, cn)
-	default:
-		if utf8.RuneCountInString(key) == 1 {
-			m.ynInput = key
-			m.ynErr = false
-		}
+// beginAction 打开危险操作确认框，默认停在“否”。
+func (m *Model) beginAction(action pendingAction) {
+	m.pending = action
+	m.confirmFocus = confirmNo
+}
+
+// actionConfirmDialog 构建当前危险操作的确认框；正文按操作类型生成。
+func (m Model) actionConfirmDialog() yesNoDialog {
+	body := []string{}
+	if m.hasSelection() {
+		c := m.result.Certs[m.selected]
+		body = append(body, tuiText("actions.target_cn")+clean(c.CN), tuiText("actions.serial")+clean(c.Serial), "")
 	}
-	return m, nil
+	switch m.pending {
+	case actionDiscardIssue:
+		body = append(body, tuiText("actions.the_issue_form_has_unsaved_content_discard_it_before_o"), "")
+	case actionRevoke:
+		body = append(body, tuiText("actions.this_revokes_the_certificate_and_updates_the_crl_conne"), tuiText("actions.this_operation_cannot_be_undone_in_this_tui"), "")
+	case actionTrash:
+		body = append(body, tuiText("actions.this_moves_the_certificate_and_related_files_to_the_tr"), tuiText("actions.not_physically_deleted_this_initial_tui_does_not_provi"), "")
+	}
+	return yesNoDialog{
+		Title:    actionLabel(m.pending),
+		Body:     body,
+		YesLabel: tuiText("actions.continue"),
+		NoLabel:  tuiText("actions.cancel"),
+		Focus:    m.confirmFocus,
+	}
+}
+
+// resetActionConfirm 关闭确认框，不执行操作。
+func (m *Model) resetActionConfirm() {
+	m.pending = actionNone
+	m.confirmFocus = confirmNo
+}
+
+func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
+	dialog := m.actionConfirmDialog()
+	decision := dialog.HandleKey(key)
+	m.confirmFocus = dialog.Focus
+	if decision == confirmCanceled {
+		m.resetActionConfirm()
+		return m, nil
+	}
+	if decision != confirmAccepted {
+		return m, nil
+	}
+	action := m.pending
+	if action == actionDiscardIssue {
+		m.resetActionConfirm()
+		m.issue = nil
+		m.screen = ScreenHome
+		m.nav = true
+		m.navIndex = 0
+		return m, nil
+	}
+	cn := m.selectedCN()
+	if action == actionNone || cn == "" {
+		m.resetActionConfirm()
+		return m, nil
+	}
+	m.resetActionConfirm()
+	m.busy = true
+	return m, m.actionCmd(action, cn)
 }
 
 func (m Model) actionCmd(action pendingAction, cn string) tea.Cmd {
 	service := m.service
 	return func() tea.Msg {
 		if service == nil {
-			return actionDoneMsg{action: action, err: fmt.Errorf("TUI 服务未初始化")}
+			return actionDoneMsg{action: action, err: fmt.Errorf("%s", tuiText("actions.tui_service_not_initialized"))}
 		}
 		switch action {
 		case actionRevoke:
@@ -99,7 +113,7 @@ func (m Model) actionCmd(action pendingAction, cn string) tea.Cmd {
 			result, err := service.Trash(context.Background(), cn)
 			return actionDoneMsg{action: action, result: result, err: err}
 		default:
-			return actionDoneMsg{action: action, err: fmt.Errorf("未知操作")}
+			return actionDoneMsg{action: action, err: fmt.Errorf("%s", tuiText("actions.unknown_operation"))}
 		}
 	}
 }
@@ -117,63 +131,54 @@ func (m Model) handleResult(key string) (tea.Model, tea.Cmd) {
 func actionLabel(action pendingAction) string {
 	switch action {
 	case actionRevoke:
-		return "吊销证书"
+		return tuiText("actions.revoke_certificate")
 	case actionTrash:
-		return "移入回收站"
+		return tuiText("actions.move_to_trash")
 	case actionIssue:
-		return "签发证书"
+		return tuiText("actions.issue_certificate")
 	case actionDiscardIssue:
-		return "放弃未提交内容"
+		return tuiText("actions.discard_unsaved_content")
 	default:
-		return "操作"
+		return tuiText("actions.operation")
 	}
 }
 
 func (m Model) confirmView() string {
-	var b strings.Builder
-	b.WriteString(actionLabel(m.pending) + "\n\n")
-	if m.hasSelection() {
-		c := m.result.Certs[m.selected]
-		fmt.Fprintf(&b, "目标 CN:  %s\n", clean(c.CN))
-		fmt.Fprintf(&b, "序列号:   %s\n\n", clean(c.Serial))
+	width := m.width - 4
+	if width < 24 {
+		width = 24
 	}
-	if m.pending == actionDiscardIssue {
-		b.WriteString("当前签发表单有未提交内容。确认放弃后才会打开快速导航。\n\n")
-	} else if m.pending == actionRevoke {
-		b.WriteString("此操作将吊销证书并更新 CRL。已连接客户端可能在下次重载后断开。\n")
-		b.WriteString("该操作不可通过本 TUI 撤销。\n\n")
-	} else {
-		b.WriteString("此操作将把证书及关联文件移入回收站，并更新 CRL。\n")
-		b.WriteString("不会物理删除；首期 TUI 不提供恢复/彻底删除。\n\n")
-	}
-	fmt.Fprintf(&b, "确认执行？输入 Y 或 N：%s\n", m.ynInput)
-	if m.ynErr {
-		b.WriteString("请输入 Y 或 N；未执行任何操作。\n")
-	}
-	return b.String()
+	return strings.Join(m.actionConfirmDialog().Render(width), "\n")
 }
 
 func (m Model) busyView() string {
-	return actionLabel(m.lastAction) + "\n\n正在执行，请稍候…\n"
+	return actionLabel(m.lastAction) + tuiText("actions.working_please_wait")
 }
 
 func (m Model) resultView() string {
 	var b strings.Builder
+	width := m.width - 4
+	if width < 24 {
+		width = 24
+	}
 	b.WriteString(actionLabel(m.lastAction) + "\n\n")
 	if m.actionErr != nil {
-		b.WriteString("[ERR] " + cleanErr(m.actionErr) + "\n")
+		b.WriteString(strings.Join(eventLines("[ERROR] "+cleanErr(m.actionErr), width), "\n"))
+		b.WriteString("\n")
 		return b.String()
 	}
-	b.WriteString("[OK] 操作完成\n")
+	b.WriteString(strings.Join(eventLines(tuiText("actions.operation_complete"), width), "\n"))
+	b.WriteString("\n")
 	if m.actionResult != nil {
 		if m.actionResult.CN != "" {
 			fmt.Fprintf(&b, "CN:      %s\n", clean(m.actionResult.CN))
 		}
 		if m.actionResult.Serial != "" {
-			fmt.Fprintf(&b, "序列号:  %s\n", clean(m.actionResult.Serial))
+			fmt.Fprintf(&b, tuiText("actions.serial_2"), clean(m.actionResult.Serial))
 		}
 		for _, warning := range m.actionResult.Warnings {
-			fmt.Fprintf(&b, "[!] %s\n", clean(warning))
+			b.WriteString(strings.Join(eventLines("[WARN] "+clean(warning), width), "\n"))
+			b.WriteString("\n")
 		}
 	}
 	return b.String()

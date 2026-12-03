@@ -71,6 +71,7 @@ type issueForm struct {
 	p12Backup        string
 	err              string
 	reissue          bool
+	packageMode      bool
 }
 
 func newIssueForm() *issueForm {
@@ -378,7 +379,7 @@ func (m Model) handleIssue(key string) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.moveIssueFocus(1)
 	case "enter":
-		if m.issue.reissue && m.issue.focus == issueFieldCN {
+		if (m.issue.reissue || m.issue.packageMode) && m.issue.focus == issueFieldCN {
 			return m, nil
 		}
 		if m.issue.focus == issueFieldReview {
@@ -402,7 +403,15 @@ func (m Model) moveIssueFocus(delta int) {
 	for next < 0 {
 		next += issueFieldCount
 	}
-	m.issue.focus = next % issueFieldCount
+	next %= issueFieldCount
+	if m.issue.packageMode && next == issueFieldDays {
+		next += delta
+		for next < 0 {
+			next += issueFieldCount
+		}
+		next %= issueFieldCount
+	}
+	m.issue.focus = next
 	m.issue.clampCursor()
 }
 
@@ -513,6 +522,9 @@ func (m Model) handleIssueReview(key string) (tea.Model, tea.Cmd) {
 		if m.issue.reissue {
 			m.lastAction = actionReissue
 		}
+		if m.issue.packageMode {
+			m.lastAction = actionPackage
+		}
 		m.busy = true
 		return m, m.issueCmd(in)
 	}
@@ -522,13 +534,21 @@ func (m Model) handleIssueReview(key string) (tea.Model, tea.Cmd) {
 func (m Model) issueCmd(in IssueInput) tea.Cmd {
 	service := m.service
 	reissue := m.issue != nil && m.issue.reissue
+	packageMode := m.issue != nil && m.issue.packageMode
 	return func() tea.Msg {
 		action := actionIssue
 		if reissue {
 			action = actionReissue
 		}
+		if packageMode {
+			action = actionPackage
+		}
 		if service == nil {
 			return actionDoneMsg{action: action, err: fmt.Errorf("%s", tuiText("actions.tui_service_not_initialized"))}
+		}
+		if packageMode {
+			result, err := service.Package(context.Background(), in)
+			return actionDoneMsg{action: action, result: result, err: err}
 		}
 		if reissue {
 			result, err := service.Reissue(context.Background(), in)
@@ -544,6 +564,9 @@ func (m Model) issueView() string {
 	title := tuiText("actions.issue_certificate")
 	if m.issue != nil && m.issue.reissue {
 		title = tuiText("actions.reissue_certificate")
+	}
+	if m.issue != nil && m.issue.packageMode {
+		title = tuiText("actions.package_certificate")
 	}
 	b.WriteString(m.header(title))
 	if m.issue == nil {
@@ -572,7 +595,9 @@ func (m Model) issueView() string {
 		b.WriteString(labelCell + " " + box + "\n")
 	}
 	writeField(issueFieldCN, "CN", m.issue.cn)
-	writeField(issueFieldDays, tuiText("issue.validity"), m.issue.days)
+	if !m.issue.packageMode {
+		writeField(issueFieldDays, tuiText("issue.validity"), m.issue.days)
+	}
 	platformFocused := m.issue.focus == issueFieldPlatforms
 	platformMarker := " "
 	if platformFocused {
@@ -737,17 +762,21 @@ func (f *issueForm) valueView(value string, index, width int) string {
 
 func (m Model) issueReviewView() string {
 	var b strings.Builder
-	if m.issue != nil && m.issue.reissue {
+	if m.issue != nil && m.issue.packageMode {
+		b.WriteString(tuiText("issue.package_review"))
+	} else if m.issue != nil && m.issue.reissue {
 		b.WriteString(tuiText("issue.reissue_review"))
 	} else {
 		b.WriteString(tuiText("issue.issue_review"))
 	}
 	in := m.issue.input()
 	fmt.Fprintf(&b, "CN:        %s\n", clean(in.CN))
-	if in.Days > 0 {
-		fmt.Fprintf(&b, tuiText("issue.validity_days"), in.Days)
-	} else {
-		b.WriteString(tuiText("issue.validity_configured_default"))
+	if !m.issue.packageMode {
+		if in.Days > 0 {
+			fmt.Fprintf(&b, tuiText("issue.validity_days"), in.Days)
+		} else {
+			b.WriteString(tuiText("issue.validity_configured_default"))
+		}
 	}
 	if len(in.Platforms) > 0 {
 		fmt.Fprintf(&b, tuiText("issue.platforms"), clean(strings.Join(in.Platforms, ", ")))

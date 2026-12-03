@@ -34,6 +34,12 @@ type fakeService struct {
 	unrevoked  string
 	restored   string
 	reissued   string
+	packaged   string
+	deleted    string
+	purge      bool
+	cleaned    int
+	cleanAll   bool
+	downloads  []core.DownloadEntry
 	status     *P0Status
 	statusErr  error
 }
@@ -96,6 +102,26 @@ func (f *fakeService) Restore(_ context.Context, id string) (*core.CertificateRe
 func (f *fakeService) Reissue(_ context.Context, in IssueInput) (*core.CertificateResult, error) {
 	f.reissued = in.CN
 	return &core.CertificateResult{CN: in.CN, Serial: "REISSUED"}, nil
+}
+
+func (f *fakeService) Package(_ context.Context, in IssueInput) (*core.CertificateResult, error) {
+	f.packaged = in.CN
+	return &core.CertificateResult{CN: in.CN, Serial: "PACKAGED"}, nil
+}
+
+func (f *fakeService) Downloads(context.Context) ([]core.DownloadEntry, error) {
+	return f.downloads, nil
+}
+
+func (f *fakeService) CleanDownloads(_ context.Context, all bool) (int, error) {
+	f.cleanAll = all
+	return f.cleaned, nil
+}
+
+func (f *fakeService) Delete(_ context.Context, cn string, purge bool) (*core.CertificateResult, error) {
+	f.deleted = cn
+	f.purge = purge
+	return &core.CertificateResult{CN: cn}, nil
 }
 
 func (f *fakeService) SetLanguage(lang string) error {
@@ -228,6 +254,130 @@ func TestP0ReadOnlyScreens(t *testing.T) {
 	m.about = &aboutModel{loading: false, info: aboutInfo{Status: fake.status}}
 	if got := m.View().Content; !strings.Contains(got, strings.TrimSpace(tuiText("about.runtime_status"))) || !strings.Contains(got, "creds") || !strings.Contains(got, "2.0 KB") {
 		t.Fatalf("about status missing content: %q", got)
+	}
+}
+
+func TestPackageFromDetail(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{Certs: []core.CertInfo{{CN: "alice", Status: "有效", Serial: "A1", Platforms: "windows,linux"}}}}
+	m := NewModel(fake)
+	m.loading = false
+	m.result = fake.result
+	m.screen = ScreenDetail
+	m.selected = 0
+	next, _ := m.handleKey("p")
+	m = next.(Model)
+	if m.screen != ScreenIssue || m.issue == nil || !m.issue.packageMode || m.issue.cn != "alice" {
+		t.Fatalf("package form not opened: screen=%v issue=%+v", m.screen, m.issue)
+	}
+	if len(m.issue.platforms) != 2 {
+		t.Fatalf("package platforms not prefilled: %v", m.issue.platforms)
+	}
+	next, cmd := m.handleIssueReview("enter")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("package command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.packaged != "alice" || m.lastAction != actionPackage {
+		t.Fatalf("package not executed: fake=%q action=%v", fake.packaged, m.lastAction)
+	}
+}
+
+func TestDownloadsCleanConfirmation(t *testing.T) {
+	fake := &fakeService{cleaned: 2, downloads: []core.DownloadEntry{{CN: "alice", Path: "/tmp/alice.zip"}}}
+	m := NewModel(fake)
+	m.screen = ScreenDownloads
+	m.downloads = fake.downloads
+	next, _ := m.handleKey("x")
+	m = next.(Model)
+	if m.pending != actionCleanExpired {
+		t.Fatalf("x did not open expired-clean confirmation: %v", m.pending)
+	}
+	next, cmd := m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("clean command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.cleaned != 2 || fake.cleanAll || m.downloadsNotice == "" {
+		t.Fatalf("clean not executed: cleaned=%d all=%v notice=%q", fake.cleaned, fake.cleanAll, m.downloadsNotice)
+	}
+	if m.screen != ScreenDownloads {
+		t.Fatalf("clean should stay on downloads screen: %v", m.screen)
+	}
+}
+
+func TestDeleteRequiresExactCN(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{Certs: []core.CertInfo{{CN: "alice", Status: "有效", Serial: "A1"}}}}
+	m := NewModel(fake)
+	m.loading = false
+	m.result = fake.result
+	m.screen = ScreenDetail
+	m.selected = 0
+	next, _ := m.handleKey("d")
+	m = next.(Model)
+	if m.screen != ScreenDeleteConfirm || m.deleteTarget != "alice" || m.deletePurge {
+		t.Fatalf("delete confirmation not opened: screen=%v target=%q purge=%v", m.screen, m.deleteTarget, m.deletePurge)
+	}
+	m.deleteInput = "wrong"
+	next, cmd := m.handleDeleteConfirm("enter")
+	m = next.(Model)
+	if cmd != nil || fake.deleted != "" || m.deleteErr == nil {
+		t.Fatalf("mismatched CN must not delete: cmd=%v deleted=%q err=%v", cmd, fake.deleted, m.deleteErr)
+	}
+	m.deleteInput = "alice"
+	next, cmd = m.handleDeleteConfirm("enter")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("matched CN did not issue delete")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.deleted != "alice" || fake.purge || m.lastAction != actionDelete {
+		t.Fatalf("delete not executed: deleted=%q purge=%v action=%v", fake.deleted, fake.purge, m.lastAction)
+	}
+}
+
+func TestPurgeFromDetail(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{Certs: []core.CertInfo{{CN: "alice", Status: "已吊销", Serial: "A1"}}}}
+	m := NewModel(fake)
+	m.loading = false
+	m.result = fake.result
+	m.screen = ScreenDetail
+	m.selected = 0
+	next, _ := m.handleKey("D")
+	m = next.(Model)
+	if !m.deletePurge || m.deleteTarget != "alice" {
+		t.Fatalf("purge confirmation not opened: purge=%v target=%q", m.deletePurge, m.deleteTarget)
+	}
+	m.deleteInput = "alice"
+	next, cmd := m.handleDeleteConfirm("enter")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("purge command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.deleted != "alice" || !fake.purge || m.lastAction != actionPurge {
+		t.Fatalf("purge not executed: deleted=%q purge=%v action=%v", fake.deleted, fake.purge, m.lastAction)
+	}
+}
+
+func TestPackageFormSkipsValidity(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.screen = ScreenDetail
+	m.issue = newIssueForm()
+	m.issue.packageMode = true
+	m.issue.cn = "alice"
+	m.moveIssueFocus(1)
+	if m.issue.focus != issueFieldPlatforms {
+		t.Fatalf("package form should skip validity: focus=%d", m.issue.focus)
+	}
+	m.moveIssueFocus(-1)
+	if m.issue.focus != issueFieldCN {
+		t.Fatalf("package form should skip validity backwards: focus=%d", m.issue.focus)
 	}
 }
 
@@ -807,7 +957,7 @@ func TestAboutViewAndSettingsNavigation(t *testing.T) {
 	if !strings.Contains(m.navView(), "设置") || !strings.Contains(m.navView(), "更新软件") || !strings.Contains(m.navView(), "关于") {
 		t.Fatalf("settings navigation entries missing: %q", m.navView())
 	}
-	m.navIndex = 7
+	m.navIndex = 8
 	next, _ = m.handleKey("enter")
 	m = next.(Model)
 	if m.navSettingsOpen {
@@ -819,7 +969,7 @@ func TestAboutViewAndSettingsNavigation(t *testing.T) {
 		t.Fatal("settings group should reopen")
 	}
 	m.nav = true
-	m.navIndex = 10
+	m.navIndex = 11
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil {
@@ -914,26 +1064,26 @@ func TestF1NavFromUpdateAndAboutFullPath(t *testing.T) {
 	m.height = 30
 	next, _ := m.handleKey("f1")
 	m = next.(Model)
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 11; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil || m.nav {
-		t.Fatalf("ten downs from update should open about: screen=%v about=%v cmd=%v nav=%v", m.screen, m.about, cmd, m.nav)
+		t.Fatalf("eleven downs from update should open about: screen=%v about=%v cmd=%v nav=%v", m.screen, m.about, cmd, m.nav)
 	}
 
 	next, _ = m.handleKey("f1")
 	m = next.(Model)
-	for i := 0; i < 9; i++ {
+	for i := 0; i < 10; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}
 	next, _ = m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenUpdate || m.nav {
-		t.Fatalf("nine downs from about should open update: screen=%v nav=%v", m.screen, m.nav)
+		t.Fatalf("ten downs from about should open update: screen=%v nav=%v", m.screen, m.nav)
 	}
 }
 

@@ -20,6 +20,11 @@ const (
 	actionRestoreTrash
 	actionIssue
 	actionReissue
+	actionPackage
+	actionCleanExpired
+	actionCleanAll
+	actionDelete
+	actionPurge
 	actionDiscardIssue
 )
 
@@ -45,7 +50,9 @@ func (m *Model) beginAction(action pendingAction) {
 // actionConfirmDialog 构建当前危险操作的确认框；正文按操作类型生成。
 func (m Model) actionConfirmDialog() yesNoDialog {
 	body := []string{}
-	if m.pending == actionRestoreTrash {
+	if m.pending == actionCleanExpired || m.pending == actionCleanAll {
+		// downloads 清理与当前证书无关，不显示选中证书目标。
+	} else if m.pending == actionRestoreTrash {
 		body = append(body, tuiText("actions.target_cn")+clean(m.pendingTrashCN), "")
 	} else if m.hasSelection() {
 		c := m.result.Certs[m.selected]
@@ -62,6 +69,10 @@ func (m Model) actionConfirmDialog() yesNoDialog {
 		body = append(body, tuiText("actions.this_moves_the_certificate_and_related_files_to_the_tr"), tuiText("actions.not_physically_deleted_this_initial_tui_does_not_provi"), "")
 	case actionRestoreTrash:
 		body = append(body, tuiText("actions.this_restores_the_trash_entry_and_related_files"), "")
+	case actionCleanExpired:
+		body = append(body, fmt.Sprintf(tuiText("downloads.clean_expired_body"), len(m.downloads)), "")
+	case actionCleanAll:
+		body = append(body, fmt.Sprintf(tuiText("downloads.clean_all_body"), len(m.downloads)), tuiText("actions.this_operation_cannot_be_undone_in_this_tui"), "")
 	}
 	return yesNoDialog{
 		Title:    actionLabel(m.pending),
@@ -105,7 +116,8 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 	if action == actionRestoreTrash {
 		cn = m.pendingTrashCN
 	}
-	if action == actionNone || cn == "" {
+	noCN := action == actionCleanExpired || action == actionCleanAll
+	if action == actionNone || (cn == "" && !noCN) {
 		m.resetActionConfirm()
 		return m, nil
 	}
@@ -133,6 +145,12 @@ func (m Model) actionCmd(action pendingAction, cn, trashID string) tea.Cmd {
 		case actionRestoreTrash:
 			result, err := service.Restore(context.Background(), trashID)
 			return actionDoneMsg{action: action, result: result, err: err}
+		case actionCleanExpired:
+			removed, err := service.CleanDownloads(context.Background(), false)
+			return downloadsCleanedMsg{removed: removed, err: err}
+		case actionCleanAll:
+			removed, err := service.CleanDownloads(context.Background(), true)
+			return downloadsCleanedMsg{all: true, removed: removed, err: err}
 		default:
 			return actionDoneMsg{action: action, err: fmt.Errorf("%s", tuiText("actions.unknown_operation"))}
 		}
@@ -163,6 +181,16 @@ func actionLabel(action pendingAction) string {
 		return tuiText("actions.issue_certificate")
 	case actionReissue:
 		return tuiText("actions.reissue_certificate")
+	case actionPackage:
+		return tuiText("actions.package_certificate")
+	case actionCleanExpired:
+		return tuiText("downloads.clean_expired")
+	case actionCleanAll:
+		return tuiText("downloads.clean_all")
+	case actionDelete:
+		return tuiText("actions.delete_certificate")
+	case actionPurge:
+		return tuiText("actions.purge_certificate")
 	case actionDiscardIssue:
 		return tuiText("actions.discard_unsaved_content")
 	default:

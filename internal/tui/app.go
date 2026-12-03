@@ -22,6 +22,8 @@ const (
 	ScreenExpiring
 	ScreenVerify
 	ScreenTrash
+	ScreenDownloads
+	ScreenDeleteConfirm
 	ScreenResult
 	ScreenIssue
 	ScreenIssueReview
@@ -50,6 +52,24 @@ type verifyLoadedMsg struct {
 type trashLoadedMsg struct {
 	entries []core.TrashEntry
 	err     error
+}
+
+type downloadsLoadedMsg struct {
+	entries []core.DownloadEntry
+	err     error
+}
+
+type downloadsCleanedMsg struct {
+	all     bool
+	removed int
+	err     error
+}
+
+type deleteDoneMsg struct {
+	cn     string
+	purge  bool
+	result *core.CertificateResult
+	err    error
 }
 
 type navRow struct {
@@ -86,6 +106,17 @@ type Model struct {
 	trashErr      error
 	trashSelected int
 	trashOffset   int
+
+	downloads         []core.DownloadEntry
+	downloadsLoading  bool
+	downloadsErr      error
+	downloadsSelected int
+	downloadsNotice   string
+
+	deleteTarget string
+	deletePurge  bool
+	deleteInput  string
+	deleteErr    error
 
 	selected   int
 	listOffset int
@@ -218,6 +249,41 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.trashErr = msg.err
 		m.clampTrashSelected()
 		return m, nil
+	case downloadsLoadedMsg:
+		m.downloadsLoading = false
+		m.downloads = msg.entries
+		m.downloadsErr = msg.err
+		if len(m.downloads) == 0 {
+			m.downloadsSelected = 0
+		} else if m.downloadsSelected >= len(m.downloads) {
+			m.downloadsSelected = len(m.downloads) - 1
+		}
+		return m, nil
+	case downloadsCleanedMsg:
+		m.busy = false
+		if msg.err != nil {
+			m.downloadsNotice = clean(msg.err.Error())
+		} else {
+			m.downloadsNotice = fmt.Sprintf(tuiText("downloads.removed"), msg.removed)
+		}
+		m.screen = ScreenDownloads
+		m.downloadsLoading = true
+		return m, loadDownloadsCmd(m.service)
+	case deleteDoneMsg:
+		m.busy = false
+		if msg.err != nil {
+			m.deleteErr = msg.err
+			return m, nil
+		}
+		if msg.purge {
+			m.lastAction = actionPurge
+		} else {
+			m.lastAction = actionDelete
+		}
+		m.actionResult = msg.result
+		m.actionErr = nil
+		m.screen = ScreenResult
+		return m, loadCmd(m.service)
 	case actionDoneMsg:
 		m.busy = false
 		m.lastAction = msg.action
@@ -280,6 +346,12 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.screen == ScreenTrash {
 		return m.handleTrash(key)
+	}
+	if m.screen == ScreenDownloads {
+		return m.handleDownloads(key)
+	}
+	if m.screen == ScreenDeleteConfirm {
+		return m.handleDeleteConfirm(key)
 	}
 	if m.screen == ScreenIssue {
 		return m.handleIssue(key)
@@ -391,6 +463,23 @@ func (m Model) handleDetail(key string) (tea.Model, tea.Cmd) {
 			m.issue.reissue = true
 			m.issue.cn = m.result.Certs[m.selected].CN
 			m.screen = ScreenIssue
+		}
+	case "p":
+		if m.hasSelection() {
+			c := m.result.Certs[m.selected]
+			m.issue = newIssueForm()
+			m.issue.packageMode = true
+			m.issue.cn = c.CN
+			m.issue.platforms = platformsFromSummary(c.Platforms)
+			m.screen = ScreenIssue
+		}
+	case "d":
+		if m.hasSelection() {
+			m.beginDelete(m.result.Certs[m.selected].CN, false)
+		}
+	case "D":
+		if m.hasSelection() {
+			m.beginDelete(m.result.Certs[m.selected].CN, true)
 		}
 	}
 	return m, nil
@@ -585,6 +674,7 @@ func (m *Model) navRows() []navRow {
 		rows = append(rows, navRow{label: tuiText("app.expiring"), depth: 1, target: ScreenExpiring})
 		rows = append(rows, navRow{label: tuiText("app.verify"), depth: 1, target: ScreenVerify})
 		rows = append(rows, navRow{label: tuiText("app.trash"), depth: 1, target: ScreenTrash})
+		rows = append(rows, navRow{label: tuiText("app.downloads"), depth: 1, target: ScreenDownloads})
 		rows = append(rows, navRow{label: tuiText("actions.issue_certificate"), depth: 1, target: ScreenIssue})
 	}
 	rows = append(rows, navRow{label: tuiText("app.settings"), depth: 0, parent: true, id: "settings"})
@@ -665,6 +755,11 @@ func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
 				m.trashLoading = true
 				m.trashErr = nil
 				return m, loadTrashCmd(m.service)
+			case ScreenDownloads:
+				m.downloadsLoading = true
+				m.downloadsErr = nil
+				m.downloadsNotice = ""
+				return m, loadDownloadsCmd(m.service)
 			case ScreenIssue:
 				m.issue = newIssueForm()
 			case ScreenUpdate:
@@ -685,6 +780,16 @@ func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// platformsFromSummary 把列表中的平台摘要还原为多选值，忽略未知/空项。
+func platformsFromSummary(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' || r == '，' })
+	platforms, err := core.NormalizePlatforms(parts)
+	if err != nil {
+		return nil
+	}
+	return platforms
 }
 
 func (m *Model) clampSelected() {
@@ -755,6 +860,10 @@ func (m Model) screenView() string {
 		return m.verifyView()
 	case ScreenTrash:
 		return m.trashView()
+	case ScreenDownloads:
+		return m.downloadsView()
+	case ScreenDeleteConfirm:
+		return m.deleteView()
 	case ScreenIssue:
 		return m.issueView()
 	case ScreenIssueReview:
@@ -855,6 +964,10 @@ func (m Model) footerHint() string {
 		return tuiText("app.footer_verify")
 	case m.screen == ScreenTrash:
 		return tuiText("app.footer_trash")
+	case m.screen == ScreenDownloads:
+		return tuiText("app.footer_downloads")
+	case m.screen == ScreenDeleteConfirm:
+		return tuiText("app.footer_delete_confirm")
 	case m.screen == ScreenFilePicker:
 		if m.filePicker != nil && m.filePicker.detailOpen {
 			return tuiText("app.select_enter_confirm_esc_back_ctrl_c_quit")

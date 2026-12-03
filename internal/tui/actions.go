@@ -15,8 +15,11 @@ type pendingAction int
 const (
 	actionNone pendingAction = iota
 	actionRevoke
+	actionUnrevoke
 	actionTrash
+	actionRestoreTrash
 	actionIssue
+	actionReissue
 	actionDiscardIssue
 )
 
@@ -42,7 +45,9 @@ func (m *Model) beginAction(action pendingAction) {
 // actionConfirmDialog 构建当前危险操作的确认框；正文按操作类型生成。
 func (m Model) actionConfirmDialog() yesNoDialog {
 	body := []string{}
-	if m.hasSelection() {
+	if m.pending == actionRestoreTrash {
+		body = append(body, tuiText("actions.target_cn")+clean(m.pendingTrashCN), "")
+	} else if m.hasSelection() {
 		c := m.result.Certs[m.selected]
 		body = append(body, tuiText("actions.target_cn")+clean(c.CN), tuiText("actions.serial")+clean(c.Serial), "")
 	}
@@ -51,8 +56,12 @@ func (m Model) actionConfirmDialog() yesNoDialog {
 		body = append(body, tuiText("actions.the_issue_form_has_unsaved_content_discard_it_before_o"), "")
 	case actionRevoke:
 		body = append(body, tuiText("actions.this_revokes_the_certificate_and_updates_the_crl_conne"), tuiText("actions.this_operation_cannot_be_undone_in_this_tui"), "")
+	case actionUnrevoke:
+		body = append(body, tuiText("actions.this_unrevokes_the_certificate_and_updates_the_crl"), "")
 	case actionTrash:
 		body = append(body, tuiText("actions.this_moves_the_certificate_and_related_files_to_the_tr"), tuiText("actions.not_physically_deleted_this_initial_tui_does_not_provi"), "")
+	case actionRestoreTrash:
+		body = append(body, tuiText("actions.this_restores_the_trash_entry_and_related_files"), "")
 	}
 	return yesNoDialog{
 		Title:    actionLabel(m.pending),
@@ -67,6 +76,8 @@ func (m Model) actionConfirmDialog() yesNoDialog {
 func (m *Model) resetActionConfirm() {
 	m.pending = actionNone
 	m.confirmFocus = confirmNo
+	m.pendingTrashID = ""
+	m.pendingTrashCN = ""
 }
 
 func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
@@ -90,16 +101,20 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	cn := m.selectedCN()
+	trashID := m.pendingTrashID
+	if action == actionRestoreTrash {
+		cn = m.pendingTrashCN
+	}
 	if action == actionNone || cn == "" {
 		m.resetActionConfirm()
 		return m, nil
 	}
 	m.resetActionConfirm()
 	m.busy = true
-	return m, m.actionCmd(action, cn)
+	return m, m.actionCmd(action, cn, trashID)
 }
 
-func (m Model) actionCmd(action pendingAction, cn string) tea.Cmd {
+func (m Model) actionCmd(action pendingAction, cn, trashID string) tea.Cmd {
 	service := m.service
 	return func() tea.Msg {
 		if service == nil {
@@ -109,8 +124,14 @@ func (m Model) actionCmd(action pendingAction, cn string) tea.Cmd {
 		case actionRevoke:
 			result, err := service.Revoke(context.Background(), cn)
 			return actionDoneMsg{action: action, result: result, err: err}
+		case actionUnrevoke:
+			result, err := service.Unrevoke(context.Background(), cn)
+			return actionDoneMsg{action: action, result: result, err: err}
 		case actionTrash:
 			result, err := service.Trash(context.Background(), cn)
+			return actionDoneMsg{action: action, result: result, err: err}
+		case actionRestoreTrash:
+			result, err := service.Restore(context.Background(), trashID)
 			return actionDoneMsg{action: action, result: result, err: err}
 		default:
 			return actionDoneMsg{action: action, err: fmt.Errorf("%s", tuiText("actions.unknown_operation"))}
@@ -132,10 +153,16 @@ func actionLabel(action pendingAction) string {
 	switch action {
 	case actionRevoke:
 		return tuiText("actions.revoke_certificate")
+	case actionUnrevoke:
+		return tuiText("actions.unrevoke_certificate")
 	case actionTrash:
 		return tuiText("actions.move_to_trash")
+	case actionRestoreTrash:
+		return tuiText("actions.restore_from_trash")
 	case actionIssue:
 		return tuiText("actions.issue_certificate")
+	case actionReissue:
+		return tuiText("actions.reissue_certificate")
 	case actionDiscardIssue:
 		return tuiText("actions.discard_unsaved_content")
 	default:

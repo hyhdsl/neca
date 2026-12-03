@@ -261,7 +261,7 @@
   "app.verify": "Client verification",
   "app.trash": "Trash",
   "app.footer_verify": "[r] Refresh  [Esc] Back  [F1] Navigate  [Ctrl+C] Quit",
-  "app.footer_trash": "[r] Refresh  [Esc] Back  [F1] Navigate  [Ctrl+C] Quit",
+  "app.footer_trash": "[Enter] Restore  [r] Refresh  [Esc] Back  [F1] Navigate  [Ctrl+C] Quit",
   "verify.title": "Client verification",
   "verify.loading": "Verifying client p12 files…\n",
   "verify.read_failed": "[ERROR] Client verification failed: ",
@@ -275,7 +275,7 @@
   "trash.title": "Trash",
   "trash.loading": "Reading trash…\n",
   "trash.read_failed": "[ERROR] Failed to read trash: ",
-  "trash.readonly_note": "Read-only list; restore/cleanup will come in a later phase.\n",
+  "trash.readonly_note": "Press Enter to restore the selected entry; cleanup is a later phase.\n",
   "trash.empty": "Trash is empty.\n",
   "trash.table_cn": "CN",
   "trash.table_id": "ID",
@@ -289,5 +289,12 @@
   "about.index_rows": "Index rows:  %d\n",
   "about.trash_entries": "Trash entries:  %d\n",
   "about.downloads": "Downloads:  %d files, %s\n",
-  "about.status_warning": "warning: "
+  "about.status_warning": "warning: ",
+  "actions.unrevoke_certificate": "Unrevoke certificate",
+  "actions.restore_from_trash": "Restore from trash",
+  "actions.reissue_certificate": "Reissue certificate",
+  "actions.this_unrevokes_the_certificate_and_updates_the_crl": "This unrevokes the certificate and regenerates the CRL.",
+  "actions.this_restores_the_trash_entry_and_related_files": "This restores the certificate and its related files from trash.",
+  "issue.reissue_review": "Reissue review\n\n",
+  "app.detail_actions": "[r] Revoke [u] Unrevoke [e] Reissue [t] Trash [Esc] Back [Ctrl+C] Quit"
 }

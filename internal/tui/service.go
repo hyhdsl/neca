@@ -39,8 +39,11 @@ type Service interface {
 	TrashList(ctx context.Context) ([]core.TrashEntry, error)
 	Status(ctx context.Context) (*P0Status, error)
 	Issue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
+	Reissue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
 	Revoke(ctx context.Context, cn string) (*core.CertificateResult, error)
+	Unrevoke(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Trash(ctx context.Context, cn string) (*core.CertificateResult, error)
+	Restore(ctx context.Context, id string) (*core.CertificateResult, error)
 	SetLanguage(lang string) error
 }
 
@@ -176,6 +179,39 @@ func (s *coreService) Issue(ctx context.Context, in IssueInput) (*core.Certifica
 	return result, nil
 }
 
+// Reissue 重签同一 CN 并沿用现有的归档、CRL 和 reload 行为。
+func (s *coreService) Reissue(ctx context.Context, in IssueInput) (*core.CertificateResult, error) {
+	installersRaw := strings.TrimSpace(in.Installers)
+	if installersRaw == "" {
+		installersRaw = s.d.Config.Installers
+	}
+	installers, err := core.ParseInstallers(installersRaw)
+	if err != nil {
+		return nil, err
+	}
+	profile := s.d.Config.P12Profile
+	if strings.TrimSpace(in.P12Profile) != "" {
+		profile, err = core.ParseP12Profile(strings.TrimSpace(in.P12Profile))
+		if err != nil {
+			return nil, err
+		}
+	}
+	result, err := core.ReissueCertificate(ctx, s.d.Config, s.d.Store, s.d.OpenSSL, s.d.Engine, core.IssueRequest{
+		CN:         in.CN,
+		Days:       in.Days,
+		Platforms:  in.Platforms,
+		Installers: installers,
+		P12Profile: profile,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if warning := s.audit("reissue", in.CN, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
 func (s *coreService) Revoke(ctx context.Context, cn string) (*core.CertificateResult, error) {
 	result, err := core.RevokeCertificate(ctx, s.d.Config, s.d.Store, s.d.OpenSSL, s.d.Engine, cn, false)
 	if err != nil {
@@ -187,12 +223,37 @@ func (s *coreService) Revoke(ctx context.Context, cn string) (*core.CertificateR
 	return result, nil
 }
 
+// Unrevoke 恢复已吊销证书，沿用 core 的 CRL/reload 行为。
+func (s *coreService) Unrevoke(ctx context.Context, cn string) (*core.CertificateResult, error) {
+	result, err := core.UnrevokeCertificate(ctx, s.d.Config, s.d.Store, s.d.OpenSSL, s.d.Engine, cn, false)
+	if err != nil {
+		return nil, err
+	}
+	if warning := s.audit("unrevoke", cn, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
 func (s *coreService) Trash(ctx context.Context, cn string) (*core.CertificateResult, error) {
 	result, err := core.TrashCertificate(ctx, s.d.Config, s.d.Store, s.d.OpenSSL, s.d.Engine, cn)
 	if err != nil {
 		return nil, err
 	}
 	if warning := s.audit("trash", cn, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
+// Restore 从回收站恢复一个条目；审计告警保留在结果中返回。
+func (s *coreService) Restore(ctx context.Context, id string) (*core.CertificateResult, error) {
+	entry, err := core.RestoreTrash(ctx, s.d.Config, s.d.Store, s.d.OpenSSL, s.d.Engine, id)
+	if err != nil {
+		return nil, err
+	}
+	result := &core.CertificateResult{CN: entry.CN}
+	if warning := s.audit("restore", entry.CN, result); warning != "" {
 		result.Warnings = append(result.Warnings, warning)
 	}
 	return result, nil

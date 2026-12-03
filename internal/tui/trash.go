@@ -32,8 +32,46 @@ func (m Model) handleTrash(key string) (tea.Model, tea.Cmd) {
 		m.trashLoading = true
 		m.trashErr = nil
 		return m, loadTrashCmd(m.service)
+	case "j", "down":
+		m.trashSelected++
+		m.clampTrashSelected()
+	case "k", "up":
+		m.trashSelected--
+		m.clampTrashSelected()
+	case "g":
+		m.trashSelected = 0
+	case "G":
+		if len(m.trashEntries) > 0 {
+			m.trashSelected = len(m.trashEntries) - 1
+		}
+	case "pgup":
+		m.trashSelected -= 10
+		m.clampTrashSelected()
+	case "pgdown":
+		m.trashSelected += 10
+		m.clampTrashSelected()
+	case "enter":
+		if m.trashSelected >= 0 && m.trashSelected < len(m.trashEntries) {
+			entry := m.trashEntries[m.trashSelected]
+			m.pendingTrashID = entry.ID
+			m.pendingTrashCN = entry.CN
+			m.beginAction(actionRestoreTrash)
+		}
 	}
 	return m, nil
+}
+
+func (m *Model) clampTrashSelected() {
+	if len(m.trashEntries) == 0 {
+		m.trashSelected = 0
+		return
+	}
+	if m.trashSelected < 0 {
+		m.trashSelected = 0
+	}
+	if m.trashSelected >= len(m.trashEntries) {
+		m.trashSelected = len(m.trashEntries) - 1
+	}
 }
 
 func (m Model) trashView() string {
@@ -59,12 +97,13 @@ func (m Model) trashView() string {
 		pad(cut(tuiText("trash.table_id"), idWidth), idWidth),
 		pad(cut(tuiText("trash.table_created"), createdWidth), createdWidth),
 		pad(cut(tuiText("trash.table_files"), filesWidth), filesWidth))
-	for _, entry := range m.trashEntries {
-		fmt.Fprintf(&b, "%s %s %s %s\n",
+	for i, entry := range m.trashEntries {
+		row := fmt.Sprintf("%s %s %s %s",
 			pad(cut(clean(entry.CN), cnWidth), cnWidth),
 			pad(cut(clean(entry.ID), idWidth), idWidth),
 			pad(cut(entry.CreatedAt.Format("2006-01-02 15:04:05"), createdWidth), createdWidth),
 			pad(fmt.Sprintf("%d", len(entry.Files)), filesWidth))
+		b.WriteString(selectableRow(row, m.width-4, i == m.trashSelected) + "\n")
 	}
 	return b.String()
 }

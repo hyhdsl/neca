@@ -261,7 +261,7 @@
   "app.verify": "客户端校验",
   "app.trash": "回收站",
   "app.footer_verify": "[r] 刷新  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出",
-  "app.footer_trash": "[r] 刷新  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出",
+  "app.footer_trash": "[Enter] 恢复  [r] 刷新  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出",
   "verify.title": "客户端校验",
   "verify.loading": "正在校验客户端 p12…\n",
   "verify.read_failed": "[ERROR] 校验客户端失败: ",
@@ -275,7 +275,7 @@
   "trash.title": "回收站",
   "trash.loading": "正在读取回收站…\n",
   "trash.read_failed": "[ERROR] 读取回收站失败: ",
-  "trash.readonly_note": "只读列表；恢复/清理属于后续阶段。\n",
+  "trash.readonly_note": "Enter 恢复选中条目；清理属于后续阶段。\n",
   "trash.empty": "回收站为空。\n",
   "trash.table_cn": "CN",
   "trash.table_id": "ID",
@@ -289,5 +289,12 @@
   "about.index_rows": "索引行:  %d\n",
   "about.trash_entries": "回收站:  %d 项\n",
   "about.downloads": "下载包:  %d 个，%s\n",
-  "about.status_warning": "告警: "
+  "about.status_warning": "告警: ",
+  "actions.unrevoke_certificate": "恢复吊销",
+  "actions.restore_from_trash": "从回收站恢复",
+  "actions.reissue_certificate": "重新签发",
+  "actions.this_unrevokes_the_certificate_and_updates_the_crl": "此操作会恢复已吊销证书并重新生成 CRL。",
+  "actions.this_restores_the_trash_entry_and_related_files": "此操作会从回收站恢复证书及其相关文件。",
+  "issue.reissue_review": "重新签发复核\n\n",
+  "app.detail_actions": "[r] 吊销 [u] 恢复 [e] 重签 [t] 回收站 [Esc] 返回 [Ctrl+C] 退出"
 }

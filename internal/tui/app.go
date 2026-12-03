@@ -81,9 +81,11 @@ type Model struct {
 	verifyLoading bool
 	verifyErr     error
 
-	trashEntries []core.TrashEntry
-	trashLoading bool
-	trashErr     error
+	trashEntries  []core.TrashEntry
+	trashLoading  bool
+	trashErr      error
+	trashSelected int
+	trashOffset   int
 
 	selected   int
 	listOffset int
@@ -96,12 +98,14 @@ type Model struct {
 	navCertOpen     bool
 	navSettingsOpen bool
 
-	pending      pendingAction
-	confirmFocus confirmChoice
-	busy         bool
-	lastAction   pendingAction
-	actionResult *core.CertificateResult
-	actionErr    error
+	pending        pendingAction
+	confirmFocus   confirmChoice
+	pendingTrashID string
+	pendingTrashCN string
+	busy           bool
+	lastAction     pendingAction
+	actionResult   *core.CertificateResult
+	actionErr      error
 
 	issue *issueForm
 
@@ -212,6 +216,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.trashLoading = false
 		m.trashEntries = msg.entries
 		m.trashErr = msg.err
+		m.clampTrashSelected()
 		return m, nil
 	case actionDoneMsg:
 		m.busy = false
@@ -372,9 +377,20 @@ func (m Model) handleDetail(key string) (tea.Model, tea.Cmd) {
 		if m.hasSelection() {
 			m.beginAction(actionRevoke)
 		}
+	case "u":
+		if m.hasSelection() {
+			m.beginAction(actionUnrevoke)
+		}
 	case "t":
 		if m.hasSelection() {
 			m.beginAction(actionTrash)
+		}
+	case "e":
+		if m.hasSelection() {
+			m.issue = newIssueForm()
+			m.issue.reissue = true
+			m.issue.cn = m.result.Certs[m.selected].CN
+			m.screen = ScreenIssue
 		}
 	}
 	return m, nil
@@ -858,7 +874,7 @@ func (m Model) footerHint() string {
 		}
 		return tuiText("app.footer_details_jk")
 	case ScreenDetail:
-		return tuiText("app.revoke_trash_back_quit")
+		return tuiText("app.detail_actions")
 	case ScreenIssue:
 		if m.issue != nil && m.issue.editing {
 			if m.issue.focus == issueFieldPlatforms {

@@ -6,10 +6,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        当前稳定版为 v1.7.3；项目仍是单管理员模型，多用户、租户与 RBAC 处于 v1.8 设计门禁，尚未实现。
-        Current stable is v1.7.3. The project is still single-admin; multi-user, tenant and RBAC work is in the v1.8 design gate and is not implemented yet.
-        请说明使用场景和边界，而不是只描述实现方式；不要假设多租户或自动化 API 已可用。
-        Describe the use case and boundaries, not only the implementation; do not assume multi-tenant or automation APIs are available.
+        当前稳定版为 v2.2.1；v2 已包含多用户/RBAC，Web API 仍为实验性接口。请描述使用场景和边界，而不是只描述实现方式。
+        Current stable is v2.2.1. v2 includes multi-user/RBAC; the Web API remains experimental. Describe the use case and boundaries, not only the implementation.
+        不要假设尚未提供的自动化接口、租户隔离或部署能力已经可用。
+        Do not assume unsupported automation, tenant isolation or deployment capabilities are already available.
   - type: textarea
     id: problem
     attributes:
@@ -23,33 +23,36 @@ body:
       label: Proposed behavior / 建议行为
     validations:
       required: true
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: Alternatives considered / 已考虑的替代方案
   - type: dropdown
     id: area
     attributes:
       label: Area / 区域
       options:
-        - CLI
+        - CLI / 命令行
+        - TUI / necat
         - Web panel / Web 面板
         - necap authentication / necap 认证
         - Certificate or PKI / 证书或 PKI
+        - Reload broker / 重载服务
         - Root helper / root helper
-        - Installation or upgrade / 安装或升级
+        - Installation, upgrade or update package / 安装、升级或升级包
         - Audit or logging / 审计或日志
-        - Documentation / 文档
+        - i18n or translations / 翻译
+        - Documentation or help site / 文档或帮助站
         - Build, CI or release / 构建、CI 或发布
         - Other / 其他
     validations:
       required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered / 已考虑的替代方案
   - type: checkboxes
     id: checks
     attributes:
       label: Checklist / 检查项
       options:
-        - label: "I searched existing issues and the roadmap. / 我已搜索现有 Issue 和路线图。"
+        - label: "I searched existing issues and the help site. / 我已搜索现有 Issue 和帮助站。"
           required: true
         - label: "I did not include secrets or private environment data. / 我未包含凭据或私有环境信息。"
           required: true

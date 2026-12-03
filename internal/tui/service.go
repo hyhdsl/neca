@@ -7,6 +7,7 @@ import (
 
 	"github.com/hyhdsl/neca/internal/core"
 	"github.com/hyhdsl/neca/internal/deps"
+	necaI18n "github.com/hyhdsl/neca/internal/i18n"
 )
 
 // Service 是 TUI 需要的最小业务接口，便于测试替换。
@@ -15,6 +16,7 @@ type Service interface {
 	Issue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
 	Revoke(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Trash(ctx context.Context, cn string) (*core.CertificateResult, error)
+	SetLanguage(lang string) error
 }
 
 type coreService struct {
@@ -32,6 +34,25 @@ func NewService() (Service, error) {
 
 func (s *coreService) List(ctx context.Context) (*core.ListResult, error) {
 	return core.ListCerts(ctx, s.d.Config, s.d.Store, s.d.OpenSSL)
+}
+
+// SetLanguage 持久化控制台语言；写盘成功后才更新内存配置。
+func (s *coreService) SetLanguage(lang string) error {
+	normalized, err := necaI18n.NormalizeLanguage(lang)
+	if err != nil {
+		return err
+	}
+	cfg := *s.d.Config
+	cfg.Language = normalized
+	data, err := core.ConfigFileJSON(&cfg)
+	if err != nil {
+		return err
+	}
+	if err := core.WriteConfigFile(core.ConfigFilePath(), data); err != nil {
+		return err
+	}
+	s.d.Config.Language = normalized
+	return nil
 }
 
 func (s *coreService) Issue(ctx context.Context, in IssueInput) (*core.CertificateResult, error) {
@@ -107,7 +128,7 @@ func (s *coreService) audit(action, cn string, result *core.CertificateResult) s
 		Result:    outcome,
 	}
 	if err := core.AppendAuditEntry(s.d.Config, req); err != nil {
-		return "审计日志写入失败；业务操作已完成，请检查审计配置"
+		return tuiText("service.audit_log_write_failed_the_business_operation_complete")
 	}
 	return ""
 }

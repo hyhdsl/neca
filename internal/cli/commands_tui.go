@@ -17,11 +17,12 @@ var necatPath = "/usr/local/libexec/neca/necat"
 
 func newTUICommand() Command {
 	return Command{
-		Name:    "tui",
-		Summary: "启动宿主机 root TUI（necat）",
-		Group:   "meta",
-		Surface: SurfaceBackend,
-		Run:     runTUI,
+		Name:        "tui",
+		Interactive: true,
+		Summary:     "启动宿主机 root TUI（necat）",
+		Group:       "meta",
+		Surface:     SurfaceBackend,
+		Run:         runTUI,
 	}
 }
 

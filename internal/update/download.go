@@ -34,9 +34,21 @@ func GitHubPackageURL(arch string) (string, error) {
 	return fmt.Sprintf("https://github.com/hyhdsl/neca/releases/latest/download/neca-update-linux-%s.tar.gz", arch), nil
 }
 
+// DownloadProgress 是一次下载进度快照；Total 为 0 表示服务器未提供长度。
+type DownloadProgress struct {
+	Received int64
+	Total    int64
+}
+
 // DownloadGitHubPackage 下载稳定版更新包到 0600 临时文件，返回文件路径。
 // 调用方读取完成后负责删除该临时文件。
 func DownloadGitHubPackage(ctx context.Context, arch string) (string, error) {
+	return DownloadGitHubPackageWithProgress(ctx, arch, nil)
+}
+
+// DownloadGitHubPackageWithProgress 与 DownloadGitHubPackage 相同，并回调下载进度。
+// 取消 ctx 会中止下载并删除临时文件。
+func DownloadGitHubPackageWithProgress(ctx context.Context, arch string, progress func(DownloadProgress)) (string, error) {
 	rawURL, err := GitHubPackageURL(arch)
 	if err != nil {
 		return "", err
@@ -59,7 +71,7 @@ func DownloadGitHubPackage(ctx context.Context, arch string) (string, error) {
 			_ = os.Remove(path)
 		}
 	}()
-	if err := downloadTo(ctx, rawURL, f, nil, defaultDownloadHosts, maxDownloadSize); err != nil {
+	if err := downloadToWithProgress(ctx, rawURL, f, nil, defaultDownloadHosts, maxDownloadSize, progress); err != nil {
 		return "", err
 	}
 	if err := f.Sync(); err != nil {
@@ -74,6 +86,10 @@ func DownloadGitHubPackage(ctx context.Context, arch string) (string, error) {
 
 // downloadTo 将 HTTPS 响应写入 dst；测试可注入受信任的客户端和主机白名单。
 func downloadTo(ctx context.Context, rawURL string, dst io.Writer, client *http.Client, allowed map[string]struct{}, limit int64) error {
+	return downloadToWithProgress(ctx, rawURL, dst, client, allowed, limit, nil)
+}
+
+func downloadToWithProgress(ctx context.Context, rawURL string, dst io.Writer, client *http.Client, allowed map[string]struct{}, limit int64, progress func(DownloadProgress)) error {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return fmt.Errorf("解析更新包地址: %w", err)
@@ -106,7 +122,11 @@ func downloadTo(ctx context.Context, rawURL string, dst io.Writer, client *http.
 	if resp.ContentLength > limit {
 		return fmt.Errorf("更新包超过下载上限 %d 字节", limit)
 	}
-	n, err := io.Copy(dst, io.LimitReader(resp.Body, limit+1))
+	writer := dst
+	if progress != nil {
+		writer = &downloadProgressWriter{dst: dst, total: resp.ContentLength, report: progress}
+	}
+	n, err := io.Copy(writer, io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return fmt.Errorf("写入更新包: %w", err)
 	}
@@ -114,6 +134,26 @@ func downloadTo(ctx context.Context, rawURL string, dst io.Writer, client *http.
 		return fmt.Errorf("更新包超过下载上限 %d 字节", limit)
 	}
 	return nil
+}
+
+type downloadProgressWriter struct {
+	dst      io.Writer
+	total    int64
+	received int64
+	report   func(DownloadProgress)
+}
+
+func (w *downloadProgressWriter) Write(p []byte) (int, error) {
+	n, err := w.dst.Write(p)
+	w.received += int64(n)
+	total := w.total
+	if total < 0 {
+		total = 0
+	}
+	if w.report != nil {
+		w.report(DownloadProgress{Received: w.received, Total: total})
+	}
+	return n, err
 }
 
 func validateDownloadURL(u *url.URL, allowed map[string]struct{}) error {

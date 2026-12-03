@@ -142,7 +142,7 @@ func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if opts.JSON {
 		return runJSONCommand(env, cmd, stdout, stderr)
 	}
-	if lang == "en-US" && !opts.Quiet {
+	if lang == "en-US" && !opts.Quiet && !cmd.Interactive {
 		return runLocalizedCommand(env, cmd, stdout, stderr)
 	}
 	return cmd.Run(env)

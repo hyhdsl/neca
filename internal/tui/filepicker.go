@@ -17,12 +17,14 @@ type filePickMode int
 const (
 	filePickSingle filePickMode = iota
 	filePickMulti
+	filePickFolder
 )
 
 type filePickFocus int
 
 const (
 	filePickBrowser filePickFocus = iota
+	filePickSelected
 	filePickConfirm
 	filePickCancel
 )
@@ -48,6 +50,8 @@ type filePickerEntry struct {
 	Symlink bool
 	Parent  bool
 	ModTime time.Time
+	Size    int64
+	Mode    os.FileMode
 }
 
 type fileDirLoadedMsg struct {
@@ -57,27 +61,43 @@ type fileDirLoadedMsg struct {
 }
 
 type filePickerModel struct {
-	request    filePickRequest
-	cwd        string
-	entries    []filePickerEntry
-	cursor     int
-	offset     int
-	selected   []string
-	focus      filePickFocus
-	err        string
-	loading    bool
-	showHidden bool
+	request         filePickRequest
+	cwd             string
+	entries         []filePickerEntry
+	cursor          int
+	offset          int
+	selected        []string
+	selectedEntries map[string]filePickerEntry
+	selectedCursor  int
+	selectedOffset  int
+	focus           filePickFocus
+	err             string
+	loading         bool
+	showHidden      bool
+	pathEditing     bool
+	pathDraft       string
+	pathCursor      int
+	detailOpen      bool
+	detail          filePickerEntry
+	detailFocus     confirmChoice
 }
 
 func newFilePicker(req filePickRequest) (*filePickerModel, tea.Cmd) {
 	if req.Prompt == "" {
-		req.Prompt = "请选择文件"
+		if req.Mode == filePickFolder {
+			req.Prompt = tuiText("filepicker.select_a_folder")
+		} else {
+			req.Prompt = tuiText("filepicker.select_a_file")
+		}
 	}
 	if req.Mode == filePickMulti && req.MaxFiles <= 0 {
 		req.MaxFiles = 16
 	}
-	if req.Mode == filePickSingle {
+	if req.Mode == filePickSingle || req.Mode == filePickFolder {
 		req.MaxFiles = 1
+	}
+	if req.Mode == filePickFolder {
+		req.AllowedExts = nil
 	}
 	start := req.StartDir
 	if start == "" {
@@ -90,7 +110,12 @@ func newFilePicker(req filePickRequest) (*filePickerModel, tea.Cmd) {
 	if info, err := os.Stat(start); err != nil || !info.IsDir() {
 		start = "/"
 	}
-	p := &filePickerModel{request: req, cwd: start, loading: true}
+	p := &filePickerModel{
+		request:         req,
+		cwd:             start,
+		loading:         true,
+		selectedEntries: make(map[string]filePickerEntry),
+	}
 	return p, p.loadCmd()
 }
 
@@ -111,8 +136,10 @@ func readFileEntries(dir string, showHidden bool, exts []string) ([]filePickerEn
 	out := make([]filePickerEntry, 0, len(items)+1)
 	if parent := filepath.Dir(dir); parent != dir {
 		entry := filePickerEntry{Name: "..", Path: parent, Dir: true, Parent: true}
-		if info, err := os.Stat(parent); err == nil {
+		if info, err := os.Lstat(parent); err == nil {
 			entry.ModTime = info.ModTime()
+			entry.Size = info.Size()
+			entry.Mode = info.Mode()
 		}
 		out = append(out, entry)
 	}
@@ -128,8 +155,10 @@ func readFileEntries(dir string, showHidden bool, exts []string) ([]filePickerEn
 			continue
 		}
 		entry := filePickerEntry{Name: name, Path: path, Dir: isDir, Symlink: symlink}
-		if info, err := item.Info(); err == nil {
+		if info, err := os.Lstat(path); err == nil {
 			entry.ModTime = info.ModTime()
+			entry.Size = info.Size()
+			entry.Mode = info.Mode()
 		}
 		out = append(out, entry)
 	}
@@ -197,34 +226,52 @@ func (p *filePickerModel) selectedIndex(path string) int {
 	return -1
 }
 
-func (p *filePickerModel) toggleSelected(path string) {
+func (p *filePickerModel) toggleSelected(entry filePickerEntry) {
+	if p.selectedEntries == nil {
+		p.selectedEntries = make(map[string]filePickerEntry)
+	}
+	path := entry.Path
 	if idx := p.selectedIndex(path); idx >= 0 {
 		p.selected = append(p.selected[:idx], p.selected[idx+1:]...)
+		delete(p.selectedEntries, path)
 		return
 	}
 	if p.request.Mode == filePickSingle {
 		p.selected = []string{path}
+		p.selectedEntries = map[string]filePickerEntry{path: entry}
 		p.err = ""
 		return
 	}
 	if len(p.selected) >= p.request.MaxFiles {
-		p.err = fmt.Sprintf("最多选择 %d 个文件", p.request.MaxFiles)
+		p.err = fmt.Sprintf(tuiText("filepicker.select_at_most_files"), p.request.MaxFiles)
 		return
 	}
 	p.selected = append(p.selected, path)
+	p.selectedEntries[path] = entry
 	p.err = ""
 }
 
 func (p *filePickerModel) selectCurrent() {
 	entry := p.current()
-	if entry == nil || entry.Dir {
+	if entry == nil || entry.Parent {
+		return
+	}
+	if p.request.Mode == filePickFolder {
+		if !entry.Dir {
+			p.err = tuiText("filepicker.select_a_folder_2")
+			return
+		}
+		p.toggleSelected(*entry)
+		return
+	}
+	if entry.Dir {
 		return
 	}
 	if entry.Symlink {
-		p.err = "不选择符号链接"
+		p.err = tuiText("filepicker.symbolic_links_cannot_be_selected")
 		return
 	}
-	p.toggleSelected(entry.Path)
+	p.toggleSelected(*entry)
 }
 
 func (p *filePickerModel) changeDir(dir string) tea.Cmd {
@@ -236,7 +283,7 @@ func (p *filePickerModel) changeDir(dir string) tea.Cmd {
 		return nil
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		p.err = "目录不可读"
+		p.err = tuiText("filepicker.directory_is_not_readable")
 		return nil
 	}
 	p.cwd = dir
@@ -253,29 +300,256 @@ func (p *filePickerModel) parentDir() tea.Cmd {
 	return p.changeDir(parent)
 }
 
+func (p *filePickerModel) startPathEdit() {
+	p.pathEditing = true
+	p.pathDraft = p.cwd
+	p.pathCursor = len([]rune(p.pathDraft))
+	p.err = ""
+}
+
+func (p *filePickerModel) insertPathText(text string) {
+	runes := []rune(p.pathDraft)
+	cursor := p.pathCursor
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor > len(runes) {
+		cursor = len(runes)
+	}
+	insert := []rune(text)
+	out := make([]rune, 0, len(runes)+len(insert))
+	out = append(out, runes[:cursor]...)
+	out = append(out, insert...)
+	out = append(out, runes[cursor:]...)
+	p.pathDraft = string(out)
+	p.pathCursor = cursor + len(insert)
+}
+
+func (p *filePickerModel) applyPathDraft() (tea.Cmd, bool) {
+	raw := p.pathDraft
+	if strings.TrimSpace(raw) == "" {
+		p.err = tuiText("filepicker.path_is_empty")
+		return nil, false
+	}
+	if !filepath.IsAbs(raw) {
+		raw = filepath.Join(p.cwd, raw)
+	}
+	cmd := p.changeDir(raw)
+	if cmd == nil {
+		return nil, false
+	}
+	return cmd, true
+}
+
+func (p *filePickerModel) handlePathKey(key string) (tea.Cmd, *filePickResult) {
+	runes := []rune(p.pathDraft)
+	switch key {
+	case "enter":
+		if cmd, ok := p.applyPathDraft(); ok {
+			p.pathEditing = false
+			p.pathDraft = ""
+			p.pathCursor = 0
+			p.err = ""
+			return cmd, nil
+		}
+	case "esc":
+		p.pathEditing = false
+		p.pathDraft = ""
+		p.pathCursor = 0
+		p.err = ""
+	case "left":
+		if p.pathCursor > 0 {
+			p.pathCursor--
+		}
+	case "right":
+		if p.pathCursor < len(runes) {
+			p.pathCursor++
+		}
+	case "home":
+		p.pathCursor = 0
+	case "end":
+		p.pathCursor = len(runes)
+	case "backspace":
+		if p.pathCursor > 0 {
+			runes = append(runes[:p.pathCursor-1], runes[p.pathCursor:]...)
+			p.pathDraft = string(runes)
+			p.pathCursor--
+		}
+	case "delete":
+		if p.pathCursor < len(runes) {
+			runes = append(runes[:p.pathCursor], runes[p.pathCursor+1:]...)
+			p.pathDraft = string(runes)
+		}
+	case "ctrl+u":
+		p.pathDraft = ""
+		p.pathCursor = 0
+	case "space":
+		p.insertPathText(" ")
+	default:
+		if len([]rune(key)) == 1 {
+			p.insertPathText(key)
+		}
+	}
+	return nil, nil
+}
+
+func (p *filePickerModel) selectedEntry(path string) filePickerEntry {
+	if entry, ok := p.selectedEntries[path]; ok {
+		return entry
+	}
+	if info, err := os.Lstat(path); err == nil {
+		return filePickerEntry{
+			Name:    filepath.Base(path),
+			Path:    path,
+			Dir:     info.IsDir(),
+			Symlink: info.Mode()&os.ModeSymlink != 0,
+			Size:    info.Size(),
+			Mode:    info.Mode(),
+			ModTime: info.ModTime(),
+		}
+	}
+	return filePickerEntry{Name: filepath.Base(path), Path: path}
+}
+
+func (p *filePickerModel) openDetail() {
+	entry := p.current()
+	if entry == nil {
+		return
+	}
+	p.detail = *entry
+	p.detailFocus = confirmNo
+	p.detailOpen = true
+	p.err = ""
+}
+
+// selectDetailEntry 在详情页确认“是”时把当前条目加入已选列表；无法选择时保留详情页。
+func (p *filePickerModel) selectDetailEntry() bool {
+	entry := p.detail
+	if entry.Parent {
+		p.err = tuiText("filepicker.the_parent_directory_cannot_be_selected")
+		return false
+	}
+	if p.request.Mode == filePickFolder {
+		if !entry.Dir {
+			p.err = tuiText("filepicker.select_a_folder_2")
+			return false
+		}
+	} else {
+		if entry.Dir {
+			p.err = tuiText("filepicker.select_a_file_2")
+			return false
+		}
+		if entry.Symlink {
+			p.err = tuiText("filepicker.symbolic_links_cannot_be_selected")
+			return false
+		}
+	}
+	if p.selectedIndex(entry.Path) >= 0 {
+		p.err = ""
+		return true
+	}
+	if p.request.Mode != filePickSingle && len(p.selected) >= p.request.MaxFiles {
+		if p.request.Mode == filePickFolder {
+			p.err = tuiText("filepicker.only_one_folder_can_be_selected")
+		} else {
+			p.err = fmt.Sprintf(tuiText("filepicker.select_at_most_files"), p.request.MaxFiles)
+		}
+		return false
+	}
+	p.toggleSelected(entry)
+	if p.err != "" {
+		return false
+	}
+	return true
+}
+
 func (p *filePickerModel) cycleFocus(back bool) {
-	if back {
-		if p.focus == filePickBrowser {
+	if len(p.selected) == 0 && p.focus == filePickSelected {
+		p.focus = filePickBrowser
+	}
+	switch p.focus {
+	case filePickBrowser:
+		if back {
 			p.focus = filePickCancel
-		} else if p.focus == filePickCancel {
+		} else if len(p.selected) > 0 {
+			p.focus = filePickSelected
+			p.clampSelectedCursor()
+		} else {
+			p.focus = filePickConfirm
+		}
+	case filePickSelected:
+		if back {
+			p.focus = filePickBrowser
+		} else {
+			p.focus = filePickConfirm
+		}
+	case filePickConfirm:
+		if back {
+			if len(p.selected) > 0 {
+				p.focus = filePickSelected
+				p.clampSelectedCursor()
+			} else {
+				p.focus = filePickBrowser
+			}
+		} else {
+			p.focus = filePickCancel
+		}
+	case filePickCancel:
+		if back {
 			p.focus = filePickConfirm
 		} else {
 			p.focus = filePickBrowser
 		}
+	}
+}
+
+func (p *filePickerModel) clampSelectedCursor() {
+	if p.selectedCursor < 0 {
+		p.selectedCursor = 0
+	}
+	if p.selectedCursor >= len(p.selected) {
+		p.selectedCursor = len(p.selected) - 1
+	}
+	if p.selectedCursor < 0 {
+		p.selectedCursor = 0
+	}
+	if p.selectedOffset < 0 {
+		p.selectedOffset = 0
+	}
+	if p.selectedOffset >= len(p.selected) {
+		p.selectedOffset = len(p.selected) - 1
+	}
+	if p.selectedOffset < 0 {
+		p.selectedOffset = 0
+	}
+}
+
+func (p *filePickerModel) removeSelectedAt(index int) {
+	if index < 0 || index >= len(p.selected) {
 		return
 	}
-	if p.focus == filePickBrowser {
-		p.focus = filePickConfirm
-	} else if p.focus == filePickConfirm {
-		p.focus = filePickCancel
-	} else {
+	path := p.selected[index]
+	p.selected = append(p.selected[:index], p.selected[index+1:]...)
+	delete(p.selectedEntries, path)
+	p.clampSelectedCursor()
+	if p.selectedOffset > len(p.selected)-1 {
+		p.selectedOffset = len(p.selected) - 1
+	}
+	if p.selectedOffset < 0 {
+		p.selectedOffset = 0
+	}
+	if len(p.selected) == 0 {
 		p.focus = filePickBrowser
 	}
 }
 
 func (p *filePickerModel) confirmResult() *filePickResult {
 	if len(p.selected) == 0 {
-		p.err = "尚未选择文件"
+		if p.request.Mode == filePickFolder {
+			p.err = tuiText("filepicker.no_folder_selected")
+		} else {
+			p.err = tuiText("filepicker.no_file_selected")
+		}
 		return nil
 	}
 	paths := append([]string(nil), p.selected...)
@@ -286,6 +560,30 @@ func (p *filePickerModel) confirmResult() *filePickResult {
 }
 
 func (p *filePickerModel) handleKey(key string) (tea.Cmd, *filePickResult) {
+	if p.detailOpen {
+		if key == "q" {
+			p.detailOpen = false
+			p.err = ""
+			return nil, nil
+		}
+		dialog := yesNoDialog{YesLabel: tuiText("filepicker.yes"), NoLabel: tuiText("confirm.no"), Focus: p.detailFocus}
+		decision := dialog.HandleKey(key)
+		p.detailFocus = dialog.Focus
+		switch decision {
+		case confirmCanceled:
+			p.detailOpen = false
+			p.err = ""
+		case confirmAccepted:
+			if p.selectDetailEntry() {
+				p.detailOpen = false
+				p.err = ""
+			}
+		}
+		return nil, nil
+	}
+	if p.pathEditing {
+		return p.handlePathKey(key)
+	}
 	switch key {
 	case "esc":
 		return nil, &filePickResult{Canceled: true}
@@ -295,8 +593,41 @@ func (p *filePickerModel) handleKey(key string) (tea.Cmd, *filePickResult) {
 	case "shift+tab":
 		p.cycleFocus(true)
 		return nil, nil
+	case "i":
+		if p.focus == filePickBrowser {
+			p.openDetail()
+		} else if p.focus == filePickSelected && len(p.selected) > 0 {
+			p.clampSelectedCursor()
+			p.detail = p.selectedEntry(p.selected[p.selectedCursor])
+			p.detailOpen = true
+		}
+		return nil, nil
+	case "/":
+		if p.focus == filePickBrowser {
+			p.startPathEdit()
+		}
+		return nil, nil
 	case "c":
 		return nil, p.confirmResult()
+	}
+	if p.focus == filePickSelected {
+		switch key {
+		case "up", "k":
+			if p.selectedCursor > 0 {
+				p.selectedCursor--
+			}
+		case "down", "j":
+			if p.selectedCursor < len(p.selected)-1 {
+				p.selectedCursor++
+			}
+		case "home", "g":
+			p.selectedCursor = 0
+		case "end", "G":
+			p.selectedCursor = len(p.selected) - 1
+		case "space", "delete", "backspace", "x":
+			p.removeSelectedAt(p.selectedCursor)
+		}
+		return nil, nil
 	}
 	if p.focus == filePickConfirm {
 		switch key {
@@ -367,154 +698,5 @@ func (p *filePickerModel) handleKey(key string) (tea.Cmd, *filePickResult) {
 
 // View 渲染选择器；width/height 是外层内容区尺寸。
 func (p *filePickerModel) View(width, height int) string {
-	if width < 24 || height < 8 {
-		return "文件选择窗口尺寸不足\n"
-	}
-	prompt := "提示: " + cut(clean(p.request.Prompt), width-5)
-	pathWidth := width - 11
-	if pathWidth < 1 {
-		pathWidth = 1
-	}
-	path := "当前路径 [" + pad(cut(clean(p.cwd), pathWidth), pathWidth) + "]"
-	if p.err != "" {
-		prompt = "提示: " + cut(clean(p.request.Prompt)+"  [ERR] "+clean(p.err), width-5)
-	}
-	left := width / 4
-	if left < 18 {
-		left = 18
-	}
-	if left > 32 {
-		left = 32
-	}
-	if left > width-16 {
-		left = width / 3
-	}
-	right := width - left - 3
-	if right < 8 {
-		right = 8
-	}
-	mainHeight := height - 2
-	if mainHeight < 4 {
-		mainHeight = 4
-	}
-	listRows := mainHeight - 4
-	if listRows < 1 {
-		listRows = 1
-	}
-	if p.cursor < p.offset {
-		p.offset = p.cursor
-	}
-	if p.cursor >= p.offset+listRows {
-		p.offset = p.cursor - listRows + 1
-	}
-	if p.offset < 0 {
-		p.offset = 0
-	}
-	if p.offset > len(p.entries)-listRows {
-		p.offset = len(p.entries) - listRows
-	}
-	if p.offset < 0 {
-		p.offset = 0
-	}
-	var b strings.Builder
-	b.WriteString(prompt + "\n")
-	b.WriteString(path + "\n")
-	leftLines := make([]string, 0, mainHeight)
-	rightLines := make([]string, 0, mainHeight)
-	leftLines = append(leftLines, "已选择的文件名")
-	for i := 0; i < listRows; i++ {
-		if i >= len(p.selected) {
-			break
-		}
-		name := filepath.Base(p.selected[i])
-		prefix := ""
-		if p.request.Mode == filePickMulti {
-			prefix = "[x] "
-		}
-		leftLines = append(leftLines, cut(prefix+clean(name), left))
-	}
-	for len(leftLines) < mainHeight-2 {
-		leftLines = append(leftLines, "")
-	}
-	confirm := "  [确定]"
-	cancel := "  [取消]"
-	if p.focus == filePickConfirm {
-		confirm = "> [确定]"
-	}
-	if p.focus == filePickCancel {
-		cancel = "> [取消]"
-	}
-	leftLines = append(leftLines, selectableRow(confirm, left, p.focus == filePickConfirm))
-	leftLines = append(leftLines, selectableRow(cancel, left, p.focus == filePickCancel))
-
-	rightLines = append(rightLines, "文件浏览区")
-	modWidth := 16
-	if right < 34 {
-		modWidth = 11
-	}
-	nameWidth := right - modWidth - 1
-	if nameWidth < 8 {
-		nameWidth = 8
-		modWidth = right - nameWidth - 1
-	}
-	if modWidth < 1 {
-		modWidth = 1
-	}
-	rightLines = append(rightLines, pad("  名称", nameWidth)+" "+pad("修改时间", modWidth))
-	if p.loading {
-		rightLines = append(rightLines, "正在读取目录…")
-	} else if len(p.entries) == 0 {
-		rightLines = append(rightLines, "目录为空")
-	} else {
-		end := p.offset + listRows
-		if end > len(p.entries) {
-			end = len(p.entries)
-		}
-		for i := p.offset; i < end; i++ {
-			e := p.entries[i]
-			icon := "📄"
-			if e.Dir {
-				icon = "📁"
-			}
-			text := icon + e.Name
-			if e.Parent {
-				text = "📁../"
-			}
-			if e.Symlink {
-				text += " @"
-			}
-			if !e.Dir && p.selectedIndex(e.Path) >= 0 {
-				if p.request.Mode == filePickMulti {
-					text = "[x] " + text
-				}
-			}
-			prefix := "  "
-			if p.focus == filePickBrowser && i == p.cursor {
-				prefix = "> "
-			}
-			labelWidth := nameWidth - len(prefix)
-			if labelWidth < 1 {
-				labelWidth = 1
-			}
-			line := prefix + pad(cut(clean(text), labelWidth), labelWidth) + " " + pad(cut(formatFileModTime(e.ModTime), modWidth), modWidth)
-			rightLines = append(rightLines, selectableRow(line, right, p.focus == filePickBrowser && i == p.cursor))
-		}
-	}
-	for len(rightLines) < mainHeight {
-		rightLines = append(rightLines, "")
-	}
-	for i := 0; i < mainHeight; i++ {
-		l, r := "", ""
-		if i < len(leftLines) {
-			l = leftLines[i]
-		}
-		if i < len(rightLines) {
-			r = rightLines[i]
-		}
-		b.WriteString(pad(cut(l, left), left) + " │ " + pad(cut(r, right), right))
-		if i < mainHeight-1 {
-			b.WriteByte('\n')
-		}
-	}
-	return b.String()
+	return p.renderView(width, height)
 }

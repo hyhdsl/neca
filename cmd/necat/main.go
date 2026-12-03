@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/hyhdsl/neca/internal/core"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/tui"
 	"github.com/hyhdsl/neca/internal/tuihandshake"
 	"github.com/hyhdsl/neca/internal/version"
@@ -15,12 +17,9 @@ import (
 
 func main() {
 	updateMode := false
-	if len(os.Args) > 2 {
-		fmt.Fprintln(os.Stderr, "[ERR] 参数过多；请使用 neca tui 或 neca tui update")
-		os.Exit(1)
-	}
-	if len(os.Args) > 1 {
-		switch os.Args[1] {
+	args := os.Args[1:]
+	for _, arg := range args {
+		switch arg {
 		case "--update":
 			updateMode = true
 		case "--version":
@@ -38,6 +37,16 @@ func main() {
 			fmt.Fprintln(os.Stderr, "[ERR] 未知参数；请使用 neca tui")
 			os.Exit(1)
 		}
+	}
+	configLang, _ := core.ReadConfigLanguage(core.ConfigFilePath())
+	lang, err := i18n.ResolveWithConfig("", configLang)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[ERR] 语言无效: %v\n", err)
+		os.Exit(1)
+	}
+	if err := i18n.SetLanguage(lang); err != nil {
+		fmt.Fprintf(os.Stderr, "[ERR] 语言无效: %v\n", err)
+		os.Exit(1)
 	}
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(os.Stderr, "[ERR] necat 需要 root 权限运行")

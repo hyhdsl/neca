@@ -5,20 +5,25 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/hyhdsl/neca/internal/core"
+	necaI18n "github.com/hyhdsl/neca/internal/i18n"
 	necaupdate "github.com/hyhdsl/neca/internal/update"
 	"github.com/hyhdsl/neca/internal/version"
 )
 
 type fakeService struct {
-	result  *core.ListResult
-	err     error
-	revoked string
-	trashed string
-	issued  string
+	result   *core.ListResult
+	err      error
+	revoked  string
+	trashed  string
+	issued   string
+	language string
 }
 
 func (f *fakeService) List(context.Context) (*core.ListResult, error) {
@@ -38,6 +43,11 @@ func (f *fakeService) Revoke(_ context.Context, cn string) (*core.CertificateRes
 func (f *fakeService) Trash(_ context.Context, cn string) (*core.CertificateResult, error) {
 	f.trashed = cn
 	return &core.CertificateResult{CN: cn, Serial: "TRASHED"}, nil
+}
+
+func (f *fakeService) SetLanguage(lang string) error {
+	f.language = lang
+	return nil
 }
 
 func newLoadedModel() Model {
@@ -123,9 +133,7 @@ func TestRevokeYNAndResult(t *testing.T) {
 
 	next, _ = m.handleKey("r")
 	m = next.(Model)
-	next, _ = m.handleKey("y")
-	m = next.(Model)
-	next, cmd := m.handleKey("enter")
+	next, cmd := m.handleKey("y")
 	m = next.(Model)
 	if cmd == nil || !m.busy {
 		t.Fatal("expected async revoke command")
@@ -149,9 +157,26 @@ func TestIssueFlow(t *testing.T) {
 	if m.screen != ScreenIssue {
 		t.Fatalf("expected issue screen, got %v", m.screen)
 	}
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	if !m.issue.editing {
+		t.Fatal("Enter on CN must enter edit mode")
+	}
 	for _, key := range []string{"a", "l", "i", "c", "e"} {
 		next, _ = m.handleKey(key)
 		m = next.(Model)
+	}
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	if m.issue.editing {
+		t.Fatal("Enter must finish CN editing")
+	}
+	for i := 0; i < 5; i++ {
+		next, _ = m.handleKey("down")
+		m = next.(Model)
+	}
+	if m.issue.focus != issueFieldReview {
+		t.Fatalf("focus = %d, want review row", m.issue.focus)
 	}
 	next, _ = m.handleKey("enter")
 	m = next.(Model)
@@ -187,8 +212,6 @@ func TestIssueF1DiscardGuard(t *testing.T) {
 	}
 	next, _ = m.handleKey("n")
 	m = next.(Model)
-	next, _ = m.handleKey("enter")
-	m = next.(Model)
 	if m.screen != ScreenIssue || m.issue == nil || m.issue.cn != "alice" {
 		t.Fatal("N must preserve the form")
 	}
@@ -197,14 +220,12 @@ func TestIssueF1DiscardGuard(t *testing.T) {
 	m = next.(Model)
 	next, _ = m.handleKey("y")
 	m = next.(Model)
-	next, _ = m.handleKey("enter")
-	m = next.(Model)
 	if !m.nav || m.issue != nil {
 		t.Fatal("Y must discard the form and open navigation")
 	}
 }
 
-func TestPagingAndInvalidYN(t *testing.T) {
+func TestPagingAndDefaultNoConfirmation(t *testing.T) {
 	fake := &fakeService{result: &core.ListResult{Certs: []core.CertInfo{
 		{CN: "a", Status: "有效"}, {CN: "b", Status: "有效"}, {CN: "c", Status: "有效"},
 		{CN: "d", Status: "有效"}, {CN: "e", Status: "有效"}, {CN: "f", Status: "有效"},
@@ -221,13 +242,11 @@ func TestPagingAndInvalidYN(t *testing.T) {
 		t.Fatal("PgDown should move selection")
 	}
 	m.screen = ScreenDetail
-	m.pending = actionRevoke
-	next, _ = m.handleKey("x")
-	m = next.(Model)
+	m.beginAction(actionRevoke)
 	next, _ = m.handleKey("enter")
 	m = next.(Model)
-	if !m.ynErr || m.pending != actionRevoke {
-		t.Fatal("invalid Y/N input must keep the modal")
+	if m.pending != actionNone || m.confirmFocus != confirmNo {
+		t.Fatal("Enter on the default No must cancel without mutation")
 	}
 }
 
@@ -395,6 +414,7 @@ func TestIssueFieldBoxAndLabelOnlyReverse(t *testing.T) {
 	m.issue = newIssueForm()
 	m.issue.cn = "abc"
 	m.issue.cursor[0] = 1
+	m.issue.editing = true
 	view := m.issueView()
 	if got := strings.Count(view, "\x1b[7m"); got != 1 {
 		t.Fatalf("issue label reverse count = %d, want 1: %q", got, view)
@@ -413,6 +433,7 @@ func TestIssueCursorEditing(t *testing.T) {
 	m.issue = newIssueForm()
 	m.issue.cn = "abc"
 	m.issue.cursor[0] = 1
+	m.issue.editing = true
 	next, _ := m.handleKey("X")
 	m = next.(Model)
 	if m.issue.cn != "aXbc" || m.issue.cursor[0] != 2 {
@@ -424,6 +445,54 @@ func TestIssueCursorEditing(t *testing.T) {
 	m = next.(Model)
 	if m.issue.cn != "Xbc" || m.issue.cursor[0] != 0 {
 		t.Fatalf("backspace after left failed: %q cursor=%d", m.issue.cn, m.issue.cursor[0])
+	}
+}
+
+func TestIssuePlatformCheckboxAndEscRollback(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.width = 100
+	m.height = 30
+	m.screen = ScreenIssue
+	m.issue = newIssueForm()
+	m.issue.cn = "alice"
+	m.issue.focus = issueFieldPlatforms
+
+	next, _ := m.handleKey("enter")
+	m = next.(Model)
+	if !m.issue.editing {
+		t.Fatal("Enter on platform must enter edit mode")
+	}
+	next, _ = m.handleKey("space")
+	m = next.(Model)
+	next, _ = m.handleKey("down")
+	m = next.(Model)
+	next, _ = m.handleKey("space")
+	m = next.(Model)
+	if !m.issue.platformChecked(core.PlatformWindows) || !m.issue.platformChecked(core.PlatformLinux) {
+		t.Fatalf("space must toggle platforms: %v", m.issue.platforms)
+	}
+	view := m.issueView()
+	if !strings.Contains(view, "[*] Windows") || !strings.Contains(view, "[*] Linux") {
+		t.Fatalf("checked platform boxes missing: %q", view)
+	}
+	if !strings.Contains(m.footerHint(), "Space 勾选") {
+		t.Fatalf("platform edit footer missing: %q", m.footerHint())
+	}
+
+	next, _ = m.handleKey("esc")
+	m = next.(Model)
+	if m.issue.editing || len(m.issue.platforms) != 0 {
+		t.Fatalf("Esc must roll back the platform field: editing=%v platforms=%v", m.issue.editing, m.issue.platforms)
+	}
+
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	next, _ = m.handleKey("space")
+	m = next.(Model)
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	if m.issue.editing || len(m.issue.platforms) != 1 || !m.issue.platformChecked(core.PlatformWindows) {
+		t.Fatalf("Enter must save the platform field: editing=%v platforms=%v", m.issue.editing, m.issue.platforms)
 	}
 }
 
@@ -557,7 +626,7 @@ func TestAboutViewAndSettingsNavigation(t *testing.T) {
 		t.Fatal("settings group should reopen")
 	}
 	m.nav = true
-	m.navIndex = 6
+	m.navIndex = 7
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil {
@@ -603,6 +672,24 @@ func TestAboutViewAndSettingsNavigation(t *testing.T) {
 	}
 }
 
+func TestLanguageNavIsAboveUpdate(t *testing.T) {
+	m := newLoadedModel()
+	m.nav = true
+	rows := m.navRows()
+	language, update := -1, -1
+	for i, row := range rows {
+		switch row.target {
+		case ScreenLanguage:
+			language = i
+		case ScreenUpdate:
+			update = i
+		}
+	}
+	if language < 0 || update < 0 || language >= update {
+		t.Fatalf("language must be above update: language=%d update=%d rows=%+v", language, update, rows)
+	}
+}
+
 func TestF1NavKeepsArrowKeysOnUpdateAndAbout(t *testing.T) {
 	m := newLoadedModel()
 	m.screen = ScreenUpdate
@@ -634,26 +721,26 @@ func TestF1NavFromUpdateAndAboutFullPath(t *testing.T) {
 	m.height = 30
 	next, _ := m.handleKey("f1")
 	m = next.(Model)
-	for i := 0; i < 6; i++ {
+	for i := 0; i < 7; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil || m.nav {
-		t.Fatalf("four downs from update should open about: screen=%v about=%v cmd=%v nav=%v", m.screen, m.about, cmd, m.nav)
+		t.Fatalf("seven downs from update should open about: screen=%v about=%v cmd=%v nav=%v", m.screen, m.about, cmd, m.nav)
 	}
 
 	next, _ = m.handleKey("f1")
 	m = next.(Model)
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 6; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}
 	next, _ = m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenUpdate || m.nav {
-		t.Fatalf("five downs from about should open update: screen=%v nav=%v", m.screen, m.nav)
+		t.Fatalf("six downs from about should open update: screen=%v nav=%v", m.screen, m.nav)
 	}
 }
 
@@ -679,14 +766,14 @@ func TestUpdateVersionConfirmation(t *testing.T) {
 			t.Fatalf("version confirmation missing %q: %q", needle, view)
 		}
 	}
-	if m.footerHint() != "[Ctrl+C] 退出" {
-		t.Fatalf("unexpected confirmation footer: %q", m.footerHint())
+	if got := m.footerHint(); !strings.Contains(got, "Enter 确认") {
+		t.Fatalf("unexpected confirmation footer: %q", got)
 	}
 
-	next, _ = m.handleKey("n")
+	next, _ = m.handleKey("enter")
 	m = next.(Model)
 	if m.update.confirm != updateConfirmNone || m.update.installing {
-		t.Fatalf("N must cancel without installing: confirm=%v installing=%v", m.update.confirm, m.update.installing)
+		t.Fatalf("Enter on default No must cancel without installing: confirm=%v installing=%v", m.update.confirm, m.update.installing)
 	}
 	next, _ = m.handleKey("enter")
 	m = next.(Model)
@@ -720,7 +807,7 @@ func TestUpdateConfirmationUsesColorAndSitsAtBottom(t *testing.T) {
 	if last := stripANSI(lines[len(lines)-1]); !strings.Contains(last, "[Y] 继续") {
 		t.Fatalf("Y/N prompt is not the last content line: %q", last)
 	}
-	for _, code := range []string{"\x1b[33m", "\x1b[32m", "\x1b[31m"} {
+	for _, code := range []string{"\x1b[33m", "\x1b[7m"} {
 		if !strings.Contains(view, code) {
 			t.Fatalf("confirmation missing ANSI code %q: %q", code, view)
 		}
@@ -777,7 +864,7 @@ func TestFrameWidthWithReverse(t *testing.T) {
 	}
 }
 
-func TestUpdateGitHubDownloadStartsAndLocksExit(t *testing.T) {
+func TestUpdateGitHubDownloadCancelAndQuit(t *testing.T) {
 	m := NewModelForUpdate(&fakeService{})
 	m.width = 100
 	m.height = 30
@@ -790,18 +877,23 @@ func TestUpdateGitHubDownloadStartsAndLocksExit(t *testing.T) {
 	if view := m.View().Content; !strings.Contains(view, "GitHub 下载中") {
 		t.Fatalf("download state missing from view: %q", view)
 	}
-	if got := m.footerHint(); got != "下载中，请稍候（Ctrl+C 暂不可用）" {
+	if got := m.footerHint(); got != "Esc 取消下载  Ctrl+C 取消并退出" {
 		t.Fatalf("unexpected download footer: %q", got)
 	}
 	next, _ = m.handleKey("esc")
 	m = next.(Model)
-	if !m.update.downloading {
-		t.Fatal("Esc must not interrupt a download")
+	if !m.update.downloading || !m.update.downloadCanceled {
+		t.Fatalf("Esc must request download cancellation: downloading=%v canceled=%v", m.update.downloading, m.update.downloadCanceled)
 	}
 	next, exitCmd := m.handleKey("ctrl+c")
 	m = next.(Model)
-	if exitCmd != nil || !m.update.downloading {
-		t.Fatal("Ctrl+C must be ignored while downloading")
+	if exitCmd != nil || !m.update.downloading || !m.quitAfterDownload {
+		t.Fatalf("Ctrl+C must request cancellation before quitting: downloading=%v quit=%v cmd=%v", m.update.downloading, m.quitAfterDownload, exitCmd)
+	}
+	next, exitCmd = m.Update(updateDownloadedMsg{err: context.Canceled})
+	m = next.(Model)
+	if exitCmd == nil || m.quitAfterDownload || m.update.downloading {
+		t.Fatalf("cancel completion must quit: cmd=%v quit=%v downloading=%v", exitCmd, m.quitAfterDownload, m.update.downloading)
 	}
 }
 
@@ -853,5 +945,485 @@ func TestUpdatePageStartsInManualMode(t *testing.T) {
 	}
 	if !strings.Contains(m.footerHint(), "[Enter] 选择") {
 		t.Fatalf("unexpected update footer: %q", m.footerHint())
+	}
+}
+
+func TestFilePickerBottomPanelAndDetail(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "server.tar.gz")
+	if err := os.WriteFile(file, []byte("payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, cmd := newFilePicker(filePickRequest{Prompt: "选择更新包", Mode: filePickSingle, StartDir: root})
+	p.handleLoaded(cmd().(fileDirLoadedMsg))
+	p.cursor = 2
+	p.handleKey("space")
+	view := p.View(80, 24)
+	if got := len(strings.Split(view, "\n")); got != 24 {
+		t.Fatalf("picker height = %d, want 24: %q", got, view)
+	}
+	for _, want := range []string{"已选文件", "文件名", "大小", "权限", "路径", "server.tar.gz"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("picker view missing %q: %q", want, view)
+		}
+	}
+	if strings.Index(view, "已选文件") < strings.Index(view, "文件浏览区") {
+		t.Fatalf("selected panel must be below browser: %q", view)
+	}
+	t.Log("\n" + view)
+
+	p.handleKey("i")
+	if !p.detailOpen {
+		t.Fatal("i must open metadata detail")
+	}
+	detail := p.View(80, 24)
+	if got := len(strings.Split(detail, "\n")); got != 24 {
+		t.Fatalf("detail height = %d, want 24", got)
+	}
+	t.Log("\n" + detail)
+	for _, want := range []string{"文件详情", "名称:", "大小:", "权限:", "修改时间:", "路径:", "rw-------", "是否选择该文件？", "[N] 否"} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("detail view missing %q: %q", want, detail)
+		}
+	}
+	if strings.Contains(detail, "类型:") {
+		t.Fatalf("detail view must not show file type: %q", detail)
+	}
+	p.handleKey("esc")
+	if p.detailOpen {
+		t.Fatal("Esc must close metadata detail")
+	}
+
+	p.handleKey("space")
+	if len(p.selected) != 0 {
+		t.Fatalf("space should clear the selection before detail-add test: %v", p.selected)
+	}
+	p.handleKey("i")
+	p.handleKey("right")
+	p.handleKey("enter")
+	if p.detailOpen || len(p.selected) != 1 || p.selected[0] != file {
+		t.Fatalf("detail Yes must add the file: open=%v selected=%v", p.detailOpen, p.selected)
+	}
+}
+
+func TestFilePickerSelectedFocusRemoval(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a.tar.gz", "b.tar.gz"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, cmd := newFilePicker(filePickRequest{Prompt: "文件", Mode: filePickMulti, StartDir: root})
+	p.handleLoaded(cmd().(fileDirLoadedMsg))
+	p.cursor = 1
+	p.handleKey("space")
+	p.cursor = 2
+	p.handleKey("space")
+	if len(p.selected) != 2 {
+		t.Fatalf("selected = %v, want 2", p.selected)
+	}
+	p.handleKey("tab")
+	if p.focus != filePickSelected {
+		t.Fatalf("focus = %v, want selected list", p.focus)
+	}
+	if view := p.View(80, 24); !strings.Contains(view, "> ") {
+		t.Fatalf("selected row should be highlighted: %q", view)
+	}
+	p.handleKey("space")
+	if len(p.selected) != 1 {
+		t.Fatalf("space should remove focused selection, got %v", p.selected)
+	}
+	p.handleKey("space")
+	if len(p.selected) != 0 || p.focus != filePickBrowser {
+		t.Fatalf("last removal should return to browser: selected=%v focus=%v", p.selected, p.focus)
+	}
+}
+
+func TestFilePickerNarrowLayout(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "a.tar.gz")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, cmd := newFilePicker(filePickRequest{Prompt: "文件", Mode: filePickSingle, StartDir: root})
+	p.handleLoaded(cmd().(fileDirLoadedMsg))
+	for _, tc := range []struct{ width, height int }{{68, 14}, {40, 10}, {24, 8}} {
+		view := p.View(tc.width, tc.height)
+		if got := len(strings.Split(view, "\n")); got != tc.height {
+			t.Fatalf("%dx%d height = %d: %q", tc.width, tc.height, got, view)
+		}
+		for _, line := range strings.Split(view, "\n") {
+			if ansiWidth(line) > tc.width {
+				t.Fatalf("%dx%d line exceeds width: %q", tc.width, tc.height, line)
+			}
+		}
+		if !strings.Contains(view, "当前路径") {
+			t.Fatalf("%dx%d path field missing: %q", tc.width, tc.height, view)
+		}
+	}
+}
+
+func TestFormatFileSize(t *testing.T) {
+	tests := []struct {
+		n    int64
+		want string
+	}{
+		{0, "0 B"},
+		{1023, "1023 B"},
+		{1024, "1.0 KB"},
+		{10 * 1024, "10 KB"},
+		{1 << 20, "1.0 MB"},
+		{1 << 30, "1.0 GB"},
+		{1 << 50, "1.0 PB"},
+	}
+	for _, tc := range tests {
+		if got := formatFileSize(tc.n); got != tc.want {
+			t.Errorf("formatFileSize(%d) = %q, want %q", tc.n, got, tc.want)
+		}
+	}
+}
+
+func TestFilePickerPathEditRequiresEnter(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "target")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, cmd := newFilePicker(filePickRequest{Prompt: "文件", Mode: filePickSingle, StartDir: root})
+	p.handleLoaded(cmd().(fileDirLoadedMsg))
+
+	p.handleKey("/")
+	if !p.pathEditing {
+		t.Fatal("/ must enter path edit mode")
+	}
+	p.handleKey("ctrl+u")
+	for _, r := range target {
+		p.handleKey(string(r))
+	}
+	if p.cwd != root {
+		t.Fatalf("typing must not navigate before Enter: cwd=%q", p.cwd)
+	}
+	p.handleKey("enter")
+	if p.pathEditing {
+		t.Fatal("Enter must leave path edit mode")
+	}
+	if p.cwd != target {
+		t.Fatalf("Enter must jump to %q, got %q", target, p.cwd)
+	}
+
+	other, otherCmd := newFilePicker(filePickRequest{Prompt: "文件", Mode: filePickSingle, StartDir: root})
+	other.handleLoaded(otherCmd().(fileDirLoadedMsg))
+	other.handleKey("/")
+	other.handleKey("esc")
+	if other.pathEditing || other.cwd != root {
+		t.Fatal("Esc must cancel path edit without navigation")
+	}
+}
+
+func TestEventWrappingUsesTypeColumnHangingIndent(t *testing.T) {
+	const width = 32
+	lines := eventLines("[WARN] "+strings.Repeat("中文事件", 12), width)
+	if len(lines) < 2 {
+		t.Fatalf("long event did not wrap: %v", lines)
+	}
+	for i, line := range lines {
+		if got := ansiWidth(line); got > width {
+			t.Fatalf("line %d width = %d, want <= %d: %q", i, got, width, line)
+		}
+		if i > 0 {
+			plain := stripANSI(line)
+			if !strings.HasPrefix(plain, strings.Repeat(" ", eventColumnWidth)) {
+				t.Fatalf("continuation must start after the type column: %q", plain)
+			}
+		}
+	}
+	if !strings.HasPrefix(stripANSI(lines[0]), "[WARN]") {
+		t.Fatalf("wrapped event lost its type tag: %q", lines[0])
+	}
+	legacy := eventLines("[ERR] legacy error", 80)
+	if !strings.HasPrefix(stripANSI(legacy[0]), "[ERROR]") {
+		t.Fatalf("legacy [ERR] was not normalized: %q", legacy)
+	}
+}
+
+func TestLanguageScreenPersistsAndSwitches(t *testing.T) {
+	old := necaI18n.Current()
+	defer func() { _ = necaI18n.SetLanguage(old) }()
+	if err := necaI18n.SetLanguage("zh-CN"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeService{}
+	m := NewModel(fake)
+	m.screen = ScreenLanguage
+	m.languageIndex = 2
+	next, _ := m.handleKey("enter")
+	m = next.(Model)
+	if fake.language != "en-US" || necaI18n.Current() != "en-US" {
+		t.Fatalf("language not persisted/switched: fake=%q current=%q", fake.language, necaI18n.Current())
+	}
+	if view := m.languageView(); !strings.Contains(view, "Language settings") {
+		t.Fatalf("English language screen missing: %q", view)
+	}
+}
+
+func TestEnglishUIRendersWithoutHanFallback(t *testing.T) {
+	old := necaI18n.Current()
+	defer func() { _ = necaI18n.SetLanguage(old) }()
+	if err := necaI18n.SetLanguage("en-US"); err != nil {
+		t.Fatal(err)
+	}
+	m := NewModel(&fakeService{result: &core.ListResult{Certs: []core.CertInfo{{CN: "alice", Status: "有效", Serial: "A1"}}}})
+	m.loading = false
+	m.width = 100
+	m.height = 30
+	views := map[string]string{}
+	m.screen = ScreenHome
+	views["home"] = m.View().Content
+	m.screen = ScreenList
+	m.selected = 0
+	views["list"] = m.View().Content
+	m.screen = ScreenDetail
+	views["detail"] = m.View().Content
+	m.screen = ScreenIssue
+	m.issue = newIssueForm()
+	views["issue"] = m.View().Content
+	m.screen = ScreenUpdate
+	m.update = newUpdateModel()
+	views["update"] = m.View().Content
+	root := t.TempDir()
+	fp, cmd := newFilePicker(filePickRequest{Prompt: "Select a file", Mode: filePickSingle, StartDir: root})
+	fp.handleLoaded(cmd().(fileDirLoadedMsg))
+	m.screen = ScreenFilePicker
+	m.filePicker = fp
+	views["filepicker"] = m.View().Content
+	m.screen = ScreenAbout
+	m.about = newAboutModel()
+	views["about"] = m.View().Content
+	m.nav = true
+	views["nav"] = m.navView()
+	m.nav = false
+	m.help = true
+	views["help"] = m.helpView()
+	for name, view := range views {
+		if idx := strings.IndexFunc(view, func(r rune) bool { return unicode.Is(unicode.Han, r) }); idx >= 0 {
+			// strings.IndexFunc lacks rune context; report a short window.
+			start := idx - 20
+			if start < 0 {
+				start = 0
+			}
+			end := idx + 40
+			if end > len(view) {
+				end = len(view)
+			}
+			t.Fatalf("%s has untranslated Han text near %q", name, view[start:end])
+		}
+	}
+}
+
+func TestTUICatalogsAlign(t *testing.T) {
+	en := tuiTranslations["en-US"]
+	zh := tuiTranslations["zh-TW"]
+	cn := tuiTranslations["zh-CN"]
+	if len(en) == 0 || len(zh) == 0 || len(cn) == 0 {
+		t.Fatal("TUI translation catalogs are empty")
+	}
+	if len(en) != len(zh) || len(en) != len(cn) {
+		t.Fatalf("catalog sizes differ: en=%d zh-TW=%d zh-CN=%d", len(en), len(zh), len(cn))
+	}
+	keyPattern := regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$`)
+	for key := range en {
+		if !keyPattern.MatchString(key) {
+			t.Errorf("invalid semantic message ID %q", key)
+		}
+		if cn[key] == "" || zh[key] == "" {
+			t.Errorf("catalog missing key %q", key)
+		}
+		if cn[key] == key {
+			t.Errorf("zh-CN catalog should contain a translation, not the ID: %q", key)
+		}
+		if formatVerbs(en[key]) != formatVerbs(cn[key]) || formatVerbs(en[key]) != formatVerbs(zh[key]) {
+			t.Errorf("format placeholders differ for %q: en=%v zh-CN=%v zh-TW=%v", key, formatVerbs(en[key]), formatVerbs(cn[key]), formatVerbs(zh[key]))
+		}
+	}
+	for key := range zh {
+		if en[key] == "" {
+			t.Errorf("en-US catalog missing key %q", key)
+		}
+	}
+}
+
+func formatVerbs(s string) string {
+	matches := regexp.MustCompile(`%[-+#0-9.]*[a-zA-Z]`).FindAllString(s, -1)
+	sort.Strings(matches)
+	return strings.Join(matches, ",")
+}
+
+func TestYesNoDialogDefaultsToNo(t *testing.T) {
+	d := newYesNoDialog("确认", nil)
+	if d.Focus != confirmNo {
+		t.Fatalf("default focus = %v, want No", d.Focus)
+	}
+	if got := d.HandleKey("enter"); got != confirmCanceled {
+		t.Fatalf("Enter on default No = %v, want canceled", got)
+	}
+	d = newYesNoDialog("确认", nil)
+	if got := d.HandleKey("right"); got != confirmPending || d.Focus != confirmYes {
+		t.Fatalf("right should move to Yes: decision=%v focus=%v", got, d.Focus)
+	}
+	if got := d.HandleKey("enter"); got != confirmAccepted {
+		t.Fatalf("Enter on Yes = %v, want accepted", got)
+	}
+}
+
+func TestIssueInstallerAndP12Choices(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.width = 100
+	m.height = 30
+	m.screen = ScreenIssue
+	m.issue = newIssueForm()
+	m.issue.cn = "alice"
+
+	m.issue.focus = issueFieldInstallers
+	next, _ := m.handleKey("enter")
+	m = next.(Model)
+	if !m.issue.editing {
+		t.Fatal("Enter on installers must enter choice mode")
+	}
+	next, _ = m.handleKey("down")
+	m = next.(Model)
+	next, _ = m.handleKey("space")
+	m = next.(Model)
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	if m.issue.editing || !m.issue.installers || m.issue.input().Installers != "all" {
+		t.Fatalf("installer choice failed: editing=%v installers=%v input=%+v", m.issue.editing, m.issue.installers, m.issue.input())
+	}
+
+	m.issue.focus = issueFieldP12
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	next, _ = m.handleKey("down")
+	m = next.(Model)
+	next, _ = m.handleKey("space")
+	m = next.(Model)
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	if m.issue.editing || m.issue.input().P12Profile != "compat" {
+		t.Fatalf("P12 choice failed: editing=%v input=%+v", m.issue.editing, m.issue.input())
+	}
+	view := m.issueView()
+	for _, want := range []string{"安装脚本", "P12 加密方式"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("issue view missing choice label %q: %q", want, view)
+		}
+	}
+	if strings.Contains(view, "↑/↓ 选择字段") {
+		t.Fatalf("duplicate key hint must be removed: %q", view)
+	}
+}
+
+func TestUpdateProgressAndClearCache(t *testing.T) {
+	m := NewModelForUpdate(&fakeService{})
+	m.width = 100
+	m.height = 30
+	m.update.downloading = true
+	m.update.downloadProgress = 42 * 1024
+	m.update.downloadTotal = 100 * 1024
+	view := m.update.view(96, 26)
+	if !strings.Contains(stripANSI(view), "42% 42K/100K") {
+		t.Fatalf("download progress missing: %q", view)
+	}
+
+	path := filepath.Join(t.TempDir(), "cache.tar.gz")
+	if err := os.WriteFile(path, []byte("cache"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.update.downloading = false
+	m.update.pkgPath = path
+	m.update.pkgFromGitHub = true
+	next, _ := m.handleKey("x")
+	m = next.(Model)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("downloaded cache was not removed: %v", err)
+	}
+	if m.update.pkgPath != "" || m.update.pkgFromGitHub {
+		t.Fatalf("cache state not reset: path=%q fromGitHub=%v", m.update.pkgPath, m.update.pkgFromGitHub)
+	}
+
+	manual := filepath.Join(t.TempDir(), "manual.tar.gz")
+	if err := os.WriteFile(manual, []byte("manual"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.update.pkgPath = manual
+	m.update.pkgFromGitHub = false
+	next, _ = m.handleKey("x")
+	m = next.(Model)
+	if _, err := os.Stat(manual); err != nil {
+		t.Fatalf("manual package must not be deleted: %v", err)
+	}
+}
+
+func TestFilePickerFolderModeAndDetail(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, cmd := newFilePicker(filePickRequest{Mode: filePickFolder, StartDir: root})
+	p.handleLoaded(cmd().(fileDirLoadedMsg))
+	for i := range p.entries {
+		if p.entries[i].Name == "sub" {
+			p.cursor = i
+		}
+	}
+	p.handleKey("space")
+	if len(p.selected) != 1 || p.selected[0] != sub {
+		t.Fatalf("folder selection failed: %v", p.selected)
+	}
+	if view := p.View(80, 24); !strings.Contains(view, "已选文件夹") {
+		t.Fatalf("folder panel label missing: %q", view)
+	}
+	p.handleKey("i")
+	detail := p.View(80, 24)
+	for _, want := range []string{"文件详情", "是否选择该文件夹？", "[N] 否"} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("folder detail missing %q: %q", want, detail)
+		}
+	}
+	p.handleKey("esc")
+	if p.detailOpen {
+		t.Fatal("Esc must close folder detail")
+	}
+	p.handleKey("space")
+	if len(p.selected) != 0 {
+		t.Fatalf("space should clear folder selection: %v", p.selected)
+	}
+	p.handleKey("i")
+	p.handleKey("right")
+	p.handleKey("enter")
+	if p.detailOpen || len(p.selected) != 1 || p.selected[0] != sub {
+		t.Fatalf("detail Yes must add the folder: open=%v selected=%v", p.detailOpen, p.selected)
+	}
+}
+
+func TestUpdateLogWrapsLongEventWithinWidth(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.update = newUpdateModel()
+	m.update.log = []string{"[WARN] " + strings.Repeat("长事件", 40)}
+	view := m.update.view(96, 26)
+	lines := strings.Split(view, string(rune(10)))
+	if len(lines) != 26 {
+		t.Fatalf("update view height = %d, want 26", len(lines))
+	}
+	for i, line := range lines {
+		if got := ansiWidth(line); got > 96 {
+			t.Fatalf("line %d width = %d, want <= 96: %q", i, got, line)
+		}
+	}
+	if !strings.Contains(stripANSI(view), "[WARN]") {
+		t.Fatalf("wrapped update event missing tag: %q", view)
 	}
 }

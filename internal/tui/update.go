@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,13 +29,13 @@ const (
 func (r updateRelation) label() string {
 	switch r {
 	case updateRelationUpgrade:
-		return "升级（包版本更高）"
+		return tuiText("update.upgrade")
 	case updateRelationSame:
-		return "版本一致"
+		return tuiText("update.same_version")
 	case updateRelationRollback:
-		return "回滚（包版本更低）"
+		return tuiText("update.rollback")
 	default:
-		return "版本无法比较"
+		return tuiText("update.versions_not_comparable")
 	}
 }
 
@@ -58,9 +59,16 @@ type updateModel struct {
 	installed   bool
 	err         string
 
-	currentVersion string
-	relation       updateRelation
-	confirm        updateConfirm
+	currentVersion   string
+	relation         updateRelation
+	confirm          updateConfirm
+	confirmFocus     confirmChoice
+	downloadProgress int64
+	downloadTotal    int64
+	downloadCancel   context.CancelFunc
+	downloadCh       chan necaupdate.DownloadProgress
+	downloadCanceled bool
+	pkgFromGitHub    bool
 }
 
 type updateLoadedMsg struct {
@@ -75,6 +83,12 @@ type updateDownloadedMsg struct {
 	err  error
 }
 
+type updateProgressMsg struct {
+	received int64
+	total    int64
+	done     bool
+}
+
 type updateInstalledMsg struct {
 	err error
 }
@@ -82,7 +96,7 @@ type updateInstalledMsg struct {
 func newUpdateModel() *updateModel {
 	return &updateModel{
 		currentVersion: version.Get().Version,
-		log:            []string{"请选择更新方式。"},
+		log:            []string{tuiText("update.select_an_update_method")},
 	}
 }
 
@@ -105,8 +119,8 @@ func (u *updateModel) needsSecondConfirm() bool {
 }
 
 func (u *updateModel) addLog(line string) {
-	line = clean(line)
-	if line == "" {
+	line = canonicalEventLine(line)
+	if line == "[INFO] " || line == "" {
 		return
 	}
 	u.log = append(u.log, line)
@@ -121,7 +135,7 @@ func (u *updateModel) loadCmd(path string) tea.Cmd {
 }
 
 func (u *updateModel) loadDownloadedCmd(path string) tea.Cmd {
-	return u.loadCmdWithCleanup(path, true)
+	return u.loadCmdWithCleanup(path, false)
 }
 
 func (u *updateModel) loadCmdWithCleanup(path string, removeAfter bool) tea.Cmd {
@@ -132,10 +146,74 @@ func (u *updateModel) loadCmdWithCleanup(path string, removeAfter bool) tea.Cmd 
 }
 
 func (u *updateModel) downloadCmd() tea.Cmd {
+	ctx, cancel := context.WithCancel(context.Background())
+	u.downloadCancel = cancel
+	u.downloadCanceled = false
+	u.downloadProgress = 0
+	u.downloadTotal = 0
+	ch := make(chan necaupdate.DownloadProgress, 16)
+	u.downloadCh = ch
+	return tea.Batch(
+		func() tea.Msg {
+			path, err := necaupdate.DownloadGitHubPackageWithProgress(ctx, runtime.GOARCH, func(progress necaupdate.DownloadProgress) {
+				select {
+				case ch <- progress:
+				default:
+				}
+			})
+			close(ch)
+			return updateDownloadedMsg{path: path, err: err}
+		},
+		waitDownloadProgress(ch),
+	)
+}
+
+func waitDownloadProgress(ch <-chan necaupdate.DownloadProgress) tea.Cmd {
 	return func() tea.Msg {
-		path, err := necaupdate.DownloadGitHubPackage(context.Background(), runtime.GOARCH)
-		return updateDownloadedMsg{path: path, err: err}
+		progress, ok := <-ch
+		if !ok {
+			return updateProgressMsg{done: true}
+		}
+		return updateProgressMsg{received: progress.Received, total: progress.Total}
 	}
+}
+
+func (u *updateModel) cancelDownload() {
+	if !u.downloading || u.downloadCanceled {
+		return
+	}
+	u.downloadCanceled = true
+	if u.downloadCancel != nil {
+		u.downloadCancel()
+		u.downloadCancel = nil
+	}
+	u.addLog(tuiText("update.cancelling_download_waiting_for_temporary_file_cleanup"))
+}
+
+func (u *updateModel) clearCache() {
+	if u.downloading {
+		u.cancelDownload()
+		return
+	}
+	if u.pkgPath == "" {
+		u.addLog(tuiText("update.there_is_no_download_cache_to_clear"))
+		return
+	}
+	if !u.pkgFromGitHub {
+		u.addLog(tuiText("update.the_current_package_was_selected_manually_local_file_n"))
+		return
+	}
+	if err := os.Remove(u.pkgPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		u.addLog(tuiText("update.failed_to_clear_download_cache") + err.Error())
+		return
+	}
+	u.addLog(tuiText("update.download_cache_cleared"))
+	u.pkg = nil
+	u.pkgPath = ""
+	u.pkgFromGitHub = false
+	u.installed = false
+	u.relation = updateRelationUnknown
+	u.err = ""
 }
 
 func (u *updateModel) startDownload() {
@@ -143,21 +221,38 @@ func (u *updateModel) startDownload() {
 	u.verifying = false
 	u.pkg = nil
 	u.pkgPath = ""
+	u.pkgFromGitHub = false
+	u.downloadProgress = 0
+	u.downloadTotal = 0
+	u.downloadCanceled = false
 	u.installed = false
 	u.confirm = updateConfirmNone
 	u.relation = updateRelationUnknown
 	u.err = ""
-	u.addLog("[INFO] 正在从 GitHub 下载稳定版更新包…")
+	u.addLog(tuiText("update.downloading_the_stable_update_package_from_github"))
 }
 
 func (u *updateModel) handleDownloaded(msg updateDownloadedMsg) tea.Cmd {
 	u.downloading = false
+	u.downloadCancel = nil
+	u.downloadCh = nil
+	u.downloadProgress = 0
+	u.downloadTotal = 0
 	u.verifying = false
-	if msg.err != nil {
-		u.err = msg.err.Error()
-		u.addLog("[ERR] GitHub 下载失败：" + msg.err.Error())
+	if u.downloadCanceled {
+		u.downloadCanceled = false
+		if msg.path != "" {
+			_ = os.Remove(msg.path)
+		}
+		u.addLog(tuiText("update.download_cancelled_temporary_file_cleaned_up"))
 		return nil
 	}
+	if msg.err != nil {
+		u.err = msg.err.Error()
+		u.addLog(tuiText("update.github_download_failed") + msg.err.Error())
+		return nil
+	}
+	u.pkgFromGitHub = true
 	u.pkgPath = msg.path
 	u.verifying = true
 	u.pkg = nil
@@ -165,8 +260,42 @@ func (u *updateModel) handleDownloaded(msg updateDownloadedMsg) tea.Cmd {
 	u.confirm = updateConfirmNone
 	u.relation = updateRelationUnknown
 	u.err = ""
-	u.addLog("[INFO] 下载完成，正在校验签名与文件哈希…")
+	u.addLog(tuiText("update.download_complete_verifying_signature_and_file_hashes"))
 	return u.loadDownloadedCmd(msg.path)
+}
+
+func (u *updateModel) downloadStatus() string {
+	if u.downloadCanceled {
+		return tuiText("app.cancelling_download")
+	}
+	received := formatDownloadSize(u.downloadProgress)
+	if u.downloadTotal <= 0 {
+		return "--% " + received
+	}
+	percent := int(float64(u.downloadProgress) * 100 / float64(u.downloadTotal))
+	if percent < 0 {
+		percent = 0
+	}
+	if percent > 100 {
+		percent = 100
+	}
+	return fmt.Sprintf("%d%% %s/%s", percent, received, formatDownloadSize(u.downloadTotal))
+}
+
+func formatDownloadSize(n int64) string {
+	if n < 0 {
+		n = 0
+	}
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1fG", float64(n)/float64(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1fM", float64(n)/float64(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.0fK", float64(n)/float64(1<<10))
+	default:
+		return fmt.Sprintf("%dB", n)
+	}
 }
 
 func (u *updateModel) installCmd() tea.Cmd {
@@ -178,7 +307,7 @@ func (u *updateModel) installCmd() tea.Cmd {
 	allowDowngrade := u.relation == updateRelationRollback || u.relation == updateRelationUnknown
 	return func() tea.Msg {
 		if pkg == nil {
-			return updateInstalledMsg{err: fmt.Errorf("没有可安装的更新包")}
+			return updateInstalledMsg{err: fmt.Errorf("%s", tuiText("update.no_installable_update_package"))}
 		}
 		err := necaupdate.InstallPackage(pkg, necaupdate.InstallOptions{
 			CurrentVersion: current,
@@ -198,7 +327,7 @@ func (u *updateModel) handleLoaded(msg updateLoadedMsg) {
 		u.err = msg.err.Error()
 		u.confirm = updateConfirmNone
 		u.relation = updateRelationUnknown
-		u.addLog("[ERR] " + msg.err.Error())
+		u.addLog("[ERROR] " + msg.err.Error())
 		return
 	}
 	u.pkg = msg.pkg
@@ -208,90 +337,71 @@ func (u *updateModel) handleLoaded(msg updateLoadedMsg) {
 	u.confirm = updateConfirmNone
 	u.currentVersion = version.Get().Version
 	u.relation = classifyVersion(u.currentVersion, msg.pkg.Info.Version)
-	u.addLog(fmt.Sprintf("校验通过：%s  %s/%s", msg.pkg.Info.Version, msg.pkg.Info.OS, msg.pkg.Info.Arch))
-	u.addLog("当前版本：" + u.currentVersion + "；升级包版本：" + msg.pkg.Info.Version)
+	u.addLog(fmt.Sprintf(tuiText("update.verification_passed"), msg.pkg.Info.Version, msg.pkg.Info.OS, msg.pkg.Info.Arch))
+	u.addLog(tuiText("update.current_version") + u.currentVersion + tuiText("update.package_version") + msg.pkg.Info.Version)
 	switch u.relation {
 	case updateRelationSame:
-		u.addLog("[WARN] 版本一致：升级包与当前版本相同，是否重新安装？")
+		u.addLog(tuiText("update.same_version_the_package_matches_the_current_version_r_2"))
 	case updateRelationRollback:
-		u.addLog("[WARN] 升级包版本低于当前版本：这是回滚，安装前会再次提醒。")
+		u.addLog(tuiText("update.the_package_version_is_lower_this_is_a_rollback_you_wi"))
 	case updateRelationUnknown:
-		u.addLog("[WARN] 版本关系无法解析，可能为回滚；安装前会再次提醒。")
+		u.addLog(tuiText("update.version_relationship_could_not_be_parsed_this_may_be_a"))
 	default:
-		u.addLog("升级包版本高于当前版本，可升级。")
+		u.addLog(tuiText("update.the_package_version_is_higher_upgrade_available"))
 	}
-	u.addLog("按 Enter 进入版本确认；安装前会备份当前二进制。")
+	u.addLog(tuiText("update.press_enter_to_confirm_the_version_the_current_binarie"))
 }
 
 func (u *updateModel) handleInstalled(msg updateInstalledMsg) {
 	u.installing = false
 	if msg.err != nil {
 		u.err = msg.err.Error()
-		u.addLog("[ERR] 安装失败：" + msg.err.Error())
+		u.addLog(tuiText("update.installation_failed") + msg.err.Error())
 		return
 	}
 	u.installed = true
 	u.err = ""
 	u.confirm = updateConfirmNone
-	u.addLog("安装完成。请退出并重新启动 neca tui 使用新版本。")
-}
-
-func updateLogStyle(line string) string {
-	switch {
-	case strings.HasPrefix(line, "[WARN]"):
-		return warnStyle(line)
-	case strings.HasPrefix(line, "[ERR]"):
-		return dangerStyle(line)
-	case strings.HasPrefix(line, "[INFO]"):
-		return successStyle(line)
-	default:
-		return line
+	if u.pkgFromGitHub && u.pkgPath != "" {
+		_ = os.Remove(u.pkgPath)
+		u.pkgPath = ""
+		u.pkgFromGitHub = false
 	}
+	u.addLog(tuiText("update.installation_complete_exit_and_restart_neca_tui_to_use"))
 }
 
 func (u *updateModel) confirmBand(width int, currentVersion, pkgVersion string) []string {
 	if u.confirm == updateConfirmNone {
 		return nil
 	}
-	title := "版本确认"
+	title := tuiText("update.version_confirmation")
 	warning := ""
-	code := ansiBold + ansiYellow
 	switch {
 	case u.confirm == updateConfirmRollback:
-		title = "回滚二次确认"
-		warning = "[WARN] 回滚后需重新启动并人工验证；确定继续？"
-		code = ansiBold + ansiRed
+		title = tuiText("update.rollback_second_confirmation")
+		warning = tuiText("update.after_rollback_restart_and_verify_manually_continue")
 	case u.relation == updateRelationSame:
-		warning = "[WARN] 版本一致：当前与升级包相同，是否重新安装？"
+		warning = tuiText("update.same_version_the_package_matches_the_current_version_r")
 	case u.relation == updateRelationRollback:
-		warning = "[WARN] 升级包版本更低，这是回滚；确认后还需二次确认。"
-		code = ansiBold + ansiRed
+		warning = tuiText("update.the_package_version_is_lower_this_is_a_rollback_a_seco")
 	case u.relation == updateRelationUnknown:
-		warning = "[WARN] 版本关系无法解析，可能为回滚；确认后还需二次确认。"
-		code = ansiBold + ansiRed
+		warning = tuiText("update.version_relationship_could_not_be_parsed_this_may_be_a_2")
 	default:
-		warning = "[INFO] 升级包版本更高。"
-		code = ansiBold + ansiGreen
+		warning = tuiText("update.the_package_version_is_higher")
 	}
-	titleLine := "── " + title + " "
-	if rest := width - ansiWidth(titleLine); rest > 0 {
-		titleLine += strings.Repeat("─", rest)
-	} else {
-		titleLine = cutStyled(titleLine, width)
+	dialog := yesNoDialog{
+		Title:    title,
+		Body:     append([]string{tuiText("update.current_version_3") + currentVersion + tuiText("update.package") + pkgVersion}, eventLines(warning, width)...),
+		YesLabel: tuiText("actions.continue"),
+		NoLabel:  tuiText("actions.cancel"),
+		Focus:    u.confirmFocus,
 	}
-	versionLine := "当前版本 " + currentVersion + "    升级包 " + pkgVersion
-	prompt := "  " + promptYesStyle("[Y] 继续") + "        " + promptNoStyle("[N]/[Esc] 取消")
-	return []string{
-		style(titleLine, code),
-		pad(cut(clean(versionLine), width), width),
-		style(pad(cut(clean(warning), width), width), code),
-		pad(cutStyled(prompt, width), width),
-	}
+	return dialog.Render(width)
 }
 
 func (u *updateModel) view(width, height int) string {
 	if width < 24 || height < 8 {
-		return "升级窗口尺寸不足\n"
+		return tuiText("update.update_window_too_small")
 	}
 	left := width / 4
 	if left < 22 {
@@ -307,45 +417,45 @@ func (u *updateModel) view(width, height int) string {
 	if right < 8 {
 		right = 8
 	}
-	leftLines := []string{"更新方式"}
-	manual := "  [1] 手动升级包"
+	leftLines := []string{tuiText("update.update_method")}
+	manual := tuiText("update.manual_package")
 	if u.cursor == 0 {
-		manual = "> [1] 手动升级包"
+		manual = tuiText("update.manual_package_2")
 	}
-	github := "  [2] GitHub 下载"
+	github := tuiText("update.github_download")
 	if u.cursor == 1 {
-		github = "> [2] GitHub 下载"
+		github = tuiText("update.github_download_2")
 	}
 	leftLines = append(leftLines, selectableRow(manual, left, u.cursor == 0), selectableRow(github, left, u.cursor == 1))
 	currentVersion := u.currentVersion
 	if currentVersion == "" {
 		currentVersion = version.Get().Version
 	}
-	pkgVersion := "未选择"
+	pkgVersion := tuiText("update.not_selected_2")
 	if u.downloading {
-		pkgVersion = "下载中"
+		pkgVersion = tuiText("update.downloading")
 	} else if u.verifying {
-		pkgVersion = "校验中"
+		pkgVersion = tuiText("update.verifying_2")
 	} else if u.pkg != nil {
 		pkgVersion = u.pkg.Info.Version
 	} else if u.pkgPath != "" {
-		pkgVersion = "校验失败"
+		pkgVersion = tuiText("update.verification_failed")
 	}
-	leftLines = append(leftLines, "", "当前版本", "  "+cut(clean(currentVersion), left-2))
-	leftLines = append(leftLines, "升级包版本", "  "+cut(clean(pkgVersion), left-2))
-	leftLines = append(leftLines, "版本关系", "  "+cut(u.relation.label(), left-2))
-	leftLines = append(leftLines, "升级包文件")
+	leftLines = append(leftLines, "", tuiText("update.current_version_2"), "  "+cut(clean(currentVersion), left-2))
+	leftLines = append(leftLines, tuiText("update.package_version_2"), "  "+cut(clean(pkgVersion), left-2))
+	leftLines = append(leftLines, tuiText("update.version_relationship"), "  "+cut(u.relation.label(), left-2))
+	leftLines = append(leftLines, tuiText("update.package_file"))
 	if u.downloading {
-		leftLines = append(leftLines, "  GitHub 下载中")
+		leftLines = append(leftLines, tuiText("update.downloading_from_github"))
 	} else if u.verifying {
-		leftLines = append(leftLines, "  正在校验")
+		leftLines = append(leftLines, tuiText("update.verifying"))
 	} else if u.pkgPath == "" {
-		leftLines = append(leftLines, "  未选择")
+		leftLines = append(leftLines, tuiText("update.not_selected"))
 	} else {
 		leftLines = append(leftLines, "  "+cut(clean(filepath.Base(u.pkgPath)), left-2))
 	}
 	if u.pkg != nil {
-		leftLines = append(leftLines, "  已校验  "+u.pkg.Info.Arch)
+		leftLines = append(leftLines, tuiText("update.verified")+u.pkg.Info.Arch)
 	}
 	band := u.confirmBand(width, currentVersion, pkgVersion)
 	bodyHeight := height - len(band)
@@ -358,19 +468,19 @@ func (u *updateModel) view(width, height int) string {
 	var progress string
 	switch {
 	case u.downloading:
-		progress = "GitHub 下载中…"
+		progress = u.downloadStatus()
 	case u.verifying:
-		progress = "正在校验…"
+		progress = tuiText("update.verifying_3")
 	case u.installing:
-		progress = "安装中…"
+		progress = tuiText("update.installing")
 	case u.installed:
-		progress = "已安装，等待重启"
+		progress = tuiText("update.installed_awaiting_restart")
 	case u.confirm != updateConfirmNone:
-		progress = "等待版本确认"
+		progress = tuiText("update.awaiting_version_confirmation")
 	case u.pkg != nil:
-		progress = "校验通过，等待确认"
+		progress = tuiText("update.verified_awaiting_confirmation")
 	default:
-		progress = "等待选择升级包"
+		progress = tuiText("update.awaiting_package_selection")
 	}
 	progressWidth := right - ansiWidth(progress) - 3
 	if progressWidth < 4 {
@@ -383,6 +493,15 @@ func (u *updateModel) view(width, height int) string {
 	}
 	if u.downloading {
 		filled = progressWidth / 4
+		if u.downloadTotal > 0 {
+			filled = int(float64(progressWidth) * float64(u.downloadProgress) / float64(u.downloadTotal))
+			if filled < 0 {
+				filled = 0
+			}
+			if filled > progressWidth {
+				filled = progressWidth
+			}
+		}
 	}
 	if u.verifying {
 		filled = progressWidth / 2
@@ -393,7 +512,7 @@ func (u *updateModel) view(width, height int) string {
 	bar += strings.Repeat("█", filled)
 	bar += strings.Repeat("░", progressWidth-filled)
 	bar += "] " + progress
-	rightLines := []string{"更新日志"}
+	rightLines := []string{tuiText("update.update_log")}
 	if len(rightLines) > bodyHeight-3 {
 		rightLines = rightLines[:bodyHeight-3]
 	}
@@ -416,9 +535,15 @@ func (u *updateModel) view(width, height int) string {
 	if start < 0 {
 		start = 0
 	}
+	var wrapped []string
 	for _, line := range u.log[start:end] {
-		line = pad(cut(clean(line), right), right)
-		rightLines = append(rightLines, updateLogStyle(line))
+		wrapped = append(wrapped, eventLines(line, right)...)
+	}
+	if len(wrapped) > logRows {
+		wrapped = wrapped[len(wrapped)-logRows:]
+	}
+	for _, line := range wrapped {
+		rightLines = append(rightLines, pad(cut(line, right), right))
 	}
 	for len(rightLines) < bodyHeight-2 {
 		rightLines = append(rightLines, "")

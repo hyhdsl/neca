@@ -19,21 +19,13 @@ const (
 )
 
 // style 用 SGR 包住完整词条；调用方先完成截断和补齐，避免宽度计算包含控制序列。
-// NO_COLOR 或 TERM=dumb 时返回原文，调用方仍需保留 [WARN]/[Y]/[N] 等文本标记。
+// NO_COLOR 或 TERM=dumb 时返回原文，调用方仍需保留 [INFO]/[WARN]/[ERROR] 等文本标记。
 func style(s, code string) string {
 	if !stylesEnabled() || code == "" {
 		return s
 	}
 	return code + s + ansiReset
 }
-
-func warnStyle(s string) string   { return style(s, ansiBold+ansiYellow) }
-func dangerStyle(s string) string { return style(s, ansiBold+ansiRed) }
-func successStyle(s string) string {
-	return style(s, ansiBold+ansiGreen)
-}
-func promptYesStyle(s string) string { return style(s, ansiBold+ansiGreen) }
-func promptNoStyle(s string) string  { return style(s, ansiBold+ansiRed) }
 
 // reverseStyle 用终端反显包住完整词条；调用方必须先完成截断和补齐。
 // NO_COLOR 或 TERM=dumb 时只保留调用方的 > 前缀，不输出不可识别的 SGR。

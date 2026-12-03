@@ -70,6 +70,7 @@ type issueForm struct {
 	installersBackup bool
 	p12Backup        string
 	err              string
+	reissue          bool
 }
 
 func newIssueForm() *issueForm {
@@ -377,6 +378,9 @@ func (m Model) handleIssue(key string) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.moveIssueFocus(1)
 	case "enter":
+		if m.issue.reissue && m.issue.focus == issueFieldCN {
+			return m, nil
+		}
 		if m.issue.focus == issueFieldReview {
 			in, err := m.issue.validate()
 			if err != nil {
@@ -506,6 +510,9 @@ func (m Model) handleIssueReview(key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.lastAction = actionIssue
+		if m.issue.reissue {
+			m.lastAction = actionReissue
+		}
 		m.busy = true
 		return m, m.issueCmd(in)
 	}
@@ -514,18 +521,31 @@ func (m Model) handleIssueReview(key string) (tea.Model, tea.Cmd) {
 
 func (m Model) issueCmd(in IssueInput) tea.Cmd {
 	service := m.service
+	reissue := m.issue != nil && m.issue.reissue
 	return func() tea.Msg {
+		action := actionIssue
+		if reissue {
+			action = actionReissue
+		}
 		if service == nil {
-			return actionDoneMsg{action: actionIssue, err: fmt.Errorf("%s", tuiText("actions.tui_service_not_initialized"))}
+			return actionDoneMsg{action: action, err: fmt.Errorf("%s", tuiText("actions.tui_service_not_initialized"))}
+		}
+		if reissue {
+			result, err := service.Reissue(context.Background(), in)
+			return actionDoneMsg{action: action, result: result, err: err}
 		}
 		result, err := service.Issue(context.Background(), in)
-		return actionDoneMsg{action: actionIssue, result: result, err: err}
+		return actionDoneMsg{action: action, result: result, err: err}
 	}
 }
 
 func (m Model) issueView() string {
 	var b strings.Builder
-	b.WriteString(m.header(tuiText("actions.issue_certificate")))
+	title := tuiText("actions.issue_certificate")
+	if m.issue != nil && m.issue.reissue {
+		title = tuiText("actions.reissue_certificate")
+	}
+	b.WriteString(m.header(title))
 	if m.issue == nil {
 		m.issue = newIssueForm()
 	}
@@ -717,7 +737,11 @@ func (f *issueForm) valueView(value string, index, width int) string {
 
 func (m Model) issueReviewView() string {
 	var b strings.Builder
-	b.WriteString(tuiText("issue.issue_review"))
+	if m.issue != nil && m.issue.reissue {
+		b.WriteString(tuiText("issue.reissue_review"))
+	} else {
+		b.WriteString(tuiText("issue.issue_review"))
+	}
 	in := m.issue.input()
 	fmt.Fprintf(&b, "CN:        %s\n", clean(in.CN))
 	if in.Days > 0 {

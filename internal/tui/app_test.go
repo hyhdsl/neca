@@ -31,6 +31,9 @@ type fakeService struct {
 	verifyErr  error
 	trash      []core.TrashEntry
 	trashErr   error
+	unrevoked  string
+	restored   string
+	reissued   string
 	status     *P0Status
 	statusErr  error
 }
@@ -78,6 +81,21 @@ func (f *fakeService) Revoke(_ context.Context, cn string) (*core.CertificateRes
 func (f *fakeService) Trash(_ context.Context, cn string) (*core.CertificateResult, error) {
 	f.trashed = cn
 	return &core.CertificateResult{CN: cn, Serial: "TRASHED"}, nil
+}
+
+func (f *fakeService) Unrevoke(_ context.Context, cn string) (*core.CertificateResult, error) {
+	f.unrevoked = cn
+	return &core.CertificateResult{CN: cn, Serial: "UNREVOKED"}, nil
+}
+
+func (f *fakeService) Restore(_ context.Context, id string) (*core.CertificateResult, error) {
+	f.restored = id
+	return &core.CertificateResult{CN: id}, nil
+}
+
+func (f *fakeService) Reissue(_ context.Context, in IssueInput) (*core.CertificateResult, error) {
+	f.reissued = in.CN
+	return &core.CertificateResult{CN: in.CN, Serial: "REISSUED"}, nil
 }
 
 func (f *fakeService) SetLanguage(lang string) error {
@@ -210,6 +228,77 @@ func TestP0ReadOnlyScreens(t *testing.T) {
 	m.about = &aboutModel{loading: false, info: aboutInfo{Status: fake.status}}
 	if got := m.View().Content; !strings.Contains(got, strings.TrimSpace(tuiText("about.runtime_status"))) || !strings.Contains(got, "creds") || !strings.Contains(got, "2.0 KB") {
 		t.Fatalf("about status missing content: %q", got)
+	}
+}
+
+func TestUnrevokeAction(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{Certs: []core.CertInfo{{CN: "alice", Status: "已吊销", Serial: "A1"}}}}
+	m := NewModel(fake)
+	m.loading = false
+	m.result = fake.result
+	m.screen = ScreenDetail
+	m.selected = 0
+	next, _ := m.handleKey("u")
+	m = next.(Model)
+	if m.pending != actionUnrevoke {
+		t.Fatalf("u did not open unrevoke confirmation: pending=%v", m.pending)
+	}
+	next, cmd := m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("unrevoke command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.unrevoked != "alice" || m.lastAction != actionUnrevoke {
+		t.Fatalf("unrevoke not executed: fake=%q action=%v", fake.unrevoked, m.lastAction)
+	}
+}
+
+func TestTrashRestoreAction(t *testing.T) {
+	fake := &fakeService{trash: []core.TrashEntry{{ID: "trash-1", CN: "bob"}}}
+	m := NewModel(fake)
+	m.screen = ScreenTrash
+	m.trashEntries = fake.trash
+	m.trashSelected = 0
+	next, _ := m.handleKey("enter")
+	m = next.(Model)
+	if m.pending != actionRestoreTrash || m.pendingTrashID != "trash-1" {
+		t.Fatalf("restore confirmation missing: pending=%v id=%q", m.pending, m.pendingTrashID)
+	}
+	next, cmd := m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("restore command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.restored != "trash-1" || m.lastAction != actionRestoreTrash {
+		t.Fatalf("restore not executed: fake=%q action=%v", fake.restored, m.lastAction)
+	}
+}
+
+func TestReissueFromDetail(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{Certs: []core.CertInfo{{CN: "alice", Status: "有效", Serial: "A1"}}}}
+	m := NewModel(fake)
+	m.loading = false
+	m.result = fake.result
+	m.screen = ScreenDetail
+	m.selected = 0
+	next, _ := m.handleKey("e")
+	m = next.(Model)
+	if m.screen != ScreenIssue || m.issue == nil || !m.issue.reissue || m.issue.cn != "alice" {
+		t.Fatalf("reissue form not opened: screen=%v issue=%+v", m.screen, m.issue)
+	}
+	next, cmd := m.handleIssueReview("enter")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("reissue command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.reissued != "alice" || m.lastAction != actionReissue {
+		t.Fatalf("reissue not executed: fake=%q action=%v", fake.reissued, m.lastAction)
 	}
 }
 

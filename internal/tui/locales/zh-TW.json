@@ -261,7 +261,7 @@
   "app.verify": "用戶端校驗",
   "app.trash": "回收桶",
   "app.footer_verify": "[r] 重新整理  [Esc] 返回  [F1] 導覽  [Ctrl+C] 退出",
-  "app.footer_trash": "[r] 重新整理  [Esc] 返回  [F1] 導覽  [Ctrl+C] 退出",
+  "app.footer_trash": "[Enter] 恢復  [r] 重新整理  [Esc] 返回  [F1] 導覽  [Ctrl+C] 退出",
   "verify.title": "用戶端校驗",
   "verify.loading": "正在校驗用戶端 p12…\n",
   "verify.read_failed": "[ERROR] 校驗用戶端失敗: ",
@@ -275,7 +275,7 @@
   "trash.title": "回收桶",
   "trash.loading": "正在讀取回收桶…\n",
   "trash.read_failed": "[ERROR] 讀取回收桶失敗: ",
-  "trash.readonly_note": "唯讀清單；恢復／清理屬於後續階段。\n",
+  "trash.readonly_note": "按 Enter 恢復選取項目；清理屬於後續階段。\n",
   "trash.empty": "回收桶為空。\n",
   "trash.table_cn": "CN",
   "trash.table_id": "ID",
@@ -289,5 +289,12 @@
   "about.index_rows": "索引列:  %d\n",
   "about.trash_entries": "回收桶:  %d 項\n",
   "about.downloads": "下載包:  %d 個，%s\n",
-  "about.status_warning": "警告: "
+  "about.status_warning": "警告: ",
+  "actions.unrevoke_certificate": "恢復撤銷",
+  "actions.restore_from_trash": "從回收桶恢復",
+  "actions.reissue_certificate": "重新簽發",
+  "actions.this_unrevokes_the_certificate_and_updates_the_crl": "此操作會恢復已撤銷憑證並重新產生 CRL。",
+  "actions.this_restores_the_trash_entry_and_related_files": "此操作會從回收桶恢復憑證及其相關檔案。",
+  "issue.reissue_review": "重新簽發複核\n\n",
+  "app.detail_actions": "[r] 撤銷 [u] 恢復 [e] 重簽 [t] 回收桶 [Esc] 返回 [Ctrl+C] 退出"
 }

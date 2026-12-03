@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"strings"
 	"time"
@@ -40,6 +41,10 @@ type Service interface {
 	Status(ctx context.Context) (*P0Status, error)
 	Issue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
 	Reissue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
+	Package(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
+	Downloads(ctx context.Context) ([]core.DownloadEntry, error)
+	CleanDownloads(ctx context.Context, all bool) (int, error)
+	Delete(ctx context.Context, cn string, purge bool) (*core.CertificateResult, error)
 	Revoke(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Unrevoke(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Trash(ctx context.Context, cn string) (*core.CertificateResult, error)
@@ -207,6 +212,77 @@ func (s *coreService) Reissue(ctx context.Context, in IssueInput) (*core.Certifi
 		return nil, err
 	}
 	if warning := s.audit("reissue", in.CN, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
+// Package 为现有证书补平台并重建选中平台包，然后生成一个未签名下载 zip。
+func (s *coreService) Package(ctx context.Context, in IssueInput) (*core.CertificateResult, error) {
+	installersRaw := strings.TrimSpace(in.Installers)
+	if installersRaw == "" {
+		installersRaw = s.d.Config.Installers
+	}
+	installers, err := core.ParseInstallers(installersRaw)
+	if err != nil {
+		return nil, err
+	}
+	profile := s.d.Config.P12Profile
+	if strings.TrimSpace(in.P12Profile) != "" {
+		profile, err = core.ParseP12Profile(strings.TrimSpace(in.P12Profile))
+		if err != nil {
+			return nil, err
+		}
+	}
+	result, err := core.RenderPackage(ctx, s.d.Config, s.d.OpenSSL, in.CN, in.Platforms, installers, profile)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := core.SetPlatforms(s.d.Config, in.CN, result.Platforms); err != nil {
+		return nil, err
+	}
+	entry, err := core.CreateDownloadZip(s.d.Config, in.CN, result.Platforms)
+	if err != nil {
+		return nil, err
+	}
+	result.Messages = append(result.Messages, tuiText("package.download_created")+entry.Path)
+	if warning := s.audit("package", in.CN, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
+func (s *coreService) Downloads(ctx context.Context) ([]core.DownloadEntry, error) {
+	return core.ListDownloads(s.d.Config)
+}
+
+func (s *coreService) CleanDownloads(ctx context.Context, all bool) (int, error) {
+	removed, err := core.CleanDownloads(s.d.Config, all)
+	if err != nil {
+		return removed, err
+	}
+	mode := "expired"
+	if all {
+		mode = "all"
+	}
+	_ = core.AppendAuditEntry(s.d.Config, core.AuditRequest{
+		Origin:    "tui",
+		RequestID: core.NewAuditRequestID(),
+		Actor:     "root",
+		Target:    "downloads:" + mode,
+		Action:    "downloads-clean",
+		Result:    fmt.Sprintf("removed=%d", removed),
+	})
+	return removed, nil
+}
+
+// Delete 仅在 TUI 已完成精确 CN 输入后调用；purge 会同时移除吊销记录。
+func (s *coreService) Delete(ctx context.Context, cn string, purge bool) (*core.CertificateResult, error) {
+	result, err := core.DeleteCertificate(ctx, s.d.Config, s.d.Store, s.d.OpenSSL, s.d.Engine, cn, purge, false)
+	if err != nil {
+		return nil, err
+	}
+	if warning := s.audit("delete", cn, result); warning != "" {
 		result.Warnings = append(result.Warnings, warning)
 	}
 	return result, nil

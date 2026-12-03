@@ -24,6 +24,9 @@ const (
 	ScreenTrash
 	ScreenDownloads
 	ScreenDeleteConfirm
+	ScreenBackupVerify
+	ScreenConfig
+	ScreenWeb
 	ScreenResult
 	ScreenIssue
 	ScreenIssueReview
@@ -63,6 +66,21 @@ type downloadsCleanedMsg struct {
 	all     bool
 	removed int
 	err     error
+}
+
+type backupVerifyLoadedMsg struct {
+	result *core.BackupVerifyResult
+	err    error
+}
+
+type configLoadedMsg struct {
+	snapshot map[string]any
+	err      error
+}
+
+type webStatusLoadedMsg struct {
+	status *WebStatusView
+	err    error
 }
 
 type deleteDoneMsg struct {
@@ -117,6 +135,21 @@ type Model struct {
 	deletePurge  bool
 	deleteInput  string
 	deleteErr    error
+
+	backupPath    string
+	backupResult  *core.BackupVerifyResult
+	backupLoading bool
+	backupErr     error
+
+	configRows     []string
+	configSelected int
+	configOffset   int
+	configLoading  bool
+	configErr      error
+
+	webStatus  *WebStatusView
+	webLoading bool
+	webErr     error
 
 	selected   int
 	listOffset int
@@ -269,6 +302,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = ScreenDownloads
 		m.downloadsLoading = true
 		return m, loadDownloadsCmd(m.service)
+	case backupVerifyLoadedMsg:
+		m.backupLoading = false
+		m.backupResult = msg.result
+		m.backupErr = msg.err
+		return m, nil
+	case configLoadedMsg:
+		m.configLoading = false
+		m.configErr = msg.err
+		m.configRows = flattenConfig(msg.snapshot)
+		if len(m.configRows) == 0 {
+			m.configSelected = 0
+		} else if m.configSelected >= len(m.configRows) {
+			m.configSelected = len(m.configRows) - 1
+		}
+		return m, nil
+	case webStatusLoadedMsg:
+		m.webLoading = false
+		m.webStatus = msg.status
+		m.webErr = msg.err
+		return m, nil
 	case deleteDoneMsg:
 		m.busy = false
 		if msg.err != nil {
@@ -329,6 +382,17 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	if m.screen == ScreenFilePicker {
 		return m.handleFilePicker(key)
 	}
+	if m.help {
+		if key == "?" || key == "esc" {
+			m.help = false
+		}
+		return m, nil
+	}
+	issueEditing := m.screen == ScreenIssue && m.issue != nil && m.issue.editing
+	if key == "?" && m.screen != ScreenDeleteConfirm && !issueEditing {
+		m.help = true
+		return m, nil
+	}
 	if m.screen == ScreenUpdate {
 		return m.handleUpdate(key)
 	}
@@ -353,25 +417,25 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	if m.screen == ScreenDeleteConfirm {
 		return m.handleDeleteConfirm(key)
 	}
+	if m.screen == ScreenBackupVerify {
+		return m.handleBackupVerify(key)
+	}
+	if m.screen == ScreenConfig {
+		return m.handleConfig(key)
+	}
+	if m.screen == ScreenWeb {
+		return m.handleWeb(key)
+	}
 	if m.screen == ScreenIssue {
 		return m.handleIssue(key)
 	}
 	if m.screen == ScreenIssueReview {
 		return m.handleIssueReview(key)
 	}
-	if m.help {
-		if key == "?" || key == "esc" {
-			m.help = false
-		}
-		return m, nil
-	}
 	switch key {
 	case "f1":
 		m.nav = true
 		m.navIndex = 0
-		return m, nil
-	case "?":
-		m.help = true
 		return m, nil
 	}
 	switch m.screen {
@@ -446,6 +510,10 @@ func (m Model) handleDetail(key string) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.screen = ScreenList
 	case "r":
+		m.loading = true
+		m.err = nil
+		return m, loadCmd(m.service)
+	case "v":
 		if m.hasSelection() {
 			m.beginAction(actionRevoke)
 		}
@@ -547,7 +615,7 @@ func (m Model) handleUpdate(key string) (tea.Model, tea.Cmd) {
 		}
 		m.update.startDownload()
 		return m, m.update.downloadCmd()
-	case "r":
+	case "o":
 		return m.openUpdatePicker()
 	case "x":
 		m.update.clearCache()
@@ -629,16 +697,28 @@ func (m Model) handleFilePicker(key string) (tea.Model, tea.Cmd) {
 	if result.Canceled {
 		return m, nil
 	}
-	if len(result.Paths) > 0 && m.update != nil {
-		m.update.pkg = nil
-		m.update.pkgPath = result.Paths[0]
-		m.update.verifying = true
-		m.update.installed = false
-		m.update.confirm = updateConfirmNone
-		m.update.relation = updateRelationUnknown
-		m.update.addLog(tuiText("app.selected") + result.Paths[0])
-		m.update.addLog(tuiText("app.verifying_signature_and_file_hashes"))
-		return m, m.update.loadCmd(result.Paths[0])
+	if len(result.Paths) == 0 {
+		return m, nil
+	}
+	switch returnScreen {
+	case ScreenUpdate:
+		if m.update != nil {
+			m.update.pkg = nil
+			m.update.pkgPath = result.Paths[0]
+			m.update.verifying = true
+			m.update.installed = false
+			m.update.confirm = updateConfirmNone
+			m.update.relation = updateRelationUnknown
+			m.update.addLog(tuiText("app.selected") + result.Paths[0])
+			m.update.addLog(tuiText("app.verifying_signature_and_file_hashes"))
+			return m, m.update.loadCmd(result.Paths[0])
+		}
+	case ScreenBackupVerify:
+		m.backupPath = result.Paths[0]
+		m.backupLoading = true
+		m.backupResult = nil
+		m.backupErr = nil
+		return m, loadBackupVerifyCmd(m.service, m.backupPath)
 	}
 	return m, nil
 }
@@ -680,6 +760,9 @@ func (m *Model) navRows() []navRow {
 	rows = append(rows, navRow{label: tuiText("app.settings"), depth: 0, parent: true, id: "settings"})
 	if m.navSettingsOpen {
 		rows = append(rows, navRow{label: tuiText("app.language"), depth: 1, target: ScreenLanguage})
+		rows = append(rows, navRow{label: tuiText("app.config"), depth: 1, target: ScreenConfig})
+		rows = append(rows, navRow{label: tuiText("app.web_status"), depth: 1, target: ScreenWeb})
+		rows = append(rows, navRow{label: tuiText("app.backup_verify"), depth: 1, target: ScreenBackupVerify})
 		rows = append(rows, navRow{label: tuiText("app.update_software"), depth: 1, target: ScreenUpdate})
 		rows = append(rows, navRow{label: tuiText("app.about"), depth: 1, target: ScreenAbout})
 	}
@@ -725,6 +808,10 @@ func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
 		m.navIndex += m.visibleRows()
 	case "pgup":
 		m.navIndex -= m.visibleRows()
+	case "g":
+		m.navIndex = 0
+	case "G":
+		m.navIndex = len(rows) - 1
 	case "right", "l":
 		if rows[m.navIndex].parent {
 			m.setNavGroup(rows[m.navIndex].id, true)
@@ -764,6 +851,16 @@ func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
 				m.issue = newIssueForm()
 			case ScreenUpdate:
 				m.update = newUpdateModel()
+			case ScreenConfig:
+				m.configLoading = true
+				m.configErr = nil
+				return m, loadConfigCmd(m.service)
+			case ScreenWeb:
+				m.webLoading = true
+				m.webErr = nil
+				return m, loadWebStatusCmd(m.service)
+			case ScreenBackupVerify:
+				m.backupErr = nil
 			case ScreenAbout:
 				m.about = newAboutModel(m.service)
 				return m, m.about.loadCmd()
@@ -864,6 +961,12 @@ func (m Model) screenView() string {
 		return m.downloadsView()
 	case ScreenDeleteConfirm:
 		return m.deleteView()
+	case ScreenBackupVerify:
+		return m.backupVerifyView()
+	case ScreenConfig:
+		return m.configView()
+	case ScreenWeb:
+		return m.webView()
 	case ScreenIssue:
 		return m.issueView()
 	case ScreenIssueReview:
@@ -968,6 +1071,12 @@ func (m Model) footerHint() string {
 		return tuiText("app.footer_downloads")
 	case m.screen == ScreenDeleteConfirm:
 		return tuiText("app.footer_delete_confirm")
+	case m.screen == ScreenBackupVerify:
+		return tuiText("app.footer_backup_verify")
+	case m.screen == ScreenConfig:
+		return tuiText("app.footer_config")
+	case m.screen == ScreenWeb:
+		return tuiText("app.footer_web")
 	case m.screen == ScreenFilePicker:
 		if m.filePicker != nil && m.filePicker.detailOpen {
 			return tuiText("app.select_enter_confirm_esc_back_ctrl_c_quit")

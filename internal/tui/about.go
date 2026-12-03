@@ -71,6 +71,11 @@ func (m Model) handleAbout(key string) (tea.Model, tea.Cmd) {
 	case "f1":
 		m.nav = true
 		m.navIndex = 0
+	case "r":
+		if m.about != nil {
+			m.about.loading = true
+			return m, m.about.loadCmd()
+		}
 	case "esc":
 		m.screen = ScreenHome
 		m.about = nil

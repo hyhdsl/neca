@@ -40,6 +40,10 @@ type fakeService struct {
 	cleaned    int
 	cleanAll   bool
 	downloads  []core.DownloadEntry
+	backup     *core.BackupVerifyResult
+	backupPath string
+	configSnap map[string]any
+	webStatus  *WebStatusView
 	status     *P0Status
 	statusErr  error
 }
@@ -122,6 +126,28 @@ func (f *fakeService) Delete(_ context.Context, cn string, purge bool) (*core.Ce
 	f.deleted = cn
 	f.purge = purge
 	return &core.CertificateResult{CN: cn}, nil
+}
+
+func (f *fakeService) VerifyBackup(_ context.Context, path string) (*core.BackupVerifyResult, error) {
+	f.backupPath = path
+	if f.backup != nil {
+		return f.backup, nil
+	}
+	return &core.BackupVerifyResult{Path: path, Files: 1, Bytes: 2, ChecksumVerified: true}, nil
+}
+
+func (f *fakeService) Config(context.Context) (map[string]any, error) {
+	if f.configSnap != nil {
+		return f.configSnap, nil
+	}
+	return map[string]any{"schemaVersion": 2, "pkiDir": "/tmp/pki"}, nil
+}
+
+func (f *fakeService) WebStatus(context.Context) (*WebStatusView, error) {
+	if f.webStatus != nil {
+		return f.webStatus, nil
+	}
+	return &WebStatusView{Enabled: false, Listen: "127.0.0.1:8443", ReadOnly: true, IdleTimeout: "30m", AbsoluteLimit: "8h", HelperSocket: "/run/test.sock"}, nil
 }
 
 func (f *fakeService) SetLanguage(lang string) error {
@@ -381,6 +407,58 @@ func TestPackageFormSkipsValidity(t *testing.T) {
 	}
 }
 
+func TestP3ConfigAndWebStatus(t *testing.T) {
+	fake := &fakeService{
+		configSnap: map[string]any{"schemaVersion": 2, "pkiDir": "/tmp/pki"},
+		webStatus:  &WebStatusView{Enabled: false, Listen: "127.0.0.1:8443", ReadOnly: true, IdleTimeout: "30m", AbsoluteLimit: "8h", HelperSocket: "/run/test.sock"},
+	}
+	m := NewModel(fake)
+	m.screen = ScreenConfig
+	next, cmd := m.Update(loadConfigCmd(fake)())
+	m = next.(Model)
+	if cmd != nil || len(m.configRows) != 2 || m.configSelected != 0 {
+		t.Fatalf("config rows not loaded: rows=%v selected=%d", m.configRows, m.configSelected)
+	}
+	if !strings.Contains(m.configView(), "schemaVersion: 2") {
+		t.Fatalf("config view missing snapshot: %q", m.configView())
+	}
+	next, _ = m.Update(loadWebStatusCmd(fake)())
+	m = next.(Model)
+	view := m.webView()
+	if !strings.Contains(view, "127.0.0.1:8443") || !strings.Contains(view, "只读") {
+		t.Fatalf("web view missing status: %q", view)
+	}
+}
+
+func TestP3BackupVerify(t *testing.T) {
+	fake := &fakeService{backup: &core.BackupVerifyResult{Path: "/root/test.tar.gz.gpg", Files: 3, Bytes: 2048, ChecksumVerified: true, ChecksumPath: "/root/test.tar.gz.gpg.sha256"}}
+	m := NewModel(fake)
+	m.backupPath = "/root/test.tar.gz.gpg"
+	next, cmd := m.Update(loadBackupVerifyCmd(fake, "/root/test.tar.gz.gpg")())
+	m = next.(Model)
+	if cmd != nil || m.backupResult == nil || m.backupResult.Files != 3 {
+		t.Fatalf("backup result not loaded: %+v", m.backupResult)
+	}
+	view := m.backupVerifyView()
+	if !strings.Contains(view, "3") || !strings.Contains(view, "sha256") {
+		t.Fatalf("backup view missing result: %q", view)
+	}
+	if m.backupPath != "/root/test.tar.gz.gpg" {
+		t.Fatalf("backup path not retained: %q", m.backupPath)
+	}
+}
+
+func TestP3NavLabels(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.nav = true
+	view := m.navView()
+	for _, label := range []string{"有效配置", "Web 状态", "备份校验"} {
+		if !strings.Contains(view, label) {
+			t.Fatalf("P3 nav label %q missing: %q", label, view)
+		}
+	}
+}
+
 func TestUnrevokeAction(t *testing.T) {
 	fake := &fakeService{result: &core.ListResult{Certs: []core.CertInfo{{CN: "alice", Status: "已吊销", Serial: "A1"}}}}
 	m := NewModel(fake)
@@ -461,7 +539,7 @@ func TestRevokeYNAndResult(t *testing.T) {
 	m.height = 30
 	m.screen = ScreenDetail
 
-	next, _ := m.handleKey("r")
+	next, _ := m.handleKey("v")
 	m = next.(Model)
 	if m.pending != actionRevoke {
 		t.Fatalf("expected revoke pending, got %v", m.pending)
@@ -474,7 +552,7 @@ func TestRevokeYNAndResult(t *testing.T) {
 		t.Fatal("N must cancel without mutation")
 	}
 
-	next, _ = m.handleKey("r")
+	next, _ = m.handleKey("v")
 	m = next.(Model)
 	next, cmd := m.handleKey("y")
 	m = next.(Model)
@@ -485,6 +563,87 @@ func TestRevokeYNAndResult(t *testing.T) {
 	m = next.(Model)
 	if m.screen != ScreenResult || fake.revoked != "alice" || m.actionErr != nil {
 		t.Fatalf("unexpected result: screen=%v revoked=%q err=%v", m.screen, fake.revoked, m.actionErr)
+	}
+}
+
+func TestDetailRefreshDoesNotRevoke(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{Certs: []core.CertInfo{{CN: "alice", Status: "有效", Serial: "A1B2"}}}}
+	m := NewModel(fake)
+	m.loading = false
+	m.result = fake.result
+	m.screen = ScreenDetail
+	m.selected = 0
+	next, cmd := m.handleKey("r")
+	m = next.(Model)
+	if cmd == nil || m.pending != actionNone || !m.loading {
+		t.Fatalf("detail r must refresh, not revoke: cmd=%v pending=%v loading=%v", cmd, m.pending, m.loading)
+	}
+}
+
+func TestHelpOnReadOnlyScreens(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.screen = ScreenExpiring
+	next, _ := m.handleKey("?")
+	m = next.(Model)
+	if !m.help {
+		t.Fatal("question mark must open help on a read-only screen")
+	}
+	next, _ = m.handleKey("?")
+	m = next.(Model)
+	if m.help {
+		t.Fatal("question mark must close help")
+	}
+}
+
+func TestQuestionMarkStaysTextWhileEditing(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.screen = ScreenIssue
+	m.issue = &issueForm{editing: true, focus: issueFieldCN}
+	next, _ := m.handleKey("?")
+	m = next.(Model)
+	if m.help {
+		t.Fatal("? must not open help while editing an issue field")
+	}
+	if !strings.Contains(m.issue.cn, "?") {
+		t.Fatalf("? was not inserted into the field: %q", m.issue.cn)
+	}
+}
+
+func TestNavGG(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.nav = true
+	next, _ := m.handleKey("G")
+	m = next.(Model)
+	if m.navIndex != len(m.navRows())-1 {
+		t.Fatalf("G should jump to last nav row: index=%d", m.navIndex)
+	}
+	next, _ = m.handleKey("g")
+	m = next.(Model)
+	if m.navIndex != 0 {
+		t.Fatalf("g should jump to first nav row: index=%d", m.navIndex)
+	}
+}
+
+func TestAboutRefresh(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.about = newAboutModel(nil)
+	m.about.loading = false
+	m.screen = ScreenAbout
+	next, cmd := m.handleKey("r")
+	m = next.(Model)
+	if cmd == nil || !m.about.loading {
+		t.Fatalf("About r must refresh: cmd=%v loading=%v", cmd, m.about.loading)
+	}
+}
+
+func TestUpdateOOpensPicker(t *testing.T) {
+	m := NewModel(&fakeService{})
+	m.screen = ScreenUpdate
+	m.update = newUpdateModel()
+	next, cmd := m.handleKey("o")
+	m = next.(Model)
+	if m.screen != ScreenFilePicker || m.filePicker == nil || cmd == nil {
+		t.Fatalf("Update o must open file picker: screen=%v picker=%v cmd=%v", m.screen, m.filePicker, cmd)
 	}
 }
 
@@ -853,7 +1012,7 @@ func TestListHorizontalPan(t *testing.T) {
 	if m.hOffset != 1 {
 		t.Fatalf("horizontal offset = %d, want 1", m.hOffset)
 	}
-	if !strings.Contains(m.footerHint(), "横移") || !strings.Contains(m.footerHint(), "[Esc] 返回") || !strings.Contains(m.footerHint(), "[^C] 退出") {
+	if !strings.Contains(m.footerHint(), "横移") || !strings.Contains(m.footerHint(), "[Esc] 返回") || !strings.Contains(m.footerHint(), "[Ctrl+C] 退出") {
 		t.Fatalf("overflow footer missing hints: %q", m.footerHint())
 	}
 	lines := strings.Split(m.View().Content, "\n")
@@ -969,7 +1128,7 @@ func TestAboutViewAndSettingsNavigation(t *testing.T) {
 		t.Fatal("settings group should reopen")
 	}
 	m.nav = true
-	m.navIndex = 11
+	m.navIndex = 14
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil {
@@ -1064,26 +1223,26 @@ func TestF1NavFromUpdateAndAboutFullPath(t *testing.T) {
 	m.height = 30
 	next, _ := m.handleKey("f1")
 	m = next.(Model)
-	for i := 0; i < 11; i++ {
+	for i := 0; i < 14; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil || m.nav {
-		t.Fatalf("eleven downs from update should open about: screen=%v about=%v cmd=%v nav=%v", m.screen, m.about, cmd, m.nav)
+		t.Fatalf("fourteen downs from update should open about: screen=%v about=%v cmd=%v nav=%v", m.screen, m.about, cmd, m.nav)
 	}
 
 	next, _ = m.handleKey("f1")
 	m = next.(Model)
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 13; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}
 	next, _ = m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenUpdate || m.nav {
-		t.Fatalf("ten downs from about should open update: screen=%v nav=%v", m.screen, m.nav)
+		t.Fatalf("thirteen downs from about should open update: screen=%v nav=%v", m.screen, m.nav)
 	}
 }
 

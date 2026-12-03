@@ -47,12 +47,12 @@ func (m Model) handleDownloads(key string) (tea.Model, tea.Cmd) {
 			m.downloadsSelected = len(m.downloads) - 1
 		}
 	case "pgup":
-		m.downloadsSelected -= 10
+		m.downloadsSelected -= m.visibleRows()
 		if m.downloadsSelected < 0 {
 			m.downloadsSelected = 0
 		}
 	case "pgdown":
-		m.downloadsSelected += 10
+		m.downloadsSelected += m.visibleRows()
 		if m.downloadsSelected >= len(m.downloads) {
 			m.downloadsSelected = len(m.downloads) - 1
 		}

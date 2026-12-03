@@ -5,11 +5,13 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/hyhdsl/neca/internal/core"
 	"github.com/hyhdsl/neca/internal/deps"
+	"github.com/hyhdsl/neca/internal/helper"
 	necaI18n "github.com/hyhdsl/neca/internal/i18n"
 )
 
@@ -49,7 +51,33 @@ type Service interface {
 	Unrevoke(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Trash(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Restore(ctx context.Context, id string) (*core.CertificateResult, error)
+	VerifyBackup(ctx context.Context, path string) (*core.BackupVerifyResult, error)
+	Config(ctx context.Context) (map[string]any, error)
+	WebStatus(ctx context.Context) (*WebStatusView, error)
 	SetLanguage(lang string) error
+}
+
+// WebStatusView 是 TUI 只读展示的 Web 运行状态，不含密码、密钥或会话内容。
+type WebStatusView struct {
+	Enabled         bool
+	Listen          string
+	ReadOnly        bool
+	Writable        bool
+	SessionEpoch    int
+	ExportEnabled   bool
+	AllowHighRisk   bool
+	IdleTimeout     string
+	AbsoluteLimit   string
+	AdminCNs        []string
+	PasskeyEnabled  bool
+	PasskeyRPID     string
+	PasskeyRPName   string
+	ValidationErr   string
+	HelperSocket    string
+	HelperAvailable bool
+	HelperReadOnly  bool
+	HelperVersion   string
+	HelperErr       string
 }
 
 type coreService struct {
@@ -286,6 +314,68 @@ func (s *coreService) Delete(ctx context.Context, cn string, purge bool) (*core.
 		result.Warnings = append(result.Warnings, warning)
 	}
 	return result, nil
+}
+
+func (s *coreService) VerifyBackup(ctx context.Context, path string) (*core.BackupVerifyResult, error) {
+	return core.VerifyBackup(ctx, core.BackupVerifyOptions{ArchivePath: path})
+}
+
+// Config 重新读取只读配置并返回 core 已脱敏的有效配置快照。
+func (s *coreService) Config(ctx context.Context) (map[string]any, error) {
+	cfg, err := core.LoadConfigReadOnly()
+	if err != nil {
+		return nil, err
+	}
+	return core.ConfigSnapshot(cfg), nil
+}
+
+func (s *coreService) WebStatus(ctx context.Context) (*WebStatusView, error) {
+	cfg, err := core.LoadConfigReadOnly()
+	if err != nil {
+		return nil, err
+	}
+	if cfg == nil {
+		return nil, fmt.Errorf("configuration is not loaded")
+	}
+	view := &WebStatusView{
+		Enabled:        cfg.Web.Enabled,
+		Listen:         cfg.Web.Listen,
+		ReadOnly:       cfg.Web.ReadOnly,
+		SessionEpoch:   cfg.Web.SessionEpoch,
+		ExportEnabled:  cfg.Web.ExportEnabled,
+		AllowHighRisk:  cfg.Web.AllowHighRiskSettings,
+		AbsoluteLimit:  core.AbsoluteWebSessionTimeout.String(),
+		AdminCNs:       append([]string(nil), cfg.Web.AdminCNs...),
+		PasskeyEnabled: cfg.Web.Passkey.Enabled,
+		PasskeyRPID:    cfg.Web.Passkey.RPID,
+		PasskeyRPName:  cfg.Web.Passkey.RPName,
+		HelperSocket:   helperSocketPath(),
+	}
+	if idle, err := cfg.Web.IdleTimeout(); err != nil {
+		view.ValidationErr = err.Error()
+	} else {
+		view.IdleTimeout = idle.String()
+	}
+	if err := cfg.Web.Validate(); err != nil {
+		view.ValidationErr = err.Error()
+	}
+	status, err := helper.NewClient(view.HelperSocket).Status(ctx)
+	if err != nil {
+		view.HelperErr = err.Error()
+		return view, nil
+	}
+	view.HelperAvailable = true
+	view.HelperReadOnly = status.ReadOnly
+	view.HelperVersion = status.Version
+	view.Writable = !cfg.Web.ReadOnly && !status.ReadOnly
+	return view, nil
+}
+
+func helperSocketPath() string {
+	if path := strings.TrimSpace(os.Getenv("NECA_WEB_HELPER_SOCKET")); path != "" {
+		return path
+	}
+	return helper.DefaultSocketPath
 }
 
 func (s *coreService) Revoke(ctx context.Context, cn string) (*core.CertificateResult, error) {

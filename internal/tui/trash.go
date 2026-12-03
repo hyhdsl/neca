@@ -45,10 +45,10 @@ func (m Model) handleTrash(key string) (tea.Model, tea.Cmd) {
 			m.trashSelected = len(m.trashEntries) - 1
 		}
 	case "pgup":
-		m.trashSelected -= 10
+		m.trashSelected -= m.visibleRows()
 		m.clampTrashSelected()
 	case "pgdown":
-		m.trashSelected += 10
+		m.trashSelected += m.visibleRows()
 		m.clampTrashSelected()
 	case "enter":
 		if m.trashSelected >= 0 && m.trashSelected < len(m.trashEntries) {

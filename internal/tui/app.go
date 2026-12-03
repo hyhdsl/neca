@@ -4,6 +4,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -24,6 +25,7 @@ const (
 	ScreenUpdate
 	ScreenFilePicker
 	ScreenAbout
+	ScreenLanguage
 )
 
 type listLoadedMsg struct {
@@ -63,8 +65,7 @@ type Model struct {
 	navSettingsOpen bool
 
 	pending      pendingAction
-	ynInput      string
-	ynErr        bool
+	confirmFocus confirmChoice
 	busy         bool
 	lastAction   pendingAction
 	actionResult *core.CertificateResult
@@ -72,10 +73,13 @@ type Model struct {
 
 	issue *issueForm
 
-	update         *updateModel
-	filePicker     *filePickerModel
-	filePickReturn Screen
-	about          *aboutModel
+	update            *updateModel
+	quitAfterDownload bool
+	filePicker        *filePickerModel
+	filePickReturn    Screen
+	about             *aboutModel
+	languageIndex     int
+	languageStatus    string
 }
 
 // NewModel 构造初始模型。
@@ -88,6 +92,7 @@ func NewModel(service Service) Model {
 		loading:         true,
 		navCertOpen:     true,
 		navSettingsOpen: true,
+		languageIndex:   tuiCurrentLanguageIndex(),
 	}
 }
 
@@ -98,7 +103,7 @@ func (m Model) Init() tea.Cmd {
 func loadCmd(service Service) tea.Cmd {
 	return func() tea.Msg {
 		if service == nil {
-			return listLoadedMsg{err: fmt.Errorf("TUI 服务未初始化")}
+			return listLoadedMsg{err: fmt.Errorf("%s", tuiText("actions.tui_service_not_initialized"))}
 		}
 		result, err := service.List(context.Background())
 		return listLoadedMsg{result: result, err: err}
@@ -133,9 +138,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.update.handleInstalled(msg)
 		}
 		return m, nil
+	case updateProgressMsg:
+		if m.update != nil && !msg.done && m.update.downloading && !m.update.downloadCanceled {
+			m.update.downloadProgress = msg.received
+			m.update.downloadTotal = msg.total
+			if m.update.downloadCh != nil {
+				return m, waitDownloadProgress(m.update.downloadCh)
+			}
+		}
+		return m, nil
 	case updateDownloadedMsg:
 		if m.update != nil {
-			return m, m.update.handleDownloaded(msg)
+			cmd := m.update.handleDownloaded(msg)
+			if m.quitAfterDownload {
+				if m.update.pkgPath != "" {
+					_ = os.Remove(m.update.pkgPath)
+				}
+				m.quitAfterDownload = false
+				return m, tea.Quit
+			}
+			return m, cmd
 		}
 		return m, nil
 	case aboutLoadedMsg:
@@ -161,8 +183,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	if key == "ctrl+c" {
-		if m.screen == ScreenUpdate && m.update != nil && (m.update.installing || m.update.downloading || m.update.verifying) {
+		if m.screen == ScreenUpdate && m.update != nil && m.update.downloading {
+			m.update.cancelDownload()
+			m.quitAfterDownload = true
 			return m, nil
+		}
+		if m.screen == ScreenUpdate && m.update != nil && (m.update.installing || m.update.verifying) {
+			return m, nil
+		}
+		if m.screen == ScreenUpdate && m.update != nil && m.update.pkgFromGitHub && m.update.pkgPath != "" {
+			_ = os.Remove(m.update.pkgPath)
+			m.update.pkgPath = ""
+			m.update.pkgFromGitHub = false
 		}
 		return m, tea.Quit
 	}
@@ -183,6 +215,9 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.screen == ScreenAbout {
 		return m.handleAbout(key)
+	}
+	if m.screen == ScreenLanguage {
+		return m.handleLanguage(key)
 	}
 	if m.screen == ScreenIssue {
 		return m.handleIssue(key)
@@ -278,15 +313,11 @@ func (m Model) handleDetail(key string) (tea.Model, tea.Cmd) {
 		m.screen = ScreenList
 	case "r":
 		if m.hasSelection() {
-			m.pending = actionRevoke
-			m.ynInput = ""
-			m.ynErr = false
+			m.beginAction(actionRevoke)
 		}
 	case "t":
 		if m.hasSelection() {
-			m.pending = actionTrash
-			m.ynInput = ""
-			m.ynErr = false
+			m.beginAction(actionTrash)
 		}
 	}
 	return m, nil
@@ -296,7 +327,14 @@ func (m Model) handleUpdate(key string) (tea.Model, tea.Cmd) {
 	if m.update == nil {
 		m.update = newUpdateModel()
 	}
-	if m.update.installing || m.update.downloading || m.update.verifying {
+	if m.update.downloading {
+		switch key {
+		case "esc", "x":
+			m.update.cancelDownload()
+		}
+		return m, nil
+	}
+	if m.update.installing || m.update.verifying {
 		return m, nil
 	}
 	if m.update.confirm != updateConfirmNone {
@@ -309,13 +347,17 @@ func (m Model) handleUpdate(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "esc":
 		if m.update.pkg != nil || m.update.pkgPath != "" || m.update.err != "" {
+			if m.update.pkgFromGitHub && m.update.pkgPath != "" {
+				_ = os.Remove(m.update.pkgPath)
+			}
 			m.update.pkg = nil
 			m.update.pkgPath = ""
+			m.update.pkgFromGitHub = false
 			m.update.err = ""
 			m.update.installed = false
 			m.update.confirm = updateConfirmNone
 			m.update.relation = updateRelationUnknown
-			m.update.addLog("已清除升级包。")
+			m.update.addLog(tuiText("app.package_cleared"))
 			return m, nil
 		}
 		m.screen = ScreenHome
@@ -334,7 +376,8 @@ func (m Model) handleUpdate(key string) (tea.Model, tea.Cmd) {
 		}
 		if m.update.pkg != nil {
 			m.update.confirm = updateConfirmVersion
-			m.update.addLog("请确认安装包版本与当前版本；按 Y 继续，N/Esc 取消。")
+			m.update.confirmFocus = confirmNo
+			m.update.addLog(tuiText("app.confirm_the_package_version_against_the_current_versio"))
 			return m, nil
 		}
 		if m.update.cursor == 0 {
@@ -344,6 +387,9 @@ func (m Model) handleUpdate(key string) (tea.Model, tea.Cmd) {
 		return m, m.update.downloadCmd()
 	case "r":
 		return m.openUpdatePicker()
+	case "x":
+		m.update.clearCache()
+		return m, nil
 	case "pgup":
 		m.update.logOffset -= 5
 		if m.update.logOffset < 0 {
@@ -359,19 +405,25 @@ func (m Model) handleUpdateConfirm(key string) (tea.Model, tea.Cmd) {
 	if m.update == nil {
 		return m, nil
 	}
-	switch key {
-	case "y", "Y":
-		if m.update.confirm == updateConfirmVersion && m.update.needsSecondConfirm() {
-			m.update.confirm = updateConfirmRollback
-			m.update.addLog("[WARN] 已确认版本信息；回滚或未知版本关系需要第二次确认。")
-			return m, nil
-		}
-		return m.startUpdateInstall()
-	case "n", "N", "esc":
+	dialog := yesNoDialog{Focus: m.update.confirmFocus}
+	decision := dialog.HandleKey(key)
+	m.update.confirmFocus = dialog.Focus
+	if decision == confirmCanceled {
 		m.update.confirm = updateConfirmNone
-		m.update.addLog("已取消安装；升级包保留。")
+		m.update.confirmFocus = confirmNo
+		m.update.addLog(tuiText("app.installation_cancelled_package_retained"))
+		return m, nil
 	}
-	return m, nil
+	if decision != confirmAccepted {
+		return m, nil
+	}
+	if m.update.confirm == updateConfirmVersion && m.update.needsSecondConfirm() {
+		m.update.confirm = updateConfirmRollback
+		m.update.confirmFocus = confirmNo
+		m.update.addLog(tuiText("app.version_information_confirmed_rollback_or_unknown_rela"))
+		return m, nil
+	}
+	return m.startUpdateInstall()
 }
 
 func (m Model) startUpdateInstall() (tea.Model, tea.Cmd) {
@@ -379,15 +431,16 @@ func (m Model) startUpdateInstall() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.update.confirm = updateConfirmNone
+	m.update.confirmFocus = confirmNo
 	m.update.installing = true
 	m.update.err = ""
-	m.update.addLog("版本确认完成，开始安装；安装阶段不要中断进程。")
+	m.update.addLog(tuiText("app.version_confirmed_starting_installation_do_not_interru"))
 	return m, m.update.installCmd()
 }
 
 func (m Model) openUpdatePicker() (tea.Model, tea.Cmd) {
 	picker, cmd := newFilePicker(filePickRequest{
-		Prompt:      "选择 neca 更新包（.tar.gz）",
+		Prompt:      tuiText("app.select_a_neca_update_package"),
 		Mode:        filePickSingle,
 		StartDir:    "/root",
 		AllowedExts: []string{".tar.gz", ".tgz"},
@@ -421,8 +474,8 @@ func (m Model) handleFilePicker(key string) (tea.Model, tea.Cmd) {
 		m.update.installed = false
 		m.update.confirm = updateConfirmNone
 		m.update.relation = updateRelationUnknown
-		m.update.addLog("已选择：" + result.Paths[0])
-		m.update.addLog("正在校验签名与文件哈希…")
+		m.update.addLog(tuiText("app.selected") + result.Paths[0])
+		m.update.addLog(tuiText("app.verifying_signature_and_file_hashes"))
 		return m, m.update.loadCmd(result.Paths[0])
 	}
 	return m, nil
@@ -430,38 +483,39 @@ func (m Model) handleFilePicker(key string) (tea.Model, tea.Cmd) {
 
 func (m Model) updateView() string {
 	if m.update == nil {
-		return "升级窗口未初始化\n"
+		return tuiText("app.update_window_not_initialized")
 	}
 	return m.update.view(m.width-4, m.height-4)
 }
 
 func (m Model) filePickerView() string {
 	if m.filePicker == nil {
-		return "文件选择窗口未初始化\n"
+		return tuiText("app.file_picker_window_not_initialized")
 	}
 	return m.filePicker.View(m.width-4, m.height-4)
 }
 
 func (m Model) aboutView() string {
 	if m.about == nil {
-		return "关于窗口未初始化\n"
+		return tuiText("app.about_window_not_initialized")
 	}
 	return m.about.view(m.width-4, m.height-4)
 }
 
 func (m *Model) navRows() []navRow {
 	rows := []navRow{
-		{label: "概览", depth: 0, target: ScreenHome},
-		{label: "证书", depth: 0, parent: true, id: "cert"},
+		{label: tuiText("app.overview"), depth: 0, target: ScreenHome},
+		{label: tuiText("app.certificates"), depth: 0, parent: true, id: "cert"},
 	}
 	if m.navCertOpen {
-		rows = append(rows, navRow{label: "证书列表", depth: 1, target: ScreenList})
-		rows = append(rows, navRow{label: "签发证书", depth: 1, target: ScreenIssue})
+		rows = append(rows, navRow{label: tuiText("list.title"), depth: 1, target: ScreenList})
+		rows = append(rows, navRow{label: tuiText("actions.issue_certificate"), depth: 1, target: ScreenIssue})
 	}
-	rows = append(rows, navRow{label: "设置", depth: 0, parent: true, id: "settings"})
+	rows = append(rows, navRow{label: tuiText("app.settings"), depth: 0, parent: true, id: "settings"})
 	if m.navSettingsOpen {
-		rows = append(rows, navRow{label: "更新软件", depth: 1, target: ScreenUpdate})
-		rows = append(rows, navRow{label: "关于", depth: 1, target: ScreenAbout})
+		rows = append(rows, navRow{label: tuiText("app.language"), depth: 1, target: ScreenLanguage})
+		rows = append(rows, navRow{label: tuiText("app.update_software"), depth: 1, target: ScreenUpdate})
+		rows = append(rows, navRow{label: tuiText("app.about"), depth: 1, target: ScreenAbout})
 	}
 	return rows
 }
@@ -577,7 +631,7 @@ func (m Model) visibleRows() int {
 
 func (m Model) View() tea.View {
 	if m.width < 72 || m.height < 18 {
-		view := tea.NewView(fmt.Sprintf("终端尺寸不足\n\n当前：%d×%d    至少：72×18\n", m.width, m.height))
+		view := tea.NewView(fmt.Sprintf(tuiText("app.terminal_too_small_current_minimum_72_18"), m.width, m.height))
 		view.AltScreen = true
 		return view
 	}
@@ -617,6 +671,8 @@ func (m Model) screenView() string {
 		return m.filePickerView()
 	case ScreenAbout:
 		return m.aboutView()
+	case ScreenLanguage:
+		return m.languageView()
 	default:
 		return m.homeView()
 	}
@@ -660,54 +716,80 @@ func (m Model) showStatusBand() bool {
 }
 
 func (m Model) statusLine() string {
-	return fmt.Sprintf("NECA %s  |  NECAT 运行中  |  root  |  CA: %s", version.Get().Version, m.caState())
+	return fmt.Sprintf(tuiText("app.neca_necat_running_root_ca"), version.Get().Version, m.caState())
 }
 
 func (m Model) footerHint() string {
 	switch {
 	case m.busy:
-		return "[Ctrl+C] 退出"
+		return tuiText("app.quit")
 	case m.pending != actionNone:
-		return "Y/N 选择  [Enter] 提交  [Esc] 取消  [Ctrl+C] 退出"
+		return tuiText("app.select_enter_confirm_y_n_shortcut_esc_cancel_quit")
 	case m.screen == ScreenResult:
-		return "[Enter]/[Esc] 返回列表  [Ctrl+C] 退出"
+		return tuiText("app.footer_back_list")
 	case m.nav:
-		return "↑/↓ 选择  [Enter] 进入  [Esc] 关闭  [Ctrl+C] 退出"
+		return tuiText("app.select_open_close_quit")
 	case m.help:
-		return "[?]/[Esc] 关闭  [Ctrl+C] 退出"
+		return tuiText("app.close_quit")
 	case m.screen == ScreenUpdate && m.update != nil && m.update.downloading:
-		return "下载中，请稍候（Ctrl+C 暂不可用）"
+		if m.quitAfterDownload {
+			return tuiText("app.cancelling_download_and_quitting")
+		}
+		if m.update.downloadCanceled {
+			return tuiText("app.cancelling_download")
+		}
+		return tuiText("app.esc_cancel_download_ctrl_c_cancel_and_quit")
 	case m.screen == ScreenUpdate && m.update != nil && m.update.verifying:
-		return "校验中，请稍候（Ctrl+C 暂不可用）"
+		return tuiText("app.verifying_please_wait")
 	case m.screen == ScreenUpdate && m.update != nil && m.update.installing:
-		return "安装中，请稍候（Ctrl+C 暂不可用）"
+		return tuiText("app.installing_please_wait")
 	case m.screen == ScreenUpdate && m.update != nil && m.update.installed:
-		return "[Esc] 返回  [Ctrl+C] 退出"
+		return tuiText("app.back_quit")
 	case m.screen == ScreenUpdate && m.update != nil && m.update.confirm != updateConfirmNone:
-		return "[Ctrl+C] 退出"
+		return tuiText("app.select_enter_confirm_y_n_shortcut_esc_cancel_quit")
 	case m.screen == ScreenUpdate && m.update != nil && m.update.pkg != nil:
-		return "[Enter] 版本确认  [r] 重选  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出"
+		return tuiText("update.footer_confirm")
 	case m.screen == ScreenUpdate:
-		return "[Enter] 选择  [↑/↓] 方式  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出"
+		return tuiText("app.footer_select")
 	case m.screen == ScreenAbout:
-		return "[Esc] 返回  [F1] 导航  [Ctrl+C] 退出"
+		return tuiText("app.back_navigate_quit")
+	case m.screen == ScreenLanguage:
+		return tuiText("app.select_enter_apply_esc_back_ctrl_c_quit")
 	case m.screen == ScreenFilePicker:
-		return "↑↓ 移动  [Enter] 打开  [Space] 选择  [Tab] 按钮  [Esc] 取消  [Ctrl+C] 退出"
+		if m.filePicker != nil && m.filePicker.detailOpen {
+			return tuiText("app.select_enter_confirm_esc_back_ctrl_c_quit")
+		}
+		if m.filePicker != nil && m.filePicker.pathEditing {
+			return tuiText("app.enter_jump_ctrl_u_clear_esc_cancel_edit_ctrl_c_quit")
+		}
+		if m.filePicker != nil && m.filePicker.focus == filePickSelected {
+			return tuiText("app.move_space_delete_remove_i_details_tab_button_esc_canc")
+		}
+		return tuiText("app.move_enter_open_select_space_mark_i_details_path_tab_b")
 	}
 	switch m.screen {
 	case ScreenList:
 		if m.listTable().maxOffset > 0 {
-			return "[Enter] 详情 [↑↓] 选择 [PgUp/Dn] 翻页 [←→] 横移 [Esc] 返回 [^C] 退出"
+			return tuiText("app.footer_details")
 		}
-		return "[Enter] 详情 [j/k] 移动 [PgUp/PgDn] 翻页 [Esc] 返回 [Ctrl+C] 退出"
+		return tuiText("app.footer_details_jk")
 	case ScreenDetail:
-		return "[r] 吊销  [t] 回收站  [Esc] 返回  [Ctrl+C] 退出"
+		return tuiText("app.revoke_trash_back_quit")
 	case ScreenIssue:
-		return "Tab 切换  Enter 复核  F1 导航  Esc 取消  Ctrl+C 退出"
+		if m.issue != nil && m.issue.editing {
+			if m.issue.focus == issueFieldPlatforms {
+				return tuiText("app.space_toggle_move_enter_finish_esc_cancel_field_ctrl_c")
+			}
+			if m.issue.focus == issueFieldInstallers || m.issue.focus == issueFieldP12 {
+				return tuiText("app.select_space_choose_enter_finish_esc_cancel_field_ctrl")
+			}
+			return tuiText("app.move_enter_finish_esc_cancel_field_ctrl_c_quit")
+		}
+		return tuiText("app.select_enter_edit_review_esc_back_f1_navigate_ctrl_c_q")
 	case ScreenIssueReview:
-		return "Enter 确认签发  Esc 返回修改  Ctrl+C 退出"
+		return tuiText("app.enter_confirm_issue_esc_back_to_edit_ctrl_c_quit")
 	default:
-		return "[Enter] 列表  [i] 签发  [F1] 导航  [?] 帮助  [Ctrl+C] 退出"
+		return tuiText("app.footer_list")
 	}
 }
 
@@ -732,7 +814,7 @@ func (m Model) listTable() listTableLayout {
 			if n := runewidth.StringWidth(clean(c.CN)); n > table.cn {
 				table.cn = n
 			}
-			if n := runewidth.StringWidth(clean(c.Status)); n > table.status {
+			if n := runewidth.StringWidth(clean(tuiStatusText(c.Status))); n > table.status {
 				table.status = n
 			}
 			if n := runewidth.StringWidth(clean(c.Expires)); n > table.expires {
@@ -815,29 +897,34 @@ func (m Model) header(title string) string {
 
 func (m Model) caState() string {
 	if m.err != nil {
-		return "不可用"
+		return tuiText("app.unavailable")
 	}
-	return "正常"
+	return tuiText("app.ok")
 }
 
 func (m Model) homeView() string {
 	var b strings.Builder
-	b.WriteString("证书状态摘要\n\n")
+	b.WriteString(tuiText("app.certificate_status_summary"))
 	if m.loading {
-		b.WriteString("正在读取证书…\n")
+		b.WriteString(tuiText("app.reading_certificates"))
 		return b.String()
 	}
 	if m.err != nil {
-		b.WriteString("[ERR] 读取证书失败: " + cleanErr(m.err) + "\n")
+		width := m.width - 4
+		if width < 24 {
+			width = 24
+		}
+		b.WriteString(strings.Join(eventLines(tuiText("app.failed_to_read_certificates")+cleanErr(m.err), width), "\n"))
+		b.WriteString("\n")
 		return b.String()
 	}
 	total, valid, revoked, unindexed := m.counts()
-	fmt.Fprintf(&b, "证书总数  %d    有效  %d    已吊销  %d    未索引  %d\n", total, valid, revoked, unindexed)
+	fmt.Fprintf(&b, tuiText("app.total_valid_revoked_unindexed"), total, valid, revoked, unindexed)
 	crl := 0
 	if m.result != nil {
 		crl = m.result.CRLRevoked
 	}
-	fmt.Fprintf(&b, "CRL 条目  %d\n", crl)
+	fmt.Fprintf(&b, tuiText("app.crl_entries"), crl)
 	return b.String()
 }
 
@@ -861,17 +948,22 @@ func (m Model) counts() (total, valid, revoked, unindexed int) {
 
 func (m Model) listView() string {
 	var b strings.Builder
-	b.WriteString(m.header("证书列表"))
+	b.WriteString(m.header(tuiText("list.title")))
 	if m.loading {
-		b.WriteString("正在读取证书…\n")
+		b.WriteString(tuiText("app.reading_certificates"))
 		return b.String()
 	}
 	if m.err != nil {
-		b.WriteString("[ERR] 读取证书失败: " + cleanErr(m.err) + "\n")
+		width := m.width - 4
+		if width < 24 {
+			width = 24
+		}
+		b.WriteString(strings.Join(eventLines(tuiText("app.failed_to_read_certificates")+cleanErr(m.err), width), "\n"))
+		b.WriteString("\n")
 		return b.String()
 	}
 	if m.result == nil || len(m.result.Certs) == 0 {
-		b.WriteString("尚无证书。\n")
+		b.WriteString(tuiText("app.no_certificates_yet"))
 		return b.String()
 	}
 	visible := m.visibleRows()
@@ -892,7 +984,7 @@ func (m Model) listView() string {
 		end = len(m.result.Certs)
 	}
 	table := m.listTable()
-	header := fmt.Sprintf("  %s %s %s %s", pad("CN", table.cn), pad("状态", table.status), pad("到期", table.expires), pad("序列号", table.serial))
+	header := fmt.Sprintf("  %s %s %s %s", pad("CN", table.cn), pad(tuiText("list.status_header"), table.status), pad(tuiText("list.status_expired"), table.expires), pad(tuiText("list.serial_header"), table.serial))
 	b.WriteString(windowDisplay(header, table.offset, table.available))
 	b.WriteByte('\n')
 	for i := m.listOffset; i < end; i++ {
@@ -901,36 +993,36 @@ func (m Model) listView() string {
 		if i == m.selected {
 			marker = ">"
 		}
-		row := fmt.Sprintf("%s %s %s %s %s", marker, pad(cut(clean(c.CN), table.cn), table.cn), pad(cut(clean(c.Status), table.status), table.status), pad(cut(clean(c.Expires), table.expires), table.expires), pad(cut(clean(c.Serial), table.serial), table.serial))
+		row := fmt.Sprintf("%s %s %s %s %s", marker, pad(cut(clean(c.CN), table.cn), table.cn), pad(cut(clean(tuiStatusText(c.Status)), table.status), table.status), pad(cut(clean(c.Expires), table.expires), table.expires), pad(cut(clean(c.Serial), table.serial), table.serial))
 		b.WriteString(selectableRow(windowDisplay(row, table.offset, table.available), table.available, i == m.selected))
 		b.WriteByte('\n')
 	}
-	fmt.Fprintf(&b, "\n第 %d–%d 条 / 共 %d 条\n", m.listOffset+1, end, len(m.result.Certs))
+	fmt.Fprintf(&b, tuiText("app.rows_of"), m.listOffset+1, end, len(m.result.Certs))
 	return b.String()
 }
 
 func (m Model) detailView() string {
 	var b strings.Builder
-	b.WriteString(m.header("证书详情"))
+	b.WriteString(m.header(tuiText("list.detail_title")))
 	if !m.hasSelection() {
-		b.WriteString("未选择证书。\n")
+		b.WriteString(tuiText("app.no_certificate_selected"))
 		return b.String()
 	}
 	c := m.result.Certs[m.selected]
 	fmt.Fprintf(&b, "CN:      %s\n", clean(c.CN))
-	fmt.Fprintf(&b, "状态:    %s\n", c.Status)
-	fmt.Fprintf(&b, "序列号:  %s\n", c.Serial)
-	fmt.Fprintf(&b, "平台:    %s\n", clean(c.Platforms))
-	fmt.Fprintf(&b, "到期:    %s\n", clean(c.Expires))
+	fmt.Fprintf(&b, tuiText("app.status"), tuiStatusText(c.Status))
+	fmt.Fprintf(&b, tuiText("actions.serial_2"), c.Serial)
+	fmt.Fprintf(&b, tuiText("app.platforms"), clean(c.Platforms))
+	fmt.Fprintf(&b, tuiText("app.expires"), clean(c.Expires))
 	if c.Note != "" {
-		fmt.Fprintf(&b, "备注:    %s\n", clean(c.Note))
+		fmt.Fprintf(&b, tuiText("app.note"), clean(c.Note))
 	}
 	return b.String()
 }
 
 func (m Model) navView() string {
 	var b strings.Builder
-	b.WriteString("快速导航 (F1)\n\n")
+	b.WriteString(tuiText("nav.title"))
 	rows := m.navRows()
 	for i, row := range rows {
 		marker := " "
@@ -954,13 +1046,13 @@ func (m Model) navView() string {
 }
 
 func (m Model) helpView() string {
-	return "帮助\n\n" +
-		"F1 快速导航（仅窗口）\n" +
-		"? 帮助\n" +
-		"Esc 返回/关闭\n" +
-		"Ctrl+C 退出\n" +
-		"R 刷新\n" +
-		"j/k 移动；PgUp/PgDn 翻页；Enter 进入\n"
+	return tuiText("help.title") +
+		tuiText("app.f1_quick_navigation") +
+		tuiText("help.hint") +
+		tuiText("app.esc_back_close") +
+		tuiText("common.footer_quit") +
+		tuiText("app.r_refresh") +
+		tuiText("app.j_k_move_pgup_pgdn_page_enter_open")
 }
 
 func clean(s string) string {

@@ -42,6 +42,29 @@ func TestDownloadToTLS(t *testing.T) {
 	}
 }
 
+func TestDownloadToProgress(t *testing.T) {
+	payload := []byte("signed-update-package")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "21")
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+	var updates []DownloadProgress
+	var buf bytes.Buffer
+	if err := downloadToWithProgress(context.Background(), srv.URL+"/pkg", &buf, srv.Client(), map[string]struct{}{"127.0.0.1": {}}, 1024, func(update DownloadProgress) {
+		updates = append(updates, update)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(updates) == 0 {
+		t.Fatal("expected progress updates")
+	}
+	last := updates[len(updates)-1]
+	if last.Received != int64(len(payload)) || last.Total != int64(len(payload)) {
+		t.Fatalf("last progress = %+v, want received/total %d", last, len(payload))
+	}
+}
+
 func TestDownloadToRejectsOversize(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("1234"))

@@ -24,6 +24,29 @@ func NewEngine(cfg *Config, runner Runner) *Engine {
 	return &Engine{cfg: cfg, runner: runner}
 }
 
+// CheckReload 在写操作前检查 broker 或旧 Docker 重载路径是否可用。
+func (e *Engine) CheckReload(ctx context.Context) error {
+	if e == nil || e.cfg == nil {
+		return fmt.Errorf("reload 引擎未配置")
+	}
+	if e.cfg.ReloadSocket != "" {
+		if err := reload.NewClient(e.cfg.ReloadSocket).Health(ctx); err != nil {
+			return fmt.Errorf("reload broker 不可用: %w", err)
+		}
+		return nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	ps, err := e.runner.Run(probeCtx, 5*time.Second, e.cfg.DockerBin, "ps", "--format", "{{.Names}}")
+	if err != nil {
+		return fmt.Errorf("docker 不可用: %w", err)
+	}
+	if !containsLine(ps.Stdout, e.cfg.Container) {
+		return fmt.Errorf("VPN 容器 %s 未运行", e.cfg.Container)
+	}
+	return nil
+}
+
 // ReloadResult 是重载结果；警告由 CLI 输出到 stderr。
 type ReloadResult struct {
 	Warnings []string

@@ -62,11 +62,14 @@ type Response struct {
 }
 
 type Status struct {
-	OK       bool   `json:"ok"`
-	Protocol string `json:"protocol"`
-	Version  string `json:"version"`
-	ReadOnly bool   `json:"readOnly"`
-	Socket   string `json:"socket,omitempty"`
+	OK              bool   `json:"ok"`
+	Protocol        string `json:"protocol"`
+	Version         string `json:"version"`
+	ReadOnly        bool   `json:"readOnly"`
+	Socket          string `json:"socket,omitempty"`
+	AuditOK         bool   `json:"auditOK"`
+	BrokerOK        bool   `json:"brokerOK"`
+	DependencyError string `json:"dependencyError,omitempty"`
 }
 
 func (r *Request) Validate() error {

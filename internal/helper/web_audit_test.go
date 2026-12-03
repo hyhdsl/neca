@@ -207,6 +207,32 @@ func TestWebAuditRotation(t *testing.T) {
 	}
 }
 
+func TestWebAuditWriteFailureIsNon2xx(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "web-audit.jsonl")
+	store, err := newWebAuditStore(path, 10<<20, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{webAudit: store}
+	body, _ := json.Marshal(testWebAuditEvent("login-success"))
+	req := httptest.NewRequest(http.MethodPost, "/v1/audit", bytes.NewReader(body))
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var response Response
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.OK || response.Error == nil || response.Error.Code != "audit_write_failed" {
+		t.Fatalf("response = %+v", response)
+	}
+}
+
 func TestWebAuditEndpoint(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "web-audit.jsonl")
 	store, err := newWebAuditStore(path, 10<<20, 5)
@@ -229,7 +255,7 @@ func TestWebAuditEndpoint(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/v1/audit", bytes.NewReader(bad))
 	recorder = httptest.NewRecorder()
 	server.Handler().ServeHTTP(recorder, req)
-	if recorder.Code != http.StatusOK {
+	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("bad service status=%d", recorder.Code)
 	}
 	var failure Response

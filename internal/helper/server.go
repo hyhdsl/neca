@@ -99,15 +99,27 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	writeHelperJSON(w, http.StatusOK, Status{
-		OK: true, Protocol: ProtocolVersion, Version: version.Get().Version,
+	auditErr := s.auditReady()
+	brokerErr := s.brokerReady(r.Context())
+	status := Status{
+		OK: auditErr == nil && brokerErr == nil, Protocol: ProtocolVersion, Version: version.Get().Version,
 		ReadOnly: cfg.Web.ReadOnly, Socket: os.Getenv("NECA_WEB_HELPER_SOCKET"),
-	})
+		AuditOK: auditErr == nil, BrokerOK: brokerErr == nil,
+	}
+	switch {
+	case auditErr != nil && brokerErr != nil:
+		status.DependencyError = auditErr.Error() + "; " + brokerErr.Error()
+	case auditErr != nil:
+		status.DependencyError = auditErr.Error()
+	case brokerErr != nil:
+		status.DependencyError = brokerErr.Error()
+	}
+	writeHelperJSON(w, http.StatusOK, status)
 }
 
 func (s *Server) handleWebAudit(w http.ResponseWriter, r *http.Request) {
-	if s.webAudit == nil {
-		writeHelperError(w, "audit_unavailable", "Web 审计存储未配置或初始化失败")
+	if err := s.auditReady(); err != nil {
+		writeHelperErrorStatus(w, http.StatusServiceUnavailable, "audit_unavailable", err.Error())
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
@@ -115,18 +127,19 @@ func (s *Server) handleWebAudit(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 	var event audit.Event
 	if err := decoder.Decode(&event); err != nil {
-		writeHelperError(w, "bad_request", "审计事件格式非法")
+		writeHelperErrorStatus(w, http.StatusBadRequest, "bad_request", "审计事件格式非法")
 		return
 	}
 	if event.Schema == 0 {
 		event.Schema = audit.SchemaVersion
 	}
 	if event.Schema != audit.SchemaVersion || event.Service != "web" || event.Source.Origin != "web" || strings.TrimSpace(event.Event) == "" {
-		writeHelperError(w, "bad_request", "只接受 Web 审计事件")
+		writeHelperErrorStatus(w, http.StatusBadRequest, "bad_request", "只接受 Web 审计事件")
 		return
 	}
 	if err := s.webAudit.Append(event); err != nil {
-		writeHelperError(w, "audit_write_failed", "Web 审计写入失败")
+		log.Printf("helper: Web 审计写入失败: %v", err)
+		writeHelperErrorStatus(w, http.StatusServiceUnavailable, "audit_write_failed", "Web 审计写入失败")
 		return
 	}
 	writeHelperJSON(w, http.StatusOK, Response{OK: true, Protocol: ProtocolVersion})
@@ -173,6 +186,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		writeHelperError(w, "read_only", err.Error())
 		return
 	}
+	if !s.requireWriteDependencies(w, r) {
+		return
+	}
 	cfg, err := s.reloadConfig()
 	if err != nil {
 		writeHelperError(w, "config", err.Error())
@@ -193,7 +209,11 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		writeHelperError(w, "settings", err.Error())
 		return
 	}
-	_ = core.AppendAuditWithRequest(cfg, "helper", req.RequestID, "web-settings", "readOnly/idleTimeout/export", "", "ok")
+	if err := core.AppendAuditWithRequest(cfg, "helper", req.RequestID, "web-settings", "readOnly/idleTimeout/export", "", "ok"); err != nil {
+		log.Printf("helper: 设置审计写入失败: %v", err)
+		writeHelperErrorStatus(w, http.StatusInternalServerError, "audit_write_failed", "设置已更新，但审计写入失败")
+		return
+	}
 	writeHelperJSON(w, http.StatusOK, SettingsResponse{
 		OK: true, Protocol: ProtocolVersion, ReadOnly: updated.ReadOnly,
 		IdleTimeout: updated.IdleTimeoutRaw, ExportEnabled: updated.ExportEnabled,
@@ -214,6 +234,9 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.checkWritable(); err != nil {
 		writeHelperError(w, "read_only", err.Error())
+		return
+	}
+	if !s.requireWriteDependencies(w, r) {
 		return
 	}
 	fingerprint, err := fingerprintRequest(req)
@@ -241,10 +264,6 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	}
 	response, result := s.executeLocked(r.Context(), req)
 	response.Protocol = ProtocolVersion
-	s.cache[req.RequestID] = cacheEntry{
-		fingerprint: fingerprint, response: response, expires: s.now().Add(CacheTTL),
-	}
-	s.saveCacheLocked()
 	serial := ""
 	if result != nil {
 		serial = result.Serial
@@ -253,7 +272,15 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	if !response.OK {
 		auditResult = "error"
 	}
-	_ = core.AppendAuditWithRequest(s.cfg, "helper", req.RequestID, "web-"+string(req.Op), req.CN, serial, auditResult)
+	if err := core.AppendAuditWithRequest(s.cfg, "helper", req.RequestID, "web-"+string(req.Op), req.CN, serial, auditResult); err != nil {
+		log.Printf("helper: 操作审计写入失败: %v", err)
+		writeHelperErrorStatus(w, http.StatusInternalServerError, "audit_write_failed", "操作已执行，但审计写入失败")
+		return
+	}
+	s.cache[req.RequestID] = cacheEntry{
+		fingerprint: fingerprint, response: response, expires: s.now().Add(CacheTTL),
+	}
+	s.saveCacheLocked()
 	writeHelperJSON(w, http.StatusOK, response)
 }
 
@@ -287,6 +314,32 @@ func (s *Server) executeLocked(ctx context.Context, req Request) (Response, *Res
 	}
 	result := ToResult(value)
 	return Response{OK: true, Protocol: ProtocolVersion, Result: result}, result
+}
+
+func (s *Server) auditReady() error {
+	if s.webAudit != nil && s.webAuditErr == nil {
+		return nil
+	}
+	return errors.New("Web 审计存储不可用")
+}
+
+func (s *Server) brokerReady(ctx context.Context) error {
+	if s.engine == nil {
+		return errors.New("reload 引擎未配置")
+	}
+	return s.engine.CheckReload(ctx)
+}
+
+func (s *Server) requireWriteDependencies(w http.ResponseWriter, r *http.Request) bool {
+	if err := s.auditReady(); err != nil {
+		writeHelperErrorStatus(w, http.StatusServiceUnavailable, "audit_unavailable", err.Error())
+		return false
+	}
+	if err := s.brokerReady(r.Context()); err != nil {
+		writeHelperErrorStatus(w, http.StatusServiceUnavailable, "broker_unavailable", err.Error())
+		return false
+	}
+	return true
 }
 
 func (s *Server) checkWritable() error {
@@ -401,8 +454,12 @@ func helperFailure(code, message string) Response {
 	return Response{OK: false, Protocol: ProtocolVersion, Error: &Error{Code: code, Message: message}}
 }
 
+func writeHelperErrorStatus(w http.ResponseWriter, status int, code, message string) {
+	writeHelperJSON(w, status, helperFailure(code, message))
+}
+
 func writeHelperError(w http.ResponseWriter, code, message string) {
-	writeHelperJSON(w, http.StatusOK, helperFailure(code, message))
+	writeHelperErrorStatus(w, http.StatusOK, code, message)
 }
 
 func writeHelperJSON(w http.ResponseWriter, status int, value any) {

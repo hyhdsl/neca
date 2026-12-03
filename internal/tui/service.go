@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"strings"
 	"time"
@@ -256,7 +257,23 @@ func (s *coreService) Downloads(ctx context.Context) ([]core.DownloadEntry, erro
 }
 
 func (s *coreService) CleanDownloads(ctx context.Context, all bool) (int, error) {
-	return core.CleanDownloads(s.d.Config, all)
+	removed, err := core.CleanDownloads(s.d.Config, all)
+	if err != nil {
+		return removed, err
+	}
+	mode := "expired"
+	if all {
+		mode = "all"
+	}
+	_ = core.AppendAuditEntry(s.d.Config, core.AuditRequest{
+		Origin:    "tui",
+		RequestID: core.NewAuditRequestID(),
+		Actor:     "root",
+		Target:    "downloads:" + mode,
+		Action:    "downloads-clean",
+		Result:    fmt.Sprintf("removed=%d", removed),
+	})
+	return removed, nil
 }
 
 // Delete 仅在 TUI 已完成精确 CN 输入后调用；purge 会同时移除吊销记录。

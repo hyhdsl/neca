@@ -1,0 +1,95 @@
+name: "🌐 i18n error / 翻译错误"
+description: "Report a missing, incorrect or untranslated CLI, TUI, Web or help message / 上报 CLI、TUI、Web 或帮助消息的缺失、错误或未翻译"
+title: "[i18n]: "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请提供界面位置、当前语言和当前/期望文字。TUI 使用语义消息 ID，但你不必知道 ID；界面名称、键位路径或截图中的原文足够定位。
+        Provide the screen location, current language and current/expected text. The TUI uses semantic message IDs, but you do not need to know the ID; the screen name, key path or original text is enough.
+        请移除凭据、主机名、IP、端口和其他敏感信息；翻译问题不是安全漏洞，漏洞请走私密安全公告。
+        Remove credentials, hostnames, IPs, ports and other sensitive data. Translation issues are not security vulnerabilities; use the private advisory for vulnerabilities.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component / 组件
+      options:
+        - CLI / 命令行
+        - TUI / necat
+        - Web panel / Web 面板
+        - necap authentication / necap 认证
+        - Help site / 帮助站
+        - Installer or update package / 安装器或升级包
+        - Other / 其他
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Target language / 目标语言
+      options:
+        - zh-CN (Simplified Chinese / 简体中文)
+        - zh-TW (Traditional Chinese / 繁體中文)
+        - en-US (English)
+        - Mixed or other / 混合或其他
+    validations:
+      required: true
+  - type: dropdown
+    id: problem
+    attributes:
+      label: Problem type / 问题类型
+      options:
+        - Missing translation / 缺少翻译
+        - Incorrect translation / 翻译错误
+        - Untranslated source text / 仍显示原文
+        - Truncated or overlapping text / 截断或重叠
+        - Mixed languages / 中英混排异常
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and build / 版本与构建
+      description: "Run the relevant --version; include the TUI language if applicable. / 请运行对应 --version；TUI 请附语言。"
+      placeholder: "neca/necat vX.Y.Z (commit ..., built ...); language: zh-CN"
+    validations:
+      required: true
+  - type: input
+    id: location
+    attributes:
+      label: Screen or message location / 界面或消息位置
+      description: "Example: TUI → F1 → Settings → Language; or Update page download hint. / 例如：TUI → F1 → 设置 → 语言；或更新页下载提示。"
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current text / 当前文字
+      description: "Paste the displayed text and state the language. / 粘贴界面文字并注明语言。"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected text / 期望文字
+      description: "Provide the corrected translation or explain the expected meaning. / 给出修正译文或说明期望含义。"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / 补充信息
+      description: "Optional sanitized screenshot, terminal width, or whether the text changes after switching language. / 可选：已脱敏截图、终端宽度，或切换语言后是否变化。"
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist / 检查项
+      options:
+        - label: "I checked the current language and searched existing issues. / 我已确认当前语言并搜索现有 Issue。"
+          required: true
+        - label: "I removed secrets and private environment data. / 我已移除凭据和私有环境信息。"
+          required: true
+        - label: "This is not a security vulnerability. / 这不是安全漏洞。"
+          required: true

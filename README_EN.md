@@ -33,7 +33,7 @@
 - ⌨️ **Shell completion**: bash / zsh / fish / PowerShell completion for commands, subcommands and major flags.
 - 🔗 **Certificate chain verification**: <code>neca cert verify</code> validates certificate chains against the CA; chain failures only produce warnings and do not change the exit-code contract.
 - 📥 **Batch import**: import p12 or cert+key from per-CN directories, with an optional <code>entry.json</code> override; a single failure does not affect the other items.
-- 🖥️ **Host TUI**: <code>neca tui</code> provides an overview, certificate list, issue, revoke and trash; p12/PEM import remains CLI-only.
+- 🖥️ **Host TUI**: <code>neca tui</code> provides an overview, certificate list/details, issue, revoke, trash, file selection, language settings and signed updates; p12/PEM import remains CLI-only.
 - 📥 **Signed upgrades**: the host necat can update from a local signed package or from a GitHub stable release download, verifying the manifest and hashes and keeping a rollback backup.
 - 🧩 **Extensible**: <code>internal/core/ports</code> provides index-store and config-source interfaces.
 
@@ -145,6 +145,6 @@ This project builds on substantial upstream work. Special thanks to:
 - **Docsify** ([docsifyjs/docsify](https://github.com/docsifyjs/docsify)) and the help-site tooling, and every user who filed Issues, tested or suggested improvements;
 - **DeepSeek Harness** ([deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)), the project's primary AI coding and release-collaboration tool.
 
-The licenses and copyrights of upstream projects remain with their respective authors; this project retains only the necessary references and license notices.
+The licenses and copyrights of upstream projects remain with their respective authors; this project retains only the necessary references and license notices. If you find a missing third-party dependency, licence or acknowledgement, use the [Dependency or acknowledgement issue form](https://github.com/hyhdsl/neca/issues/new?template=dependency_acknowledgement.yml); maintainers will update this section after verification.
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

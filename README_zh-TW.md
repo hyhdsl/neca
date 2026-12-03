@@ -33,7 +33,7 @@
 - ⌨️ **Shell completion**：bash / zsh / fish / PowerShell 補齊指令、子指令與主要旗標。
 - 🔗 **憑證鏈驗證**：<code>neca cert verify</code> 使用 CA 驗證憑證鏈；鏈驗證失敗只告警，不改變結束代碼約定。
 - 📥 **批次匯入**：依 CN 目錄批次匯入 p12 或 cert+key；可選 <code>entry.json</code> 覆寫，單筆失敗不影響其他成功項目。
-- 🖥️ **主機 TUI**：<code>neca tui</code> 提供概覽、憑證清單、簽發、撤銷與回收桶；p12/PEM 匯入仍僅限 CLI。
+- 🖥️ **主機 TUI**：<code>neca tui</code> 提供概覽、憑證清單／詳情、簽發、撤銷、回收桶、檔案選擇、語言設定與簽章更新；p12/PEM 匯入仍僅限 CLI。
 - 📥 **簽章更新**：主機 necat 可從本機簽章套件或 GitHub 穩定版下載更新，驗證 manifest／雜湊並保留復原備份。
 - 🧩 **可擴充**：<code>internal/core/ports</code> 提供索引儲存與設定來源介面。
 
@@ -145,6 +145,6 @@ docker compose run -T --rm dev make test     # go test -race ./...
 - **Docsify**（[docsifyjs/docsify](https://github.com/docsifyjs/docsify)）與說明網站相關工具，以及所有提交 Issue、測試與建議的使用者；
 - **DeepSeek Harness**（[deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)），作為本專案的主要 AI 程式設計與發布協作工具。
 
-上游專案的授權條款與著作權歸其各自作者所有；本專案僅保留必要的引用與授權聲明。
+上游專案的授權條款與著作權歸其各自作者所有；本專案僅保留必要的引用與授權聲明。如果你發現第三方依賴、授權條款或致謝資訊遺漏，請使用 [「依賴與致謝」Issue 表單](https://github.com/hyhdsl/neca/issues/new?template=dependency_acknowledgement.yml)；維護者核驗後會更新本節。
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

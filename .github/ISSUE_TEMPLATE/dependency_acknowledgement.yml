@@ -1,0 +1,124 @@
+name: "🤝 Dependency or acknowledgement / 依赖与致谢"
+description: "Report a missing or incorrect third-party dependency, licence or acknowledgement / 上报遗漏或错误的第三方依赖、许可证或致谢"
+title: "[Dependency]: "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        用于补充 README 现有“许可与致谢”章节。维护者会核验上游许可证、版权声明和分发方式；提交 Issue 不等于自动加入 README/NOTICE。
+        Use this to improve the existing “License and acknowledgements” section of the README. Maintainers verify the upstream licence, copyright notice and distribution path; filing an issue does not automatically add an entry to README/NOTICE.
+        请移除凭据、私钥、主机名、IP、端口和其他敏感信息。
+        Remove credentials, private keys, hostnames, IPs, ports and other sensitive data.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Type / 类型
+      options:
+        - Third-party dependency / 第三方依赖
+        - Project contributor / 项目贡献者
+        - Other acknowledgement / 其他致谢
+    validations:
+      required: true
+  - type: input
+    id: project
+    attributes:
+      label: Project or contributor / 项目或贡献者
+      description: "Repository name, project name or GitHub handle. / 仓库名、项目名或 GitHub 用户名。"
+      placeholder: "owner/repository or @handle"
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: Upstream URL / 上游地址
+      description: "Source repository, package page or contributor profile. / 源码仓库、包页面或贡献者主页。"
+      placeholder: "https://..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version used / 使用版本
+      description: "The version currently used or referenced by neca. / neca 当前使用或引用的版本。"
+      placeholder: "vX.Y.Z or commit/tag"
+  - type: input
+    id: license
+    attributes:
+      label: Licence / 许可证
+      description: "SPDX identifier or upstream licence URL. Do not paste long licence text. / SPDX 标识或上游许可证链接；不要粘贴长许可证全文。"
+      placeholder: "MIT / Apache-2.0 / BSD-3-Clause / https://..."
+    validations:
+      required: true
+  - type: textarea
+    id: copyright
+    attributes:
+      label: Copyright or NOTICE text / 版权或 NOTICE 摘要
+      description: "Optional short notice required by the upstream project. / 上游要求保留的简短声明。"
+      render: text
+  - type: dropdown
+    id: component
+    attributes:
+      label: Used by / 使用组件
+      options:
+        - CLI / 命令行
+        - TUI / necat
+        - Web panel / Web 面板
+        - necap authentication / necap 认证
+        - Build, CI or release / 构建、CI 或发布
+        - Documentation or help site / 文档或帮助站
+        - Other / 其他
+    validations:
+      required: true
+  - type: dropdown
+    id: relationship
+    attributes:
+      label: Relationship / 依赖关系
+      options:
+        - Direct Go module / 直接 Go 模块
+        - Transitive Go module / 传递 Go 模块
+        - Container or base image / 容器或基础镜像
+        - Build or release tool / 构建或发布工具
+        - Contributor credit / 贡献者署名
+        - Other / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence / 依据
+      description: "Point to go.mod/go.sum, the upstream LICENSE, package metadata or image metadata. / 请给出 go.mod/go.sum、上游 LICENSE、包元数据或镜像元数据的位置。"
+      placeholder: |
+        go.mod / go.sum entry:
+        Upstream licence URL:
+        Other evidence:
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current README/NOTICE gap / 当前缺口
+      description: "What is missing, incomplete or incorrect? / 缺少、不完整或不正确的内容是什么？"
+    validations:
+      required: true
+  - type: textarea
+    id: suggested
+    attributes:
+      label: Suggested wording / 建议文案
+      description: "Optional short wording for the acknowledgements section. / 可选的致谢简短文案。"
+  - type: input
+    id: credit
+    attributes:
+      label: Preferred credit / 期望署名
+      description: "Name or handle to use if this is a contributor acknowledgement. / 贡献者致谢时希望使用的名称或用户名。"
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist / 检查项
+      options:
+        - label: "I checked the existing README, NOTICE and acknowledgements. / 我已检查现有 README、NOTICE 和致谢。"
+          required: true
+        - label: "The information comes from the upstream project; I understand maintainers must verify it. / 信息来自上游项目；我理解维护者仍需核验。"
+          required: true
+        - label: "I did not include secrets, private certificates or private environment details. / 我未包含凭据、私钥、私有证书或私有环境信息。"
+          required: true

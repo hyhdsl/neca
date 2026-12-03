@@ -1,0 +1,82 @@
+name: "📚 Documentation correction / 帮助文档修正"
+description: "Report outdated, missing or incorrect help-site documentation / 上报帮助文档过期、缺失或错误"
+title: "[Docs]: "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        帮助站内容来自独立的 neca-help 仓库；本 Issue 用于定位和修正问题，不等于已经部署到线上。请先阅读当前页面并搜索现有 Issue。
+        Help-site content comes from the separate neca-help repository; this issue tracks corrections but does not mean the site has been deployed. Read the current page and search existing issues first.
+        请移除凭据、主机名、IP、端口和其他敏感信息。
+        Remove credentials, hostnames, IPs, ports and other sensitive data.
+  - type: input
+    id: page
+    attributes:
+      label: Page URL or path / 页面地址或路径
+      description: "Live URL, or the docs/help path. / 线上 URL，或 docs/help 中的路径。"
+      placeholder: "https://... or docs/help/zh/commands.md"
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language / 语言
+      options:
+        - zh-CN (Simplified Chinese / 简体中文)
+        - zh-TW (Traditional Chinese / 繁體中文)
+        - en-US (English)
+        - Not language-specific / 与语言无关
+    validations:
+      required: true
+  - type: dropdown
+    id: problem
+    attributes:
+      label: Problem type / 问题类型
+      options:
+        - Outdated content / 内容过期
+        - Missing page or section / 缺少页面或章节
+        - Incorrect command or option / 命令或选项错误
+        - Broken link / 链接失效
+        - Translation error / 翻译错误
+        - Formatting or navigation / 格式或导航
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: neca version / 版本
+      description: "Run neca version; include necat/necap versions if relevant. / 请运行 neca version；相关时附 necat/necap 版本。"
+      placeholder: "vX.Y.Z (commit ..., built ...)"
+  - type: textarea
+    id: current
+    attributes:
+      label: Current content / 当前内容
+      description: "Quote the incorrect text or describe what is missing. / 引用错误文字或说明缺少内容。"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected correction / 期望修正
+      description: "What should the page say or link to? / 页面应改成什么或链接到哪里？"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / 补充信息
+      description: "Actual command output or sanitized screenshots. / 实际命令输出或已脱敏截图。"
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist / 检查项
+      options:
+        - label: "I read the current page and searched existing issues. / 我已阅读当前页面并搜索现有 Issue。"
+          required: true
+        - label: "I removed secrets and private environment data. / 我已移除凭据和私有环境信息。"
+          required: true
+        - label: "I understand the help site is published separately from this repository. / 我理解帮助站与本仓库分开发布。"
+          required: true

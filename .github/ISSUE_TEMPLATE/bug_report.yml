@@ -6,16 +6,16 @@ body:
   - type: markdown
     attributes:
       value: |
-        当前稳定版为 v1.7.3；Web、necap 与 helper 可分别部署，版本可能不同，请填写实际版本。提交前请先搜索现有 Issue。
-        Current stable is v1.7.3. Web, necap and helper can be deployed separately and may have different versions; report the actual versions. Search existing issues first.
+        当前稳定版为 v2.2.1；Web、necap、helper 与 TUI 可分别部署，版本可能不同，请填写实际版本。提交前请先搜索现有 Issue。
+        Current stable is v2.2.1. Web, necap, helper and TUI can be deployed separately and may have different versions; report the actual versions. Search existing issues first.
         请移除私钥、密码、Cookie、主机名、IP、端口、内部哈希和其他敏感信息。安全漏洞请使用选择页中的私密安全公告入口。
         Remove private keys, passwords, cookies, hostnames, IPs, ports, internal hashes and other sensitive data. For vulnerabilities, use the private security advisory link in the issue chooser.
   - type: input
     id: version
     attributes:
       label: neca / necap version / 版本
-      description: "Run `neca version`; for Web or login issues also include the necap version. / 请运行 `neca version`；Web 或登录问题请同时附 necap 版本。"
-      placeholder: "v1.7.3 (commit ..., built ...)；necap v1.7.1"
+      description: "Run neca version; for Web or login issues also include the necap version. / 请运行 neca version；Web 或登录问题请同时附 necap 版本。"
+      placeholder: "v2.2.1 (commit ..., built ...); necap vX.Y.Z"
     validations:
       required: true
   - type: dropdown
@@ -23,18 +23,36 @@ body:
     attributes:
       label: Area / 区域
       options:
-        - CLI
+        - CLI / 命令行
+        - TUI / necat
         - Web panel / Web 面板
         - necap authentication / necap 认证
         - Certificate or PKI / 证书或 PKI
+        - Reload broker / 重载服务
         - Root helper / root helper
-        - Installation or upgrade / 安装或升级
+        - Installation, upgrade or update package / 安装、升级或升级包
         - Audit or logging / 审计或日志
-        - Documentation / 文档
+        - i18n or translations / 翻译
+        - Documentation or help site / 文档或帮助站
         - Build, CI or release / 构建、CI 或发布
         - Other / 其他
     validations:
       required: true
+  - type: input
+    id: tui_version
+    attributes:
+      label: TUI / necat version (if applicable) / TUI 版本（如适用）
+      description: "Run necat --version; leave blank for non-TUI reports. / 请运行 necat --version；非 TUI 问题可留空。"
+      placeholder: "v2.2.1 (commit ..., built ...)"
+  - type: dropdown
+    id: tui_language
+    attributes:
+      label: TUI language (if applicable) / TUI 语言（如适用）
+      options:
+        - zh-CN (Simplified Chinese / 简体中文)
+        - zh-TW (Traditional Chinese / 繁體中文)
+        - en-US (English)
+        - Not applicable / 不适用
   - type: dropdown
     id: deployment
     attributes:
@@ -42,6 +60,7 @@ body:
       options:
         - Docker Compose (Web + helper) / Docker Compose（Web + helper）
         - Docker Compose (necap) / Docker Compose（necap）
+        - Host TUI / 宿主机 TUI
         - Standalone binary / 单二进制
         - Source or development container / 源码或开发容器
         - Other / 其他
@@ -56,7 +75,7 @@ body:
     id: reproduce
     attributes:
       label: Steps to reproduce / 复现步骤
-      description: "Use placeholders such as `<CN>` and `<PATH>`; do not paste secrets. / 使用 `<CN>`、`<PATH>` 等占位符，不要粘贴凭据。"
+      description: "Use placeholders such as <CN> and <PATH>; do not paste secrets. / 使用 <CN>、<PATH> 等占位符，不要粘贴凭据。"
       placeholder: |
         1. Run ...
         2. Observe ...

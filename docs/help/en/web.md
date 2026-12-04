@@ -1,5 +1,7 @@
 # 🖥️ Web panel
 
+> **Maintenance status (2026-12-04)**: the Web panel is feature-frozen and maintenance-paused from the next stable release; only security and necessary compatibility fixes are accepted, with no new Web features. Development focus is necat TUI and the neca core; Web will be reconsidered after their completion.
+
 ## Purpose
 
 The Web panel is an optional component that is **read-only** by default, used to review certificates, verify p12 files, inspect downloads and manage sessions.

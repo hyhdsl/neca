@@ -41,39 +41,38 @@ def main() -> int:
     time.sleep(1.0)
     data = drain(fd, 2.0)
 
-    # F1 from update must let Down reach 关于.
+    # F1 from update must reach 关于 via the last-row shortcut.
     screen = drain(fd, 0.5)
     os.write(fd, b"\x1bOP")
     screen += drain(fd, 0.6)
-    for _ in range(6):
-        os.write(fd, b"\x1b[B")
-        screen += drain(fd, 0.2)
+    os.write(fd, b"G")
+    screen += drain(fd, 0.4)
     os.write(fd, b"\r")
     screen += drain(fd, 2.5)
     if "关于 neca".encode() not in screen:
-        sys.stderr.write("F1 arrows from update did not reach about\n")
+        sys.stderr.write("F1 G from update did not reach about\n")
         return 1
 
-    # F1 from about: three Downs must reach 更新软件, not leak to 概览.
+    # F1 from about: G then Up must reach 更新软件, not leak to 概览.
     screen = b""
     os.write(fd, b"\x1bOP")
     screen += drain(fd, 0.6)
-    for _ in range(5):
-        os.write(fd, b"\x1b[B")
-        screen += drain(fd, 0.2)
+    os.write(fd, b"G")
+    screen += drain(fd, 0.3)
+    os.write(fd, b"\x1b[A")
+    screen += drain(fd, 0.3)
     os.write(fd, b"\r")
     screen += drain(fd, 2.0)
     if "更新方式".encode() not in screen:
-        sys.stderr.write("F1 Down from about did not reach update\n")
+        sys.stderr.write("F1 Up from about did not reach update\n")
         return 1
 
-    # F1 from update: Down to 关于 then Up must return to 更新软件.
+    # F1 from update: G to 关于 then Up must return to 更新软件.
     screen = b""
     os.write(fd, b"\x1bOP")
     screen += drain(fd, 0.6)
-    for _ in range(6):
-        os.write(fd, b"\x1b[B")
-        screen += drain(fd, 0.2)
+    os.write(fd, b"G")
+    screen += drain(fd, 0.3)
     os.write(fd, b"\x1b[A")
     screen += drain(fd, 0.3)
     os.write(fd, b"\r")
@@ -93,7 +92,7 @@ def main() -> int:
     if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
         sys.stderr.write("update TUI did not exit cleanly\n")
         return 1
-    for needle in ("更新方式", "手动升级包", "已选择的文件名"):
+    for needle in ("更新方式", "手动升级包", "已选文件"):
         if needle.encode() not in data:
             sys.stderr.write(f"update TUI missing {needle}\n")
             return 1

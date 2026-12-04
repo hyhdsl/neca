@@ -41,7 +41,7 @@ def main() -> int:
     data = drain(fd, 2.0)
     os.write(fd, b"\x1bOP")
     data += drain(fd, 0.5)
-    os.write(fd, b"j" * 6)
+    os.write(fd, b"G")
     data += drain(fd, 0.5)
     os.write(fd, b"\r")
     data += drain(fd, 2.5)

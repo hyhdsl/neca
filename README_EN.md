@@ -82,6 +82,8 @@ Observed reference: under a 16 MiB container limit the CLI could run `version` a
 
 ## 🖥️ Web panel
 
+> **Maintenance status (2026-12-04)**: due to staffing and resource constraints, the Web panel is feature-frozen and maintenance-paused from the next stable release. Existing Web code continues to ship; only security and necessary compatibility fixes are accepted. No new Web features are added, and manual Web feature QA is no longer a release gate for TUI/core work. Development focus shifts to necat TUI and the neca core; Web will be reconsidered after TUI/core completeness.
+
 Read-only by default; to perform write operations, explicitly start the root helper and turn read-only off:
 
 ~~~bash
@@ -128,6 +130,8 @@ Common checks: <code>make check-docs</code>, <code>make check-locales</code>, <c
 - **Branches**: main is the v2 mainline; release/2.x is used only for release preparation
 - **Boundaries**: v2.2.0 adds the host necat TUI and signed update packages; v2.2.1 changes Web writes to fail closed when dependencies are unavailable; v2.0 introduced multi-user/RBAC; v1.7 was single-admin and no longer receives security maintenance; the Web API is still marked experimental, so back up and read the v2 documentation before upgrading
 - **Security window**: v1.7 no longer receives fixes; v2.2.x accepts security fixes; no public security commitment is made
+- **Development focus (2026-12-04)**: necat TUI and the neca core; the Web panel is maintenance-paused from the next stable release (security/compatibility fixes excepted)
+- **Future direction (unscheduled)**: per-server multi-protocol certificate management for OpenVPN / WireGuard / strongSwan IKEv2; evaluate after core abstractions and TUI functionality stabilise
 
 ## ⚖️ License and acknowledgements
 

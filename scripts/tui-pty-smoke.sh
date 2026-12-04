@@ -5,7 +5,11 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+archive="/tmp/neca-p4-backup-$$.tar.gz.gpg"
+target="/tmp/neca-p4-restore-$$"
+rm -f "$archive" "$archive.sha256"
+rm -rf "$target"
+trap 'rm -rf "$work"; rm -f "$archive" "$archive.sha256"; rm -rf "$target"' EXIT
 bash testdata/gen-fixture.sh "$work"
 
 export PKI_DIR="$work/pki"
@@ -34,6 +38,16 @@ export KEY_BITS=2048
 export NECA_RELOAD_MODE=creds
 export NECA_INSTALLERS=none
 export NECA_P12_PROFILE=modern
+export GNUPGHOME="$work/gnupg"
+mkdir -m 700 "$GNUPGHOME"
+gpg --batch --pinentry-mode loopback --passphrase '' \
+  --quick-generate-key 'NECA P4 PTY Test' rsa2048 default 1d >/dev/null 2>&1
+fpr=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/{print $10; exit}')
+gpg --batch --pinentry-mode loopback --passphrase '' \
+  --quick-add-key "$fpr" rsa2048 encr 1d >/dev/null 2>&1
+export NECA_P4_FPR="$fpr"
+export NECA_P4_ARCHIVE="$archive"
+export NECA_P4_TARGET="$target"
 
 mkdir -p /usr/local/libexec/neca
 go build -o /tmp/neca-tui-smoke ./cmd/neca
@@ -51,7 +65,7 @@ run_tui 24 80 xterm-256color
 run_tui 40 120 screen-256color
 run_issue_tui() {
   local rows="$1" cols="$2" term="$3" out
-  out=$((sleep 1; printf 'i'; sleep 1; printf '\033'; sleep 1; printf '\003') | TERM="$term" script -qec "stty rows $rows cols $cols; exec /usr/local/bin/neca tui" /dev/null)
+  out=$((sleep 1; printf 'i'; sleep 1; printf '\r'; sleep 0.5; printf '\033'; sleep 0.5; printf '\003') | TERM="$term" script -qec "stty rows $rows cols $cols; exec /usr/local/bin/neca tui" /dev/null)
   printf '%s' "$out" | grep -q '签发证书'
   printf '%s' "$out" | grep -q 'CN'
   printf '%s' "$out" | grep -q '▌'
@@ -61,4 +75,14 @@ run_issue_tui 24 80 xterm-256color
 python3 scripts/tui-update-pty-check.py
 python3 scripts/tui-about-pty-check.py
 python3 scripts/tui-pty-resize.py
-printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize; update/picker; about)\n'
+python3 scripts/tui-backup-pty-check.py
+test -f "$archive"
+test -f "$archive.sha256"
+( cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256" ) >/dev/null
+test -d "$target"
+test "$(find "$target" -type f | wc -l)" -gt 0
+if tar -tzf "$archive" >/dev/null 2>&1; then
+  echo 'archive unexpectedly readable as plaintext tar' >&2
+  exit 1
+fi
+printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize; update/picker; about; backup create/restore)\n'

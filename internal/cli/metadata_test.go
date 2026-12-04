@@ -32,7 +32,6 @@ func TestBuiltinCommandMetadata(t *testing.T) {
 		{"cert", "cert", true},
 		{"pki", "pki", true},
 		{"trash", "trash", true},
-		{"web", "web", true},
 	}
 	for _, tc := range cases {
 		cmd, ok := registry.Lookup(tc.name)

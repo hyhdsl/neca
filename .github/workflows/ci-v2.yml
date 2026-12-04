@@ -18,20 +18,17 @@
 #
 # 说明：release.yml 与 docker.yml 按计划在 M5 随 v0.1.0 一起落地，
 # 当前仓库只有本工作流；GHCR 推送权限届时用内置 GITHUB_TOKEN。
-name: ci
+name: ci-v2
 
 on:
   push:
     branches:
-      - main
-      - "feat/**"
-      - "fix/**"
-      - "docs/**"
-      - "chore/**"
-      - "security/**"
-      - "release/**"
       - "v2-dev"
+      - "release/**"
   pull_request:
+    branches:
+      - "v2-dev"
+      - "release/**"
     types: [opened, synchronize, reopened, edited]
 
 # 最小权限：CI 只读仓库内容，不使用任何 secret。

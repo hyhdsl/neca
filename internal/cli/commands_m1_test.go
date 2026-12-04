@@ -57,7 +57,7 @@ func TestParseExportArgs(t *testing.T) {
 // TestBuiltinRegistryIncludesNamespaces 校验 v0.5 顶层命名空间已注册。
 func TestBuiltinRegistryIncludesNamespaces(t *testing.T) {
 	registry := newBuiltinRegistry()
-	for _, name := range []string{"cert", "pki", "trash", "config", "web"} {
+	for _, name := range []string{"cert", "pki", "backup", "trash", "config"} {
 		if _, ok := registry.Lookup(name); !ok {
 			t.Fatalf("缺少命名空间 %q", name)
 		}

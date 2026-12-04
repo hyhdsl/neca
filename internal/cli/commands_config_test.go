@@ -4,11 +4,15 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestConfigInitWritesFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("config init writes Unix paths; covered on Linux CI")
+	}
 	path := filepath.Join(t.TempDir(), "neca.json")
 	t.Setenv("NECA_CONFIG", path)
 	code, out, errOut := runCLI("config", "init")
@@ -19,7 +23,7 @@ func TestConfigInitWritesFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("config mode = %o", info.Mode().Perm())
 	}
 	data, err := os.ReadFile(path)

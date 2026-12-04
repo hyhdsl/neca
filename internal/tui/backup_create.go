@@ -4,7 +4,9 @@ package tui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/hyhdsl/neca/internal/core"
@@ -41,6 +43,25 @@ func (f *backupCreateForm) validate() error {
 	return nil
 }
 
+// defaultBackupOutput 在用户选择的目录下生成带时间戳的加密备份文件名。
+func defaultBackupOutput(dir string) string {
+	return filepath.Join(dir, "neca-backup-"+time.Now().Format("20060102-150405")+".tar.gz.gpg")
+}
+
+// openBackupCreatePicker 选择输出目录；生成的文件名仍可在表单中编辑。
+func (m Model) openBackupCreatePicker() (tea.Model, tea.Cmd) {
+	picker, cmd := newFilePicker(filePickRequest{
+		Prompt:   tuiText("backup.select_output_dir"),
+		Mode:     filePickFolder,
+		StartDir: "/root",
+	})
+	m.filePicker = picker
+	m.filePickReturn = ScreenBackupCreate
+	m.backupPickTarget = false
+	m.screen = ScreenFilePicker
+	return m, cmd
+}
+
 func backupCreateCmd(service Service, recipient, out string) tea.Cmd {
 	return func() tea.Msg {
 		if service == nil {
@@ -70,6 +91,8 @@ func (m Model) handleBackupCreate(key string) (tea.Model, tea.Cmd) {
 	case "shift+tab", "up":
 		f.focus = (f.focus + 1) % 2
 		return m, nil
+	case "ctrl+o":
+		return m.openBackupCreatePicker()
 	case "enter":
 		if f.focus == 0 {
 			f.focus = 1
@@ -117,6 +140,7 @@ func (m Model) backupCreateView() string {
 		marker = "> "
 	}
 	b.WriteString(marker + "[" + backupInputView(f.out.value, f.out.cursor, width, f.focus == 1) + "]\n")
+	b.WriteString("  " + tuiText("backup.create_out_picker_hint") + "\n")
 	if f.err != nil {
 		b.WriteString("\n[ERROR] " + cleanErr(f.err))
 	}

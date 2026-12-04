@@ -55,6 +55,14 @@ go build -o /tmp/neca-tui-smoke ./cmd/neca
 go build -o /usr/local/libexec/neca/necat ./cmd/necat
 install -m 0755 /tmp/neca-tui-smoke /usr/local/bin/neca
 /usr/local/bin/neca config init >/dev/null
+mkdir -p "$work/import"
+openssl genrsa -out "$work/import/IMPORT01.key" 2048 >/dev/null 2>&1
+openssl req -new -key "$work/import/IMPORT01.key" -subj "/C=CN/O=ExampleOrg/CN=IMPORT01" -out "$work/import/IMPORT01.csr" >/dev/null 2>&1
+printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=clientAuth' 'subjectAltName=DNS:vpn.example.com,DNS:IMPORT01' > "$work/import/IMPORT01.ext"
+openssl x509 -req -in "$work/import/IMPORT01.csr" -CA "$work/pki/ca.crt" -CAkey "$work/pki/ca.key" -CAcreateserial -days 30 -sha256 -extfile "$work/import/IMPORT01.ext" -out "$work/import/IMPORT01.crt" >/dev/null 2>&1
+export NECA_IMPORT_CN="IMPORT01"
+export NECA_IMPORT_CERT="$work/import/IMPORT01.crt"
+export NECA_IMPORT_KEY="$work/import/IMPORT01.key"
 
 run_tui() {
   local rows="$1" cols="$2" term="$3" out
@@ -81,6 +89,8 @@ python3 scripts/tui-backup-pty-check.py
 python3 scripts/tui-maintenance-pty-check.py
 python3 scripts/tui-config-pty-check.py
 python3 scripts/tui-web-pty-check.py
+python3 scripts/tui-export-pty-check.py
+python3 scripts/tui-import-pty-check.py
 test -f "$archive"
 test -f "$archive.sha256"
 ( cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256" ) >/dev/null
@@ -90,4 +100,4 @@ if tar -tzf "$archive" >/dev/null 2>&1; then
   echo 'archive unexpectedly readable as plaintext tar' >&2
   exit 1
 fi
-printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize; update/picker; about; backup create/restore; maintenance/index sync; config validate/path/migrate/export-env; web idle-timeout)\n'
+printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize; update/picker; about; backup create/restore; maintenance/index sync; config validate/path/migrate/export-env; web idle-timeout; export; import)\n'

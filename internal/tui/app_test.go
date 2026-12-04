@@ -35,6 +35,7 @@ type fakeService struct {
 	restored      string
 	reissued      string
 	packaged      string
+	platformAdded string
 	deleted       string
 	purge         bool
 	cleaned       int
@@ -67,6 +68,14 @@ type fakeService struct {
 	webLocked             bool
 	webLockedDown         bool
 	webIdleTimeout        string
+	exportedKind          core.ExportKind
+	exportedOut           string
+	exportedRecipients    []string
+	exportedHome          string
+	importValidated       bool
+	importedCN            string
+	batchDryRun           bool
+	batchImported         bool
 	status                *P0Status
 	statusErr             error
 	doctor                *DoctorReport
@@ -160,6 +169,11 @@ func (f *fakeService) Package(_ context.Context, in IssueInput) (*core.Certifica
 	return &core.CertificateResult{CN: in.CN, Serial: "PACKAGED"}, nil
 }
 
+func (f *fakeService) AddPlatforms(_ context.Context, in IssueInput) (*core.CertificateResult, error) {
+	f.platformAdded = in.CN
+	return &core.CertificateResult{CN: in.CN, Serial: "PLATFORM"}, nil
+}
+
 func (f *fakeService) Downloads(context.Context) ([]core.DownloadEntry, error) {
 	return f.downloads, nil
 }
@@ -230,6 +244,34 @@ func (f *fakeService) InitConfig(_ context.Context, force bool) (*MaintenanceRes
 	f.configInitCalled = true
 	f.configInitForce = force
 	return &MaintenanceResult{Message: "init"}, nil
+}
+
+func (f *fakeService) ExportCerts(_ context.Context, kind core.ExportKind, out string, recipients []string, home string) (*core.ExportResult, error) {
+	f.exportedKind = kind
+	f.exportedOut = out
+	f.exportedRecipients = recipients
+	f.exportedHome = home
+	return &core.ExportResult{Kind: kind, Path: "/tmp/export.csv", Count: 2}, nil
+}
+
+func (f *fakeService) ValidateImport(_ context.Context, req core.ImportRequest) (*core.ImportValidation, error) {
+	f.importValidated = true
+	return &core.ImportValidation{CN: req.CN, Serial: "VALIDATED", Source: core.ImportSourceP12}, nil
+}
+
+func (f *fakeService) ImportCertificate(_ context.Context, req core.ImportRequest) (*core.ImportResult, error) {
+	f.importedCN = req.CN
+	return &core.ImportResult{CN: req.CN, Serial: "IMPORTED"}, nil
+}
+
+func (f *fakeService) ImportBatch(_ context.Context, opts core.BatchOptions) (*core.BatchImportResult, error) {
+	f.batchDryRun = opts.DryRun
+	status := "validated"
+	if !opts.DryRun {
+		f.batchImported = true
+		status = "imported"
+	}
+	return &core.BatchImportResult{Entries: []core.BatchEntryResult{{CN: "alice", Status: status}}, Succeeded: 1}, nil
 }
 
 func (f *fakeService) SetWebReadOnly(_ context.Context, readOnly bool) (*MaintenanceResult, error) {
@@ -826,6 +868,103 @@ func TestWebIdleTimeoutEditor(t *testing.T) {
 	m = next.(Model)
 	if fake.webIdleTimeout != "45m" {
 		t.Fatalf("idle not applied: %q", fake.webIdleTimeout)
+	}
+}
+
+func TestImportBatchPreviewAndRun(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{}}
+	m := NewModel(fake)
+	m.screen = ScreenImportBatch
+	m.importBatchForm = newImportBatchForm()
+	m.importBatchForm.dir.value = "/tmp/batch"
+	next, cmd := m.handleImportBatch("enter")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("batch preview command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.batchDryRun || m.screen != ScreenImportBatchReview {
+		t.Fatalf("batch preview missing: dryRun=%v screen=%v", fake.batchDryRun, m.screen)
+	}
+	next, cmd = m.handleImportBatchReview("enter")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("batch import command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.batchImported || m.importNotice == "" {
+		t.Fatalf("batch import not executed: imported=%v notice=%q", fake.batchImported, m.importNotice)
+	}
+}
+
+func TestImportFormAndReview(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{}}
+	m := NewModel(fake)
+	m.screen = ScreenImport
+	m.importForm = newImportForm()
+	m.importForm.cn.value = "alice"
+	next, cmd := m.handleImport("enter")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("validation command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.importValidated || m.screen != ScreenImportReview || m.importValidation == nil {
+		t.Fatalf("validation review missing: validated=%v screen=%v", fake.importValidated, m.screen)
+	}
+	next, cmd = m.handleImportReview("enter")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("import command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.importedCN != "alice" || !strings.Contains(m.importNotice, "IMPORTED") {
+		t.Fatalf("import not executed: cn=%q notice=%q", fake.importedCN, m.importNotice)
+	}
+}
+
+func TestPlatformAddFromDetail(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{Certs: []core.CertInfo{{CN: "alice", Status: "有效", Serial: "A1", Platforms: "windows,linux"}}}}
+	m := NewModel(fake)
+	m.loading = false
+	m.result = fake.result
+	m.screen = ScreenDetail
+	m.selected = 0
+	next, _ := m.handleKey("a")
+	m = next.(Model)
+	if m.screen != ScreenIssue || m.issue == nil || !m.issue.addMode || m.issue.cn != "alice" {
+		t.Fatalf("platform add form not opened: screen=%v issue=%+v", m.screen, m.issue)
+	}
+	next, cmd := m.handleIssueReview("enter")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("platform add command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.platformAdded != "alice" || m.lastAction != actionPlatformAdd {
+		t.Fatalf("platform add not executed: fake=%q action=%v", fake.platformAdded, m.lastAction)
+	}
+}
+
+func TestExportForm(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{}}
+	m := NewModel(fake)
+	m.screen = ScreenExport
+	m.exportForm = newExportForm()
+	next, cmd := m.handleExport("enter")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("export command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.exportedKind != core.ExportIssued || !strings.Contains(m.exportNotice, "export.csv") {
+		t.Fatalf("export not executed: kind=%v notice=%q", fake.exportedKind, m.exportNotice)
 	}
 }
 

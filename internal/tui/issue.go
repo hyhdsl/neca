@@ -72,6 +72,7 @@ type issueForm struct {
 	err              string
 	reissue          bool
 	packageMode      bool
+	addMode          bool
 }
 
 func newIssueForm() *issueForm {
@@ -379,7 +380,7 @@ func (m Model) handleIssue(key string) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.moveIssueFocus(1)
 	case "enter":
-		if (m.issue.reissue || m.issue.packageMode) && m.issue.focus == issueFieldCN {
+		if (m.issue.reissue || m.issue.packageMode || m.issue.addMode) && m.issue.focus == issueFieldCN {
 			return m, nil
 		}
 		if m.issue.focus == issueFieldReview {
@@ -404,7 +405,7 @@ func (m Model) moveIssueFocus(delta int) {
 		next += issueFieldCount
 	}
 	next %= issueFieldCount
-	if m.issue.packageMode && next == issueFieldDays {
+	if (m.issue.packageMode || m.issue.addMode) && next == issueFieldDays {
 		next += delta
 		for next < 0 {
 			next += issueFieldCount
@@ -525,6 +526,9 @@ func (m Model) handleIssueReview(key string) (tea.Model, tea.Cmd) {
 		if m.issue.packageMode {
 			m.lastAction = actionPackage
 		}
+		if m.issue.addMode {
+			m.lastAction = actionPlatformAdd
+		}
 		m.busy = true
 		return m, m.issueCmd(in)
 	}
@@ -535,6 +539,7 @@ func (m Model) issueCmd(in IssueInput) tea.Cmd {
 	service := m.service
 	reissue := m.issue != nil && m.issue.reissue
 	packageMode := m.issue != nil && m.issue.packageMode
+	addMode := m.issue != nil && m.issue.addMode
 	return func() tea.Msg {
 		action := actionIssue
 		if reissue {
@@ -548,6 +553,11 @@ func (m Model) issueCmd(in IssueInput) tea.Cmd {
 		}
 		if packageMode {
 			result, err := service.Package(context.Background(), in)
+			return actionDoneMsg{action: action, result: result, err: err}
+		}
+		if addMode {
+			action = actionPlatformAdd
+			result, err := service.AddPlatforms(context.Background(), in)
 			return actionDoneMsg{action: action, result: result, err: err}
 		}
 		if reissue {
@@ -567,6 +577,9 @@ func (m Model) issueView() string {
 	}
 	if m.issue != nil && m.issue.packageMode {
 		title = tuiText("actions.package_certificate")
+	}
+	if m.issue != nil && m.issue.addMode {
+		title = tuiText("actions.platform_add")
 	}
 	b.WriteString(m.header(title))
 	if m.issue == nil {
@@ -595,7 +608,7 @@ func (m Model) issueView() string {
 		b.WriteString(labelCell + " " + box + "\n")
 	}
 	writeField(issueFieldCN, "CN", m.issue.cn)
-	if !m.issue.packageMode {
+	if !m.issue.packageMode && !m.issue.addMode {
 		writeField(issueFieldDays, tuiText("issue.validity"), m.issue.days)
 	}
 	platformFocused := m.issue.focus == issueFieldPlatforms
@@ -764,6 +777,8 @@ func (m Model) issueReviewView() string {
 	var b strings.Builder
 	if m.issue != nil && m.issue.packageMode {
 		b.WriteString(tuiText("issue.package_review"))
+	} else if m.issue != nil && m.issue.addMode {
+		b.WriteString(tuiText("issue.platform_add_review"))
 	} else if m.issue != nil && m.issue.reissue {
 		b.WriteString(tuiText("issue.reissue_review"))
 	} else {
@@ -771,7 +786,7 @@ func (m Model) issueReviewView() string {
 	}
 	in := m.issue.input()
 	fmt.Fprintf(&b, "CN:        %s\n", clean(in.CN))
-	if !m.issue.packageMode {
+	if !m.issue.packageMode && !m.issue.addMode {
 		if in.Days > 0 {
 			fmt.Fprintf(&b, tuiText("issue.validity_days"), in.Days)
 		} else {

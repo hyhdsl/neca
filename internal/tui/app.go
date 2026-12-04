@@ -39,6 +39,11 @@ const (
 	ScreenBackupResult
 	ScreenMaintenance
 	ScreenDoctor
+	ScreenExport
+	ScreenImport
+	ScreenImportReview
+	ScreenImportBatch
+	ScreenImportBatchReview
 )
 
 type listLoadedMsg struct {
@@ -195,6 +200,20 @@ type Model struct {
 	doctorLoading bool
 	doctorReport  *DoctorReport
 	doctorErr     error
+
+	exportForm   *exportForm
+	exportBusy   bool
+	exportNotice string
+	exportErr    error
+
+	importForm       *importForm
+	importValidation *core.ImportValidation
+	importBusy       bool
+	importNotice     string
+	importErr        error
+
+	importBatchForm   *importBatchForm
+	importBatchResult *core.BatchImportResult
 
 	selected   int
 	listOffset int
@@ -420,6 +439,57 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.doctorReport = msg.report
 		m.doctorErr = msg.err
 		return m, nil
+	case exportDoneMsg:
+		m.exportBusy = false
+		if msg.err != nil {
+			m.exportErr = msg.err
+			return m, nil
+		}
+		m.exportErr = nil
+		if msg.result != nil {
+			m.exportNotice = fmt.Sprintf(tuiText("export.done"), msg.result.Count, msg.result.Path)
+		}
+		return m, nil
+	case importValidatedMsg:
+		m.importBusy = false
+		m.importErr = msg.err
+		m.importValidation = msg.validation
+		if msg.err == nil {
+			m.screen = ScreenImportReview
+		}
+		return m, nil
+	case importDoneMsg:
+		m.importBusy = false
+		if msg.err != nil {
+			m.importErr = msg.err
+			m.screen = ScreenImport
+			return m, nil
+		}
+		m.importErr = nil
+		m.importValidation = nil
+		if msg.result != nil {
+			m.importNotice = fmt.Sprintf(tuiText("import.done"), msg.result.CN, msg.result.Serial)
+		}
+		m.screen = ScreenImport
+		return m, nil
+	case importBatchDoneMsg:
+		m.importBusy = false
+		if msg.err != nil {
+			m.importErr = msg.err
+			m.screen = ScreenImportBatch
+			return m, nil
+		}
+		m.importErr = nil
+		m.importBatchResult = msg.result
+		if msg.dryRun {
+			m.screen = ScreenImportBatchReview
+			return m, nil
+		}
+		if msg.result != nil {
+			m.importNotice = fmt.Sprintf(tuiText("import.batch_done"), msg.result.Succeeded, msg.result.Failed)
+		}
+		m.screen = ScreenImportBatch
+		return m, nil
 	case deleteDoneMsg:
 		m.busy = false
 		if msg.err != nil {
@@ -544,6 +614,21 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	if m.screen == ScreenDoctor {
 		return m.handleDoctor(key)
 	}
+	if m.screen == ScreenExport {
+		return m.handleExport(key)
+	}
+	if m.screen == ScreenImport {
+		return m.handleImport(key)
+	}
+	if m.screen == ScreenImportReview {
+		return m.handleImportReview(key)
+	}
+	if m.screen == ScreenImportBatch {
+		return m.handleImportBatch(key)
+	}
+	if m.screen == ScreenImportBatchReview {
+		return m.handleImportBatchReview(key)
+	}
 	if m.screen == ScreenIssue {
 		return m.handleIssue(key)
 	}
@@ -655,6 +740,15 @@ func (m Model) handleDetail(key string) (tea.Model, tea.Cmd) {
 			c := m.result.Certs[m.selected]
 			m.issue = newIssueForm()
 			m.issue.packageMode = true
+			m.issue.cn = c.CN
+			m.issue.platforms = platformsFromSummary(c.Platforms)
+			m.screen = ScreenIssue
+		}
+	case "a":
+		if m.hasSelection() {
+			c := m.result.Certs[m.selected]
+			m.issue = newIssueForm()
+			m.issue.addMode = true
 			m.issue.cn = c.CN
 			m.issue.platforms = platformsFromSummary(c.Platforms)
 			m.screen = ScreenIssue
@@ -1118,6 +1212,16 @@ func (m Model) screenView() string {
 		return m.maintenanceView()
 	case ScreenDoctor:
 		return m.doctorView()
+	case ScreenExport:
+		return m.exportView()
+	case ScreenImport:
+		return m.importView()
+	case ScreenImportReview:
+		return m.importReviewView()
+	case ScreenImportBatch:
+		return m.importBatchView()
+	case ScreenImportBatchReview:
+		return m.importBatchReviewView()
 	case ScreenIssue:
 		return m.issueView()
 	case ScreenIssueReview:
@@ -1241,6 +1345,16 @@ func (m Model) footerHint() string {
 		return tuiText("app.footer_maintenance")
 	case m.screen == ScreenDoctor:
 		return tuiText("app.footer_doctor")
+	case m.screen == ScreenExport:
+		return tuiText("app.footer_export")
+	case m.screen == ScreenImport:
+		return tuiText("app.footer_import")
+	case m.screen == ScreenImportReview:
+		return tuiText("app.footer_import_review")
+	case m.screen == ScreenImportBatch:
+		return tuiText("app.footer_import_batch")
+	case m.screen == ScreenImportBatchReview:
+		return tuiText("app.footer_import_batch_review")
 	case m.screen == ScreenFilePicker:
 		if m.filePicker != nil && m.filePicker.detailOpen {
 			return tuiText("app.select_enter_confirm_esc_back_ctrl_c_quit")

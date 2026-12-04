@@ -2,11 +2,15 @@
 
 **Language / 语言：** [简体中文](SECURITY.md) · English (current) · [繁體中文](SECURITY_zh-TW.md)
 
+## v2 is end-of-life (EOL)
+
+v2.x (including v2.2.1 and v2.3.0) is end-of-life and receives no security fixes. The repository is being rewritten as v3; no stable v3 release exists yet, so there is currently no supported stable version. Security reports can still use the existing channel, but no fix is promised.
+
 ## Supported versions
 
-- v2.0.x (v2.0.0 released) receives security fixes.
-- v1.7.x stopped receiving security fixes after v2.0.0 shipped; upgrade to v2.0.x. Back up the database, master.key, config and certificate material before upgrading.
-- Earlier versions are not guaranteed; upgrade after reviewing the release notes.
+- v2.x (including v2.2.1 and v2.3.0) is end-of-life and receives no security fixes.
+- v3 is under development; no stable supported version exists before v3.0.0.
+- Earlier versions are unsupported; back up the PKI, config and certificate material before upgrading.
 
 ## Deployment boundary
 

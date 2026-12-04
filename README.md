@@ -4,6 +4,9 @@
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
+> [!CAUTION]
+> **v2 已停止支持（EOL）**：v2.x 不再提供修复。v2.3.0 存在已知问题，不建议生产；继续使用 v2.2.1 也不再受支持。仓库正在重写为 v3（破坏性变更，不兼容 v2）；v3.0.0 不包含 TUI/Web。升级风险自担。
+
 > [!NOTE]
 > 本文件为**中文主版本**。其他语言版本已同步至 v2.2.1；v2.2.1 变更仍以中文版本为权威。英文翻译：[README_EN.md](README_EN.md)。
 

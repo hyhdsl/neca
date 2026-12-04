@@ -59,6 +59,11 @@ type Service interface {
 	CreateBackup(ctx context.Context, recipient, out string) (*BackupCreateResult, error)
 	RestoreBackup(ctx context.Context, archive, out string) (*core.BackupRestoreResult, error)
 	Config(ctx context.Context) (map[string]any, error)
+	ConfigPath() string
+	ValidateConfig(ctx context.Context) (*MaintenanceResult, error)
+	MigrateConfig(ctx context.Context, write bool) (*MaintenanceResult, error)
+	ExportConfigEnv(ctx context.Context) (*MaintenanceResult, error)
+	InitConfig(ctx context.Context, force bool) (*MaintenanceResult, error)
 	WebStatus(ctx context.Context) (*WebStatusView, error)
 	SetLanguage(lang string) error
 }

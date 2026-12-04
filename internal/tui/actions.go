@@ -31,6 +31,8 @@ const (
 	actionPurgeTrash
 	actionPurgeExpired
 	actionIndexSync
+	actionConfigMigrateWrite
+	actionConfigInit
 )
 
 type actionDoneMsg struct {
@@ -68,7 +70,7 @@ func (m Model) actionConfirmDialog() yesNoDialog {
 			tuiText("backup.restore_confirm_archive")+clean(m.pendingBackupArchive),
 			tuiText("backup.restore_confirm_target")+clean(m.pendingBackupTarget), "",
 			tuiText("backup.restore_confirm_no_overwrite"))
-	} else if m.pending == actionCleanExpired || m.pending == actionCleanAll || m.pending == actionPurgeExpired || m.pending == actionIndexSync {
+	} else if m.pending == actionCleanExpired || m.pending == actionCleanAll || m.pending == actionPurgeExpired || m.pending == actionIndexSync || m.pending == actionConfigMigrateWrite || m.pending == actionConfigInit {
 		// 维护动作与当前证书选择无关，不显示选中证书目标。
 	} else if m.pending == actionRestoreTrash {
 		body = append(body, tuiText("actions.target_cn")+clean(m.pendingTrashCN), "")
@@ -99,6 +101,14 @@ func (m Model) actionConfirmDialog() yesNoDialog {
 		body = append(body, tuiText("trash.purge_expired_body"), tuiText("actions.this_operation_cannot_be_undone_in_this_tui"), "")
 	case actionIndexSync:
 		body = append(body, tuiText("maintenance.sync_body"), "")
+	case actionConfigMigrateWrite:
+		body = append(body, tuiText("config.migrate_write_body"), "")
+	case actionConfigInit:
+		if m.pendingConfigForce {
+			body = append(body, tuiText("config.init_force_body"), "")
+		} else {
+			body = append(body, tuiText("config.init_body"), "")
+		}
 	}
 	return yesNoDialog{
 		Title:    actionLabel(m.pending),
@@ -119,6 +129,7 @@ func (m *Model) resetActionConfirm() {
 	m.pendingBackupOut = ""
 	m.pendingBackupArchive = ""
 	m.pendingBackupTarget = ""
+	m.pendingConfigForce = false
 }
 
 func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
@@ -133,6 +144,7 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	action := m.pending
+	configForce := m.pendingConfigForce
 	if action == actionDiscardIssue {
 		m.resetActionConfirm()
 		m.issue = nil
@@ -157,7 +169,7 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 	if action == actionRestoreTrash {
 		cn = m.pendingTrashCN
 	}
-	noCN := action == actionCleanExpired || action == actionCleanAll || action == actionPurgeTrash || action == actionPurgeExpired || action == actionIndexSync
+	noCN := action == actionCleanExpired || action == actionCleanAll || action == actionPurgeTrash || action == actionPurgeExpired || action == actionIndexSync || action == actionConfigMigrateWrite || action == actionConfigInit
 	if action == actionNone || (cn == "" && !noCN) {
 		m.resetActionConfirm()
 		return m, nil
@@ -165,10 +177,10 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 	m.resetActionConfirm()
 	m.busy = true
 	m.lastAction = action
-	return m, m.actionCmd(action, cn, trashID)
+	return m, m.actionCmd(action, cn, trashID, configForce)
 }
 
-func (m Model) actionCmd(action pendingAction, cn, trashID string) tea.Cmd {
+func (m Model) actionCmd(action pendingAction, cn, trashID string, configForce bool) tea.Cmd {
 	service := m.service
 	return func() tea.Msg {
 		if service == nil {
@@ -201,6 +213,12 @@ func (m Model) actionCmd(action pendingAction, cn, trashID string) tea.Cmd {
 			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
 		case actionIndexSync:
 			result, err := service.SyncIndex(context.Background())
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionConfigMigrateWrite:
+			result, err := service.MigrateConfig(context.Background(), true)
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionConfigInit:
+			result, err := service.InitConfig(context.Background(), configForce)
 			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
 		default:
 			return actionDoneMsg{action: action, err: fmt.Errorf("%s", tuiText("actions.unknown_operation"))}
@@ -242,6 +260,11 @@ func (m Model) handleResult(key string) (tea.Model, tea.Cmd) {
 		m.maintenanceLoading = true
 		m.maintenanceErr = nil
 		return m, loadMaintenanceCmd(m.service)
+	case actionConfigMigrateWrite, actionConfigInit:
+		m.screen = ScreenConfig
+		m.configLoading = true
+		m.configErr = nil
+		return m, loadConfigCmd(m.service)
 	default:
 		m.screen = ScreenList
 		return m, nil
@@ -284,6 +307,10 @@ func actionLabel(action pendingAction) string {
 		return tuiText("actions.purge_expired_trash")
 	case actionIndexSync:
 		return tuiText("actions.sync_index")
+	case actionConfigMigrateWrite:
+		return tuiText("actions.config_migrate")
+	case actionConfigInit:
+		return tuiText("actions.config_init")
 	default:
 		return tuiText("actions.operation")
 	}

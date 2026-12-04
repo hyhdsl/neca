@@ -55,6 +55,12 @@ type fakeService struct {
 	backupRestoreResult   *core.BackupRestoreResult
 	backupRestoreErr      error
 	configSnap            map[string]any
+	configValidated       bool
+	configMigrated        bool
+	configMigrateWrite    bool
+	configExported        bool
+	configInitForce       bool
+	configInitCalled      bool
 	webStatus             *WebStatusView
 	status                *P0Status
 	statusErr             error
@@ -186,6 +192,30 @@ func (f *fakeService) Config(context.Context) (map[string]any, error) {
 		return f.configSnap, nil
 	}
 	return map[string]any{"schemaVersion": 2, "pkiDir": "/tmp/pki"}, nil
+}
+
+func (f *fakeService) ConfigPath() string { return "/tmp/neca.json" }
+
+func (f *fakeService) ValidateConfig(context.Context) (*MaintenanceResult, error) {
+	f.configValidated = true
+	return &MaintenanceResult{Message: "config valid"}, nil
+}
+
+func (f *fakeService) MigrateConfig(_ context.Context, write bool) (*MaintenanceResult, error) {
+	f.configMigrated = true
+	f.configMigrateWrite = write
+	return &MaintenanceResult{Message: "migrated"}, nil
+}
+
+func (f *fakeService) ExportConfigEnv(context.Context) (*MaintenanceResult, error) {
+	f.configExported = true
+	return &MaintenanceResult{Message: "NECA_LANG='zh-CN'\n"}, nil
+}
+
+func (f *fakeService) InitConfig(_ context.Context, force bool) (*MaintenanceResult, error) {
+	f.configInitCalled = true
+	f.configInitForce = force
+	return &MaintenanceResult{Message: "init"}, nil
 }
 
 func (f *fakeService) WebStatus(context.Context) (*WebStatusView, error) {
@@ -725,6 +755,83 @@ func TestMaintenanceIndexSync(t *testing.T) {
 	m = next.(Model)
 	if m.screen != ScreenMaintenance {
 		t.Fatalf("index result should return to maintenance: %v", m.screen)
+	}
+}
+
+func TestConfigReadActions(t *testing.T) {
+	fake := &fakeService{configSnap: map[string]any{"schemaVersion": 2}}
+	m := NewModel(fake)
+	m.screen = ScreenConfig
+	next, cmd := m.handleKey("v")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("config validate command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.configValidated || m.configNotice != "config valid" {
+		t.Fatalf("config validate failed: called=%v notice=%q", fake.configValidated, m.configNotice)
+	}
+	next, cmd = m.handleKey("m")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("config migrate check command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.configMigrated || fake.configMigrateWrite {
+		t.Fatalf("migrate check passed wrong mode: migrated=%v write=%v", fake.configMigrated, fake.configMigrateWrite)
+	}
+	next, cmd = m.handleKey("e")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("config export command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.configExported {
+		t.Fatal("config export was not executed")
+	}
+}
+
+func TestConfigWriteActions(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{}, configSnap: map[string]any{"schemaVersion": 2}}
+	m := NewModel(fake)
+	m.screen = ScreenConfig
+	next, _ := m.handleKey("M")
+	m = next.(Model)
+	if m.pending != actionConfigMigrateWrite {
+		t.Fatalf("migrate write confirmation missing: %v", m.pending)
+	}
+	next, cmd := m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("migrate write command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.configMigrateWrite || m.screen != ScreenResult {
+		t.Fatalf("migrate write not executed: write=%v screen=%v", fake.configMigrateWrite, m.screen)
+	}
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	if m.screen != ScreenConfig {
+		t.Fatalf("migrate write should return to config: %v", m.screen)
+	}
+	next, _ = m.handleKey("I")
+	m = next.(Model)
+	if m.pending != actionConfigInit || !m.pendingConfigForce {
+		t.Fatalf("force init confirmation missing: pending=%v force=%v", m.pending, m.pendingConfigForce)
+	}
+	next, cmd = m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("init command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.configInitCalled || !fake.configInitForce {
+		t.Fatalf("force init not executed: called=%v force=%v", fake.configInitCalled, fake.configInitForce)
 	}
 }
 

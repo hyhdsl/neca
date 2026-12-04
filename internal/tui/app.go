@@ -179,6 +179,7 @@ type Model struct {
 	configOffset   int
 	configLoading  bool
 	configErr      error
+	configNotice   string
 
 	webStatus  *WebStatusView
 	webLoading bool
@@ -199,16 +200,17 @@ type Model struct {
 	navCertOpen     bool
 	navSettingsOpen bool
 
-	pending        pendingAction
-	confirmFocus   confirmChoice
-	pendingTrashID string
-	pendingTrashCN string
-	busy           bool
-	lastAction     pendingAction
-	actionResult   *core.CertificateResult
-	actionDetail   string
-	actionWarnings []string
-	actionErr      error
+	pending            pendingAction
+	confirmFocus       confirmChoice
+	pendingTrashID     string
+	pendingTrashCN     string
+	pendingConfigForce bool
+	busy               bool
+	lastAction         pendingAction
+	actionResult       *core.CertificateResult
+	actionDetail       string
+	actionWarnings     []string
+	actionErr          error
 
 	issue *issueForm
 
@@ -381,6 +383,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.configSelected = 0
 		} else if m.configSelected >= len(m.configRows) {
 			m.configSelected = len(m.configRows) - 1
+		}
+		return m, nil
+	case configReadDoneMsg:
+		m.configLoading = false
+		m.configErr = nil
+		if msg.err != nil {
+			m.configNotice = cleanErr(msg.err)
+		} else {
+			m.configNotice = maintenanceMessage(msg.result)
+			for _, warning := range maintenanceWarnings(msg.result) {
+				m.configNotice += "\n[WARN] " + clean(warning)
+			}
 		}
 		return m, nil
 	case webStatusLoadedMsg:

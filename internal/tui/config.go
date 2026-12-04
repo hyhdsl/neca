@@ -10,6 +10,40 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+type configReadAction int
+
+const (
+	configValidate configReadAction = iota
+	configMigrateCheck
+	configExportEnv
+)
+
+type configReadDoneMsg struct {
+	result *MaintenanceResult
+	err    error
+}
+
+func configReadCmd(service Service, action configReadAction) tea.Cmd {
+	return func() tea.Msg {
+		if service == nil {
+			return configReadDoneMsg{err: fmt.Errorf("%s", tuiText("actions.tui_service_not_initialized"))}
+		}
+		var result *MaintenanceResult
+		var err error
+		switch action {
+		case configValidate:
+			result, err = service.ValidateConfig(context.Background())
+		case configMigrateCheck:
+			result, err = service.MigrateConfig(context.Background(), false)
+		case configExportEnv:
+			result, err = service.ExportConfigEnv(context.Background())
+		default:
+			err = fmt.Errorf("%s", tuiText("actions.unknown_operation"))
+		}
+		return configReadDoneMsg{result: result, err: err}
+	}
+}
+
 func loadConfigCmd(service Service) tea.Cmd {
 	return func() tea.Msg {
 		if service == nil {
@@ -43,7 +77,31 @@ func (m Model) handleConfig(key string) (tea.Model, tea.Cmd) {
 	case "r":
 		m.configLoading = true
 		m.configErr = nil
+		m.configNotice = ""
 		return m, loadConfigCmd(m.service)
+	case "v":
+		m.configLoading = true
+		m.configNotice = ""
+		return m, configReadCmd(m.service, configValidate)
+	case "p":
+		m.configNotice = fmt.Sprintf(tuiText("config.path_result"), m.service.ConfigPath())
+	case "m":
+		m.configLoading = true
+		m.configNotice = ""
+		return m, configReadCmd(m.service, configMigrateCheck)
+	case "M":
+		m.pendingConfigForce = false
+		m.beginAction(actionConfigMigrateWrite)
+	case "e":
+		m.configLoading = true
+		m.configNotice = ""
+		return m, configReadCmd(m.service, configExportEnv)
+	case "i":
+		m.pendingConfigForce = false
+		m.beginAction(actionConfigInit)
+	case "I":
+		m.pendingConfigForce = true
+		m.beginAction(actionConfigInit)
 	case "j", "down":
 		if m.configSelected+1 < len(m.configRows) {
 			m.configSelected++
@@ -85,6 +143,10 @@ func (m Model) configView() string {
 	if m.configErr != nil {
 		b.WriteString(clean(m.configErr.Error()))
 		return b.String()
+	}
+	if m.configNotice != "" {
+		b.WriteString(m.configNotice)
+		b.WriteString("\n")
 	}
 	if len(m.configRows) == 0 {
 		b.WriteString(tuiText("config.empty"))

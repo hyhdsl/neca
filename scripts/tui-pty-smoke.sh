@@ -28,6 +28,7 @@ export EXPORT_DIR="$work/exports"
 export NECA_DOWNLOAD_DIR="$work/downloads"
 export NECA_LOCK_FILE="$work/pki/.lock"
 export NECA_AUDIT_LOG="$work/audit.jsonl"
+export NECA_CONFIG="$work/neca.json"
 export CONTAINER="neca-tui-smoke"
 export DOCKER_BIN=false
 export SERVER_ID="vpn.example.com"
@@ -53,6 +54,7 @@ mkdir -p /usr/local/libexec/neca
 go build -o /tmp/neca-tui-smoke ./cmd/neca
 go build -o /usr/local/libexec/neca/necat ./cmd/necat
 install -m 0755 /tmp/neca-tui-smoke /usr/local/bin/neca
+/usr/local/bin/neca config init >/dev/null
 
 run_tui() {
   local rows="$1" cols="$2" term="$3" out
@@ -77,6 +79,7 @@ python3 scripts/tui-about-pty-check.py
 python3 scripts/tui-pty-resize.py
 python3 scripts/tui-backup-pty-check.py
 python3 scripts/tui-maintenance-pty-check.py
+python3 scripts/tui-config-pty-check.py
 test -f "$archive"
 test -f "$archive.sha256"
 ( cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256" ) >/dev/null
@@ -86,4 +89,4 @@ if tar -tzf "$archive" >/dev/null 2>&1; then
   echo 'archive unexpectedly readable as plaintext tar' >&2
   exit 1
 fi
-printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize; update/picker; about; backup create/restore; maintenance/index sync)\n'
+printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize; update/picker; about; backup create/restore; maintenance/index sync; config validate/path/migrate/export-env)\n'

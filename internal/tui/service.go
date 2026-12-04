@@ -309,7 +309,15 @@ func (s *coreService) Package(ctx context.Context, in IssueInput) (*core.Certifi
 	if _, err := core.SetPlatforms(s.d.Config, in.CN, result.Platforms); err != nil {
 		return nil, err
 	}
-	entry, err := core.CreateDownloadZip(s.d.Config, in.CN, result.Platforms)
+	var signer *core.GPGSignOptions
+	if in.GPGSigner != "" {
+		fingerprint, signerErr := core.NormalizeGPGSigner(in.GPGSigner)
+		if signerErr != nil {
+			return nil, signerErr
+		}
+		signer = &core.GPGSignOptions{Signer: fingerprint, HomeDir: in.GPGHome}
+	}
+	entry, err := core.CreateDownloadZipSigned(ctx, s.d.Config, in.CN, result.Platforms, signer)
 	if err != nil {
 		return nil, err
 	}

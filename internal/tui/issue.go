@@ -20,6 +20,8 @@ type IssueInput struct {
 	Platforms  []string
 	Installers string
 	P12Profile string
+	GPGSigner  string
+	GPGHome    string
 }
 
 const (
@@ -28,6 +30,8 @@ const (
 	issueFieldPlatforms
 	issueFieldInstallers
 	issueFieldP12
+	issueFieldGPG
+	issueFieldGPGHome
 	issueFieldReview
 	issueFieldCount
 )
@@ -59,8 +63,10 @@ type issueForm struct {
 	platforms        []string
 	installers       bool
 	p12              string
+	gpgSigner        string
+	gpgHome          string
 	focus            int
-	cursor           [5]int
+	cursor           [8]int
 	platformCursor   int
 	installersCursor int
 	p12Cursor        int
@@ -86,6 +92,10 @@ func (f *issueForm) active() *string {
 		return &f.cn
 	case issueFieldDays:
 		return &f.days
+	case issueFieldGPG:
+		return &f.gpgSigner
+	case issueFieldGPGHome:
+		return &f.gpgHome
 	default:
 		return nil
 	}
@@ -326,6 +336,8 @@ func (f *issueForm) input() IssueInput {
 		Platforms:  append([]string(nil), f.platforms...),
 		Installers: installers,
 		P12Profile: strings.TrimSpace(f.p12),
+		GPGSigner:  strings.TrimSpace(f.gpgSigner),
+		GPGHome:    strings.TrimSpace(f.gpgHome),
 	}
 }
 
@@ -349,6 +361,11 @@ func (f *issueForm) validate() (IssueInput, error) {
 	}
 	if in.P12Profile != "" {
 		if _, err := core.ParseP12Profile(in.P12Profile); err != nil {
+			return in, err
+		}
+	}
+	if in.GPGSigner != "" {
+		if _, err := core.NormalizeGPGSigner(in.GPGSigner); err != nil {
 			return in, err
 		}
 	}
@@ -406,6 +423,13 @@ func (m Model) moveIssueFocus(delta int) {
 	}
 	next %= issueFieldCount
 	if (m.issue.packageMode || m.issue.addMode) && next == issueFieldDays {
+		next += delta
+		for next < 0 {
+			next += issueFieldCount
+		}
+		next %= issueFieldCount
+	}
+	for !m.issue.packageMode && (next == issueFieldGPG || next == issueFieldGPGHome) {
 		next += delta
 		for next < 0 {
 			next += issueFieldCount
@@ -695,6 +719,10 @@ func (m Model) issueView() string {
 		box := "[" + pad(cut(tuiText(m.issue.p12Label()), inputWidth), inputWidth) + "]"
 		b.WriteString(p12Label + " " + box + "\n")
 	}
+	if m.issue.packageMode {
+		writeField(issueFieldGPG, tuiText("issue.gpg_signer"), m.issue.gpgSigner)
+		writeField(issueFieldGPGHome, tuiText("issue.gpg_home"), m.issue.gpgHome)
+	}
 	reviewMarker := " "
 	if m.issue.focus == issueFieldReview {
 		reviewMarker = ">"
@@ -811,5 +839,11 @@ func (m Model) issueReviewView() string {
 		}
 	}
 	fmt.Fprintf(&b, "P12:       %s\n", clean(p12))
+	if in.GPGSigner != "" {
+		fmt.Fprintf(&b, "GPG:       %s\n", clean(in.GPGSigner))
+		if in.GPGHome != "" {
+			fmt.Fprintf(&b, "GPG home:  %s\n", clean(in.GPGHome))
+		}
+	}
 	return b.String()
 }

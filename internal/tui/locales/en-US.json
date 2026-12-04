@@ -523,5 +523,7 @@
   "import.batch_done": "Batch import complete: %d succeeded, %d failed.\n",
   "app.footer_import_batch": "[Enter] Preview  [Tab] Fields  [Space] Allow expired  [Esc] Back  [F1] Nav  [Ctrl+C] Quit",
   "app.footer_import_batch_review": "[Enter] Run import  [Esc] Back  [F1] Nav  [Ctrl+C] Quit",
-  "actions.platform_add": "Add platforms"
+  "actions.platform_add": "Add platforms",
+  "issue.gpg_signer": "GPG signer (optional)",
+  "issue.gpg_home": "GPG home (optional)"
 }

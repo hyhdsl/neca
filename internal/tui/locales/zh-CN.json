@@ -523,5 +523,7 @@
   "import.batch_done": "批量导入完成：成功 %d，失败 %d。\n",
   "app.footer_import_batch": "[Enter] 预览  [Tab] 字段  [Space] 允许过期  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出",
   "app.footer_import_batch_review": "[Enter] 执行导入  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出",
-  "actions.platform_add": "增加平台"
+  "actions.platform_add": "增加平台",
+  "issue.gpg_signer": "GPG 签名者（可选）",
+  "issue.gpg_home": "GPG 主目录（可选）"
 }

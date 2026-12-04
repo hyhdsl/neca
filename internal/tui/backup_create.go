@@ -14,7 +14,8 @@ import (
 
 type backupCreateForm struct {
 	recipient backupLineInput
-	out       backupLineInput
+	dir       backupLineInput
+	name      backupLineInput
 	focus     int
 	err       error
 }
@@ -24,10 +25,14 @@ func newBackupCreateForm() *backupCreateForm {
 }
 
 func (f *backupCreateForm) active() *backupLineInput {
-	if f.focus == 0 {
+	switch f.focus {
+	case 0:
 		return &f.recipient
+	case 1:
+		return &f.dir
+	default:
+		return &f.name
 	}
-	return &f.out
 }
 
 func (f *backupCreateForm) validate() error {
@@ -37,15 +42,36 @@ func (f *backupCreateForm) validate() error {
 	if _, err := core.NormalizeGPGRecipients([]string{f.recipient.value}); err != nil {
 		return err
 	}
-	if strings.TrimSpace(f.out.value) == "" {
-		return fmt.Errorf("%s", tuiText("backup.create_out_required"))
+	dir := strings.TrimSpace(f.dir.value)
+	if dir == "" {
+		return fmt.Errorf("%s", tuiText("backup.create_dir_required"))
+	}
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("%s", tuiText("backup.create_dir_required"))
+	}
+	name := strings.TrimSpace(f.name.value)
+	if name == "" {
+		return fmt.Errorf("%s", tuiText("backup.create_name_required"))
+	}
+	if name != filepath.Base(name) || name == "." || name == ".." {
+		return fmt.Errorf("%s", tuiText("backup.create_name_invalid"))
 	}
 	return nil
 }
 
-// defaultBackupOutput 在用户选择的目录下生成带时间戳的加密备份文件名。
+// outputPath 组合目录和文件名；core 仍负责路径、覆盖和 GPG 校验。
+func (f *backupCreateForm) outputPath() string {
+	return filepath.Join(strings.TrimSpace(f.dir.value), strings.TrimSpace(f.name.value))
+}
+
+// defaultBackupFilename 生成带时间戳的默认加密备份文件名。
+func defaultBackupFilename() string {
+	return "neca-backup-" + time.Now().Format("20060102-150405") + ".tar.gz.gpg"
+}
+
+// defaultBackupOutput 用于测试和内部组合；TUI 表单把目录和文件名分开保存。
 func defaultBackupOutput(dir string) string {
-	return filepath.Join(dir, "neca-backup-"+time.Now().Format("20060102-150405")+".tar.gz.gpg")
+	return filepath.Join(dir, defaultBackupFilename())
 }
 
 // openBackupCreatePicker 选择输出目录；生成的文件名仍可在表单中编辑。
@@ -86,16 +112,16 @@ func (m Model) handleBackupCreate(key string) (tea.Model, tea.Cmd) {
 		m.navIndex = 0
 		return m, nil
 	case "tab", "down":
-		f.focus = (f.focus + 1) % 2
+		f.focus = (f.focus + 1) % 3
 		return m, nil
 	case "shift+tab", "up":
-		f.focus = (f.focus + 1) % 2
+		f.focus = (f.focus + 2) % 3
 		return m, nil
 	case "ctrl+o":
 		return m.openBackupCreatePicker()
 	case "enter":
-		if f.focus == 0 {
-			f.focus = 1
+		if f.focus < 2 {
+			f.focus++
 			return m, nil
 		}
 		if err := f.validate(); err != nil {
@@ -104,7 +130,7 @@ func (m Model) handleBackupCreate(key string) (tea.Model, tea.Cmd) {
 		}
 		f.err = nil
 		m.pendingBackupRecipient = strings.TrimSpace(f.recipient.value)
-		m.pendingBackupOut = strings.TrimSpace(f.out.value)
+		m.pendingBackupOut = f.outputPath()
 		m.beginAction(actionBackupCreate)
 		return m, nil
 	}
@@ -117,32 +143,42 @@ func (m Model) handleBackupCreate(key string) (tea.Model, tea.Cmd) {
 func (m Model) backupCreateView() string {
 	var b strings.Builder
 	b.WriteString(m.header(tuiText("backup.create_title")))
+	wrapWidth := m.width - 4
+	if wrapWidth < 20 {
+		wrapWidth = 20
+	}
 	f := m.backupCreate
 	if f == nil {
-		b.WriteString(tuiText("backup.create_hint"))
+		writeBackupWrapped(&b, tuiText("backup.create_hint"), wrapWidth)
 		return b.String()
 	}
 	width := m.width - 12
 	if width < 20 {
 		width = 20
 	}
-	b.WriteString(tuiText("backup.create_hint"))
-	b.WriteString("\n")
-	b.WriteString(tuiText("backup.create_recipient_label") + "\n")
+	writeBackupWrapped(&b, tuiText("backup.create_hint"), wrapWidth)
+	writeBackupWrapped(&b, tuiText("backup.create_recipient_label"), wrapWidth)
 	marker := "  "
 	if f.focus == 0 {
 		marker = "> "
 	}
 	b.WriteString(marker + "[" + backupInputView(f.recipient.value, f.recipient.cursor, width, f.focus == 0) + "]\n\n")
-	b.WriteString(tuiText("backup.create_out_label") + "\n")
+	writeBackupWrapped(&b, tuiText("backup.create_dir_label"), wrapWidth)
 	marker = "  "
 	if f.focus == 1 {
 		marker = "> "
 	}
-	b.WriteString(marker + "[" + backupInputView(f.out.value, f.out.cursor, width, f.focus == 1) + "]\n")
-	b.WriteString("  " + tuiText("backup.create_out_picker_hint") + "\n")
+	b.WriteString(marker + "[" + backupInputView(f.dir.value, f.dir.cursor, width, f.focus == 1) + "]\n")
+	writeBackupWrapped(&b, "  "+tuiText("backup.create_out_picker_hint"), wrapWidth)
+	writeBackupWrapped(&b, tuiText("backup.create_name_label"), wrapWidth)
+	marker = "  "
+	if f.focus == 2 {
+		marker = "> "
+	}
+	b.WriteString(marker + "[" + backupInputView(f.name.value, f.name.cursor, width, f.focus == 2) + "]\n")
 	if f.err != nil {
-		b.WriteString("\n[ERROR] " + cleanErr(f.err))
+		b.WriteString("\n")
+		writeBackupWrapped(&b, "[ERROR] "+cleanErr(f.err), wrapWidth)
 	}
 	return b.String()
 }

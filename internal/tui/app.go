@@ -937,9 +937,14 @@ func (m Model) handleFilePicker(key string) (tea.Model, tea.Cmd) {
 		if m.backupCreate == nil {
 			m.backupCreate = newBackupCreateForm()
 		}
-		output := defaultBackupOutput(result.Paths[0])
-		m.backupCreate.out.value = output
-		m.backupCreate.out.cursor = len([]rune(output))
+		dir := result.Paths[0]
+		m.backupCreate.dir.value = dir
+		m.backupCreate.dir.cursor = len([]rune(dir))
+		if strings.TrimSpace(m.backupCreate.name.value) == "" {
+			name := defaultBackupFilename()
+			m.backupCreate.name.value = name
+			m.backupCreate.name.cursor = len([]rune(name))
+		}
 		m.backupCreate.focus = 1
 		m.backupCreate.err = nil
 		return m, nil

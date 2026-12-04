@@ -173,18 +173,21 @@ func (m Model) handleBackupRestore(key string) (tea.Model, tea.Cmd) {
 func (m Model) backupRestoreView() string {
 	var b strings.Builder
 	b.WriteString(m.header(tuiText("backup.restore_title")))
+	wrapWidth := m.width - 4
+	if wrapWidth < 20 {
+		wrapWidth = 20
+	}
 	f := m.backupRestore
 	if f == nil {
-		b.WriteString(tuiText("backup.restore_hint"))
+		writeBackupWrapped(&b, tuiText("backup.restore_hint"), wrapWidth)
 		return b.String()
 	}
 	width := m.width - 12
 	if width < 20 {
 		width = 20
 	}
-	b.WriteString(tuiText("backup.restore_hint"))
-	b.WriteString("\n")
-	b.WriteString(tuiText("backup.restore_archive_label") + "\n")
+	writeBackupWrapped(&b, tuiText("backup.restore_hint"), wrapWidth)
+	writeBackupWrapped(&b, tuiText("backup.restore_archive_label"), wrapWidth)
 	marker := "  "
 	if f.focus == 0 {
 		marker = "> "
@@ -192,23 +195,25 @@ func (m Model) backupRestoreView() string {
 	b.WriteString(marker + "[" + backupInputView(f.archive.value, f.archive.cursor, width, f.focus == 0) + "]\n")
 	switch {
 	case f.verifying:
-		b.WriteString("  " + tuiText("backup.restore_verifying") + "\n")
+		writeBackupWrapped(&b, "  "+tuiText("backup.restore_verifying"), wrapWidth)
 	case f.verifyErr != nil:
-		b.WriteString("  [ERROR] " + cleanErr(f.verifyErr) + "\n")
+		writeBackupWrapped(&b, "  [ERROR] "+cleanErr(f.verifyErr), wrapWidth)
 	case f.verify != nil:
-		b.WriteString(fmt.Sprintf("  "+tuiText("backup.restore_verified")+"\n", f.verify.Files, formatFileSize(f.verify.Bytes)))
+		writeBackupWrapped(&b, fmt.Sprintf("  "+tuiText("backup.restore_verified"), f.verify.Files, formatFileSize(f.verify.Bytes)), wrapWidth)
 	default:
-		b.WriteString("  " + tuiText("backup.restore_need_verify") + "\n")
+		writeBackupWrapped(&b, "  "+tuiText("backup.restore_need_verify"), wrapWidth)
 	}
-	b.WriteString("\n" + tuiText("backup.restore_target_label") + "\n")
+	b.WriteString("\n")
+	writeBackupWrapped(&b, tuiText("backup.restore_target_label"), wrapWidth)
 	marker = "  "
 	if f.focus == 1 {
 		marker = "> "
 	}
 	b.WriteString(marker + "[" + backupInputView(f.target.value, f.target.cursor, width, f.focus == 1) + "]\n")
-	b.WriteString("  " + tuiText("backup.restore_target_hint") + "\n")
+	writeBackupWrapped(&b, "  "+tuiText("backup.restore_target_hint"), wrapWidth)
 	if f.err != nil {
-		b.WriteString("\n[ERROR] " + cleanErr(f.err))
+		b.WriteString("\n")
+		writeBackupWrapped(&b, "[ERROR] "+cleanErr(f.err), wrapWidth)
 	}
 	return b.String()
 }

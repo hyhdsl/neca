@@ -33,6 +33,13 @@ const (
 	actionIndexSync
 	actionConfigMigrateWrite
 	actionConfigInit
+	actionWebReadOnlyOn
+	actionWebReadOnlyOff
+	actionWebExportOn
+	actionWebExportOff
+	actionWebLock
+	actionWebIdleTimeout
+	actionWebLockdown
 )
 
 type actionDoneMsg struct {
@@ -70,7 +77,7 @@ func (m Model) actionConfirmDialog() yesNoDialog {
 			tuiText("backup.restore_confirm_archive")+clean(m.pendingBackupArchive),
 			tuiText("backup.restore_confirm_target")+clean(m.pendingBackupTarget), "",
 			tuiText("backup.restore_confirm_no_overwrite"))
-	} else if m.pending == actionCleanExpired || m.pending == actionCleanAll || m.pending == actionPurgeExpired || m.pending == actionIndexSync || m.pending == actionConfigMigrateWrite || m.pending == actionConfigInit {
+	} else if m.pending == actionCleanExpired || m.pending == actionCleanAll || m.pending == actionPurgeExpired || m.pending == actionIndexSync || m.pending == actionConfigMigrateWrite || m.pending == actionConfigInit || m.pending == actionWebReadOnlyOn || m.pending == actionWebReadOnlyOff || m.pending == actionWebExportOn || m.pending == actionWebExportOff || m.pending == actionWebLock || m.pending == actionWebIdleTimeout || m.pending == actionWebLockdown {
 		// 维护动作与当前证书选择无关，不显示选中证书目标。
 	} else if m.pending == actionRestoreTrash {
 		body = append(body, tuiText("actions.target_cn")+clean(m.pendingTrashCN), "")
@@ -109,6 +116,20 @@ func (m Model) actionConfirmDialog() yesNoDialog {
 		} else {
 			body = append(body, tuiText("config.init_body"), "")
 		}
+	case actionWebReadOnlyOn:
+		body = append(body, tuiText("web.control_readonly_on_body"), "")
+	case actionWebReadOnlyOff:
+		body = append(body, tuiText("web.control_readonly_off_body"), "")
+	case actionWebExportOn:
+		body = append(body, tuiText("web.control_export_on_body"), "")
+	case actionWebExportOff:
+		body = append(body, tuiText("web.control_export_off_body"), "")
+	case actionWebLock:
+		body = append(body, tuiText("web.control_lock_body"), "")
+	case actionWebIdleTimeout:
+		body = append(body, fmt.Sprintf(tuiText("web.control_idle_body"), clean(m.pendingWebIdle)), "")
+	case actionWebLockdown:
+		body = append(body, tuiText("web.control_lockdown_body"), "")
 	}
 	return yesNoDialog{
 		Title:    actionLabel(m.pending),
@@ -130,6 +151,7 @@ func (m *Model) resetActionConfirm() {
 	m.pendingBackupArchive = ""
 	m.pendingBackupTarget = ""
 	m.pendingConfigForce = false
+	m.pendingWebIdle = ""
 }
 
 func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
@@ -145,6 +167,7 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 	}
 	action := m.pending
 	configForce := m.pendingConfigForce
+	webIdle := m.pendingWebIdle
 	if action == actionDiscardIssue {
 		m.resetActionConfirm()
 		m.issue = nil
@@ -169,7 +192,7 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 	if action == actionRestoreTrash {
 		cn = m.pendingTrashCN
 	}
-	noCN := action == actionCleanExpired || action == actionCleanAll || action == actionPurgeTrash || action == actionPurgeExpired || action == actionIndexSync || action == actionConfigMigrateWrite || action == actionConfigInit
+	noCN := action == actionCleanExpired || action == actionCleanAll || action == actionPurgeTrash || action == actionPurgeExpired || action == actionIndexSync || action == actionConfigMigrateWrite || action == actionConfigInit || action == actionWebReadOnlyOn || action == actionWebReadOnlyOff || action == actionWebExportOn || action == actionWebExportOff || action == actionWebLock || action == actionWebIdleTimeout || action == actionWebLockdown
 	if action == actionNone || (cn == "" && !noCN) {
 		m.resetActionConfirm()
 		return m, nil
@@ -177,10 +200,10 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 	m.resetActionConfirm()
 	m.busy = true
 	m.lastAction = action
-	return m, m.actionCmd(action, cn, trashID, configForce)
+	return m, m.actionCmd(action, cn, trashID, configForce, webIdle)
 }
 
-func (m Model) actionCmd(action pendingAction, cn, trashID string, configForce bool) tea.Cmd {
+func (m Model) actionCmd(action pendingAction, cn, trashID string, configForce bool, webIdle string) tea.Cmd {
 	service := m.service
 	return func() tea.Msg {
 		if service == nil {
@@ -219,6 +242,27 @@ func (m Model) actionCmd(action pendingAction, cn, trashID string, configForce b
 			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
 		case actionConfigInit:
 			result, err := service.InitConfig(context.Background(), configForce)
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionWebReadOnlyOn:
+			result, err := service.SetWebReadOnly(context.Background(), true)
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionWebReadOnlyOff:
+			result, err := service.SetWebReadOnly(context.Background(), false)
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionWebExportOn:
+			result, err := service.SetWebExport(context.Background(), true)
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionWebExportOff:
+			result, err := service.SetWebExport(context.Background(), false)
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionWebLock:
+			result, err := service.LockWeb(context.Background())
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionWebIdleTimeout:
+			result, err := service.SetWebIdleTimeout(context.Background(), webIdle)
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionWebLockdown:
+			result, err := service.LockdownWeb(context.Background())
 			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
 		default:
 			return actionDoneMsg{action: action, err: fmt.Errorf("%s", tuiText("actions.unknown_operation"))}
@@ -265,6 +309,11 @@ func (m Model) handleResult(key string) (tea.Model, tea.Cmd) {
 		m.configLoading = true
 		m.configErr = nil
 		return m, loadConfigCmd(m.service)
+	case actionWebReadOnlyOn, actionWebReadOnlyOff, actionWebExportOn, actionWebExportOff, actionWebLock, actionWebIdleTimeout, actionWebLockdown:
+		m.screen = ScreenWeb
+		m.webLoading = true
+		m.webErr = nil
+		return m, loadWebStatusCmd(m.service)
 	default:
 		m.screen = ScreenList
 		return m, nil
@@ -311,6 +360,20 @@ func actionLabel(action pendingAction) string {
 		return tuiText("actions.config_migrate")
 	case actionConfigInit:
 		return tuiText("actions.config_init")
+	case actionWebReadOnlyOn:
+		return tuiText("actions.web_readonly_on")
+	case actionWebReadOnlyOff:
+		return tuiText("actions.web_readonly_off")
+	case actionWebExportOn:
+		return tuiText("actions.web_export_on")
+	case actionWebExportOff:
+		return tuiText("actions.web_export_off")
+	case actionWebLock:
+		return tuiText("actions.web_lock")
+	case actionWebIdleTimeout:
+		return tuiText("actions.web_idle_timeout")
+	case actionWebLockdown:
+		return tuiText("actions.web_lockdown")
 	default:
 		return tuiText("actions.operation")
 	}

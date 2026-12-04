@@ -42,6 +42,7 @@ type Service interface {
 	Verify(ctx context.Context) (*core.VerifyResult, error)
 	TrashList(ctx context.Context) ([]core.TrashEntry, error)
 	Status(ctx context.Context) (*P0Status, error)
+	Doctor(ctx context.Context) (*DoctorReport, error)
 	Issue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
 	Reissue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
 	Package(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
@@ -65,6 +66,11 @@ type Service interface {
 	ExportConfigEnv(ctx context.Context) (*MaintenanceResult, error)
 	InitConfig(ctx context.Context, force bool) (*MaintenanceResult, error)
 	WebStatus(ctx context.Context) (*WebStatusView, error)
+	SetWebReadOnly(ctx context.Context, readOnly bool) (*MaintenanceResult, error)
+	SetWebExport(ctx context.Context, enabled bool) (*MaintenanceResult, error)
+	SetWebIdleTimeout(ctx context.Context, raw string) (*MaintenanceResult, error)
+	LockWeb(ctx context.Context) (*MaintenanceResult, error)
+	LockdownWeb(ctx context.Context) (*MaintenanceResult, error)
 	SetLanguage(lang string) error
 }
 

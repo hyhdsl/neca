@@ -38,6 +38,7 @@ const (
 	ScreenBackupRestore
 	ScreenBackupResult
 	ScreenMaintenance
+	ScreenDoctor
 )
 
 type listLoadedMsg struct {
@@ -181,13 +182,19 @@ type Model struct {
 	configErr      error
 	configNotice   string
 
-	webStatus  *WebStatusView
-	webLoading bool
-	webErr     error
+	webStatus      *WebStatusView
+	webLoading     bool
+	webErr         error
+	webIdleEditing bool
+	webIdle        *backupLineInput
 
 	maintenanceStatus  *P0Status
 	maintenanceLoading bool
 	maintenanceErr     error
+
+	doctorLoading bool
+	doctorReport  *DoctorReport
+	doctorErr     error
 
 	selected   int
 	listOffset int
@@ -205,6 +212,7 @@ type Model struct {
 	pendingTrashID     string
 	pendingTrashCN     string
 	pendingConfigForce bool
+	pendingWebIdle     string
 	busy               bool
 	lastAction         pendingAction
 	actionResult       *core.CertificateResult
@@ -407,6 +415,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.maintenanceStatus = msg.status
 		m.maintenanceErr = msg.err
 		return m, nil
+	case doctorLoadedMsg:
+		m.doctorLoading = false
+		m.doctorReport = msg.report
+		m.doctorErr = msg.err
+		return m, nil
 	case deleteDoneMsg:
 		m.busy = false
 		if msg.err != nil {
@@ -527,6 +540,9 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.screen == ScreenMaintenance {
 		return m.handleMaintenance(key)
+	}
+	if m.screen == ScreenDoctor {
+		return m.handleDoctor(key)
 	}
 	if m.screen == ScreenIssue {
 		return m.handleIssue(key)
@@ -1100,6 +1116,8 @@ func (m Model) screenView() string {
 		return m.webView()
 	case ScreenMaintenance:
 		return m.maintenanceView()
+	case ScreenDoctor:
+		return m.doctorView()
 	case ScreenIssue:
 		return m.issueView()
 	case ScreenIssueReview:
@@ -1221,6 +1239,8 @@ func (m Model) footerHint() string {
 		return tuiText("app.footer_web")
 	case m.screen == ScreenMaintenance:
 		return tuiText("app.footer_maintenance")
+	case m.screen == ScreenDoctor:
+		return tuiText("app.footer_doctor")
 	case m.screen == ScreenFilePicker:
 		if m.filePicker != nil && m.filePicker.detailOpen {
 			return tuiText("app.select_enter_confirm_esc_back_ctrl_c_quit")

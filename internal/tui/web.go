@@ -20,6 +20,28 @@ func loadWebStatusCmd(service Service) tea.Cmd {
 }
 
 func (m Model) handleWeb(key string) (tea.Model, tea.Cmd) {
+	if m.webIdleEditing {
+		switch key {
+		case "esc":
+			m.webIdleEditing = false
+			m.webIdle = nil
+		case "enter":
+			if m.webIdle != nil {
+				value := strings.TrimSpace(m.webIdle.value)
+				if value != "" {
+					m.pendingWebIdle = value
+					m.webIdleEditing = false
+					m.webIdle = nil
+					m.beginAction(actionWebIdleTimeout)
+				}
+			}
+		default:
+			if m.webIdle != nil {
+				m.webIdle.handleEditKey(key)
+			}
+		}
+		return m, nil
+	}
 	switch key {
 	case "esc":
 		m.screen = ScreenHome
@@ -30,6 +52,34 @@ func (m Model) handleWeb(key string) (tea.Model, tea.Cmd) {
 		m.webLoading = true
 		m.webErr = nil
 		return m, loadWebStatusCmd(m.service)
+	case "o":
+		if m.webStatus == nil {
+			return m, nil
+		}
+		if m.webStatus.ReadOnly {
+			m.beginAction(actionWebReadOnlyOff)
+		} else {
+			m.beginAction(actionWebReadOnlyOn)
+		}
+	case "e":
+		if m.webStatus == nil {
+			return m, nil
+		}
+		if m.webStatus.ExportEnabled {
+			m.beginAction(actionWebExportOff)
+		} else {
+			m.beginAction(actionWebExportOn)
+		}
+	case "l":
+		m.beginAction(actionWebLock)
+	case "L":
+		m.beginAction(actionWebLockdown)
+	case "i":
+		if m.webStatus == nil {
+			return m, nil
+		}
+		m.webIdle = &backupLineInput{value: m.webStatus.IdleTimeout}
+		m.webIdleEditing = true
 	}
 	return m, nil
 }
@@ -44,6 +94,11 @@ func (m Model) webView() string {
 	if m.webErr != nil {
 		b.WriteString(clean(m.webErr.Error()))
 		return b.String()
+	}
+	if m.webIdleEditing && m.webIdle != nil {
+		b.WriteString(tuiText("web.idle_prompt"))
+		b.WriteString(backupInputView(m.webIdle.value, m.webIdle.cursor, m.width-4, true))
+		b.WriteString("\n")
 	}
 	s := m.webStatus
 	if s == nil {

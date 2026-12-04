@@ -37,6 +37,11 @@ func (m Model) handleMaintenance(key string) (tea.Model, tea.Cmd) {
 		return m, loadMaintenanceCmd(m.service)
 	case "s":
 		m.beginAction(actionIndexSync)
+	case "d":
+		m.screen = ScreenDoctor
+		m.doctorLoading = true
+		m.doctorErr = nil
+		return m, loadDoctorCmd(m.service)
 	}
 	return m, nil
 }

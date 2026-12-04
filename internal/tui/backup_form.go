@@ -150,3 +150,14 @@ func backupInputView(value string, cursor, width int, focused bool) string {
 	}
 	return out.String()
 }
+
+// writeBackupWrapped 按内容宽度写入自动换行文本，避免备份页长提示溢出。
+func writeBackupWrapped(b *strings.Builder, text string, width int) {
+	if width < 8 {
+		width = 8
+	}
+	for _, line := range wrapTextWidth(text, width) {
+		b.WriteString(line)
+		b.WriteString("\n")
+	}
+}

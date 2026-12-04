@@ -639,6 +639,36 @@ func TestBackupRestoreOpensTargetParentPicker(t *testing.T) {
 	}
 }
 
+func TestBackupCreateSeparateFieldsRejectPathInFilename(t *testing.T) {
+	fake := &fakeService{}
+	m := NewModel(fake)
+	m.screen = ScreenBackupCreate
+	m.backupCreate = newBackupCreateForm()
+	m.backupCreate.recipient.value = "0123456789ABCDEF"
+	m.backupCreate.dir.value = "/root"
+	m.backupCreate.name.value = "nested/neca.tar.gz.gpg"
+	m.backupCreate.focus = 2
+	next, _ := m.handleBackupCreate("enter")
+	m = next.(Model)
+	if m.pending != actionNone || m.backupCreate.err == nil {
+		t.Fatalf("filename with separators must be rejected: pending=%v err=%v", m.pending, m.backupCreate.err)
+	}
+}
+
+func TestWriteBackupWrappedHonorsWidth(t *testing.T) {
+	var b strings.Builder
+	writeBackupWrapped(&b, "这是一段用于验证备份页面自动换行的较长中文提示文本，必须在窄终端中按宽度换行。", 24)
+	lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("expected wrapped lines, got %q", b.String())
+	}
+	for _, line := range lines {
+		if len([]rune(line)) > 24 {
+			t.Fatalf("line exceeds width: %q", line)
+		}
+	}
+}
+
 func TestP4BackupCreateFlow(t *testing.T) {
 	fake := &fakeService{}
 	m := NewModel(fake)
@@ -646,9 +676,11 @@ func TestP4BackupCreateFlow(t *testing.T) {
 	m.backupCreate = newBackupCreateForm()
 	m.backupCreate.recipient.value = "0123456789ABCDEF"
 	m.backupCreate.recipient.cursor = len([]rune(m.backupCreate.recipient.value))
-	m.backupCreate.out.value = "/root/neca-p4.tar.gz.gpg"
-	m.backupCreate.out.cursor = len([]rune(m.backupCreate.out.value))
-	m.backupCreate.focus = 1
+	m.backupCreate.dir.value = "/root"
+	m.backupCreate.dir.cursor = len([]rune(m.backupCreate.dir.value))
+	m.backupCreate.name.value = "neca-p4.tar.gz.gpg"
+	m.backupCreate.name.cursor = len([]rune(m.backupCreate.name.value))
+	m.backupCreate.focus = 2
 
 	next, _ := m.handleBackupCreate("enter")
 	m = next.(Model)

@@ -111,7 +111,9 @@ def go_create(fpr: str, archive: str) -> int:
             return fail("create screen not opened", tui)
         tui.send(fpr.encode(), 0.2)
         tui.send(b"\r", 0.3)
-        tui.send(archive.encode(), 0.2)
+        tui.send(os.path.dirname(archive).encode(), 0.2)
+        tui.send(b"\r", 0.3)
+        tui.send(os.path.basename(archive).encode(), 0.2)
         tui.send(b"\r", 0.7)
         if not tui.wait_for("Continue", 3):
             return fail("create confirmation not shown", tui)

@@ -42,6 +42,24 @@ func (m Model) handleMaintenance(key string) (tea.Model, tea.Cmd) {
 		m.doctorLoading = true
 		m.doctorErr = nil
 		return m, loadDoctorCmd(m.service)
+	case "e":
+		m.screen = ScreenExport
+		m.exportForm = newExportForm()
+		m.exportBusy = false
+		m.exportNotice = ""
+		m.exportErr = nil
+	case "i":
+		m.screen = ScreenImport
+		m.importForm = newImportForm()
+		m.importBusy = false
+		m.importNotice = ""
+		m.importErr = nil
+	case "b":
+		m.screen = ScreenImportBatch
+		m.importBatchForm = newImportBatchForm()
+		m.importBusy = false
+		m.importNotice = ""
+		m.importErr = nil
 	}
 	return m, nil
 }

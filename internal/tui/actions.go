@@ -21,6 +21,7 @@ const (
 	actionIssue
 	actionReissue
 	actionPackage
+	actionPlatformAdd
 	actionCleanExpired
 	actionCleanAll
 	actionDelete
@@ -336,6 +337,8 @@ func actionLabel(action pendingAction) string {
 		return tuiText("actions.reissue_certificate")
 	case actionPackage:
 		return tuiText("actions.package_certificate")
+	case actionPlatformAdd:
+		return tuiText("actions.platform_add")
 	case actionCleanExpired:
 		return tuiText("downloads.clean_expired")
 	case actionCleanAll:

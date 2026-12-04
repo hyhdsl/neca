@@ -46,6 +46,7 @@ type Service interface {
 	Issue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
 	Reissue(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
 	Package(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
+	AddPlatforms(ctx context.Context, in IssueInput) (*core.CertificateResult, error)
 	Downloads(ctx context.Context) ([]core.DownloadEntry, error)
 	CleanDownloads(ctx context.Context, all bool) (int, error)
 	Delete(ctx context.Context, cn string, purge bool) (*core.CertificateResult, error)
@@ -56,6 +57,10 @@ type Service interface {
 	PurgeTrash(ctx context.Context, id string) (*MaintenanceResult, error)
 	PurgeExpiredTrash(ctx context.Context) (*MaintenanceResult, error)
 	SyncIndex(ctx context.Context) (*MaintenanceResult, error)
+	ExportCerts(ctx context.Context, kind core.ExportKind, out string, recipients []string, gpgHome string) (*core.ExportResult, error)
+	ValidateImport(ctx context.Context, req core.ImportRequest) (*core.ImportValidation, error)
+	ImportCertificate(ctx context.Context, req core.ImportRequest) (*core.ImportResult, error)
+	ImportBatch(ctx context.Context, opts core.BatchOptions) (*core.BatchImportResult, error)
 	VerifyBackup(ctx context.Context, path string) (*core.BackupVerifyResult, error)
 	CreateBackup(ctx context.Context, recipient, out string) (*BackupCreateResult, error)
 	RestoreBackup(ctx context.Context, archive, out string) (*core.BackupRestoreResult, error)
@@ -310,6 +315,26 @@ func (s *coreService) Package(ctx context.Context, in IssueInput) (*core.Certifi
 	}
 	result.Messages = append(result.Messages, tuiText("package.download_created")+entry.Path)
 	if warning := s.audit("package", in.CN, result); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
+// AddPlatforms 在现有平台上追加平台并生成包；不替换已有平台。
+func (s *coreService) AddPlatforms(ctx context.Context, in IssueInput) (*core.CertificateResult, error) {
+	installersRaw := strings.TrimSpace(in.Installers)
+	if installersRaw == "" {
+		installersRaw = s.d.Config.Installers
+	}
+	installers, err := core.ParseInstallers(installersRaw)
+	if err != nil {
+		return nil, err
+	}
+	result, err := core.AddPlatforms(ctx, s.d.Config, s.d.Store, s.d.OpenSSL, in.CN, in.Platforms, installers)
+	if err != nil {
+		return nil, err
+	}
+	if warning := s.audit("platform-add", in.CN, result); warning != "" {
 		result.Warnings = append(result.Warnings, warning)
 	}
 	return result, nil

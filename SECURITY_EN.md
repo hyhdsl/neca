@@ -13,6 +13,11 @@
 - The Web panel listens on loopback only by default; access from inside the VPN is recommended. Public or ordinary internal-network exposure must be fronted by a TLS reverse proxy on the same host, with TLS, access control, rate limiting and audit retention owned by the deployer.
 - The application provides no built-in TLS and must not be changed to a public listener; trusted-proxy mode requires secure cookies.
 
+## Web/helper/broker maintenance boundary
+
+- The Web panel, Web root helper and broker (necap) are feature-frozen and maintenance-paused: no new features, no routine maintenance, and they are not a TUI/core release gate.
+- Known limitations and issues are recorded in the Web panel section of the README and in this policy. Security reports still follow the private process below; the project does not promise a fix timeline or SLA, and fixes are assessed by current support scope and impact.
+
 ## Public-exposure testing gap
 
 - This version has not been tested in a public or ordinary internal-network exposure. Resource and staffing constraints prevented penetration testing, WAF/rate-limit validation and long-running audit verification in a real exposed environment.

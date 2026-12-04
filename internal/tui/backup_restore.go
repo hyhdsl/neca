@@ -4,7 +4,9 @@ package tui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/hyhdsl/neca/internal/core"
@@ -50,6 +52,25 @@ func (f *backupRestoreForm) validate() error {
 	return nil
 }
 
+// defaultRestoreTarget 在用户选择的父目录下生成一个尚不存在的最终目标目录名。
+func defaultRestoreTarget(dir string) string {
+	return filepath.Join(dir, "neca-restore-"+time.Now().Format("20060102-150405"))
+}
+
+// openBackupRestoreTargetPicker 选择父目录；目标目录由程序生成，仍可在表单中编辑。
+func (m Model) openBackupRestoreTargetPicker() (tea.Model, tea.Cmd) {
+	picker, cmd := newFilePicker(filePickRequest{
+		Prompt:   tuiText("backup.select_target_parent"),
+		Mode:     filePickFolder,
+		StartDir: "/root",
+	})
+	m.filePicker = picker
+	m.filePickReturn = ScreenBackupRestore
+	m.backupPickTarget = true
+	m.screen = ScreenFilePicker
+	return m, cmd
+}
+
 func loadBackupRestoreVerifyCmd(service Service, path string) tea.Cmd {
 	return func() tea.Msg {
 		if service == nil {
@@ -80,6 +101,7 @@ func (m Model) openBackupRestorePicker() (tea.Model, tea.Cmd) {
 	})
 	m.filePicker = picker
 	m.filePickReturn = ScreenBackupRestore
+	m.backupPickTarget = false
 	m.screen = ScreenFilePicker
 	return m, cmd
 }
@@ -99,6 +121,8 @@ func (m Model) handleBackupRestore(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "ctrl+o":
 		return m.openBackupRestorePicker()
+	case "ctrl+t":
+		return m.openBackupRestoreTargetPicker()
 	case "ctrl+r":
 		if strings.TrimSpace(f.archive.value) != "" {
 			f.verify = nil

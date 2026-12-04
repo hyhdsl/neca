@@ -245,6 +245,7 @@ type Model struct {
 	quitAfterDownload bool
 	filePicker        *filePickerModel
 	filePickReturn    Screen
+	backupPickTarget  bool
 	about             *aboutModel
 	languageIndex     int
 	languageStatus    string
@@ -907,6 +908,7 @@ func (m Model) handleFilePicker(key string) (tea.Model, tea.Cmd) {
 	m.filePicker = nil
 	m.screen = returnScreen
 	if result.Canceled {
+		m.backupPickTarget = false
 		return m, nil
 	}
 	if len(result.Paths) == 0 {
@@ -931,7 +933,29 @@ func (m Model) handleFilePicker(key string) (tea.Model, tea.Cmd) {
 		m.backupResult = nil
 		m.backupErr = nil
 		return m, loadBackupVerifyCmd(m.service, m.backupPath)
+	case ScreenBackupCreate:
+		if m.backupCreate == nil {
+			m.backupCreate = newBackupCreateForm()
+		}
+		output := defaultBackupOutput(result.Paths[0])
+		m.backupCreate.out.value = output
+		m.backupCreate.out.cursor = len([]rune(output))
+		m.backupCreate.focus = 1
+		m.backupCreate.err = nil
+		return m, nil
 	case ScreenBackupRestore:
+		if m.backupPickTarget {
+			m.backupPickTarget = false
+			if m.backupRestore == nil {
+				m.backupRestore = newBackupRestoreForm()
+			}
+			target := defaultRestoreTarget(result.Paths[0])
+			m.backupRestore.target.value = target
+			m.backupRestore.target.cursor = len([]rune(target))
+			m.backupRestore.focus = 1
+			m.backupRestore.err = nil
+			return m, nil
+		}
 		if m.backupRestore == nil {
 			m.backupRestore = newBackupRestoreForm()
 		}

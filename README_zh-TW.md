@@ -83,6 +83,8 @@ git fetch --tags && git tag -v v1.5.2
 ## 🖥️ Web 面板
 
 > **維護狀態（2026-12-04）**：由於人力與物力限制，自下一次穩定版起 Web 面板進入功能凍結／維護暫停；現有 Web 面板仍隨版本建置，保留安全修復與必要相容性修復，不再新增 Web 功能，也不再將 Web 人工功能驗收作為 TUI／核心發布門檻。開發重點轉為 necat TUI 與 neca 核心；待 TUI／核心功能完備後再評估 Web 面板恢復。
+>
+> **維護邊界**：Web 面板、Web root helper 與 broker（necap）在目前階段不新增功能、不做常規維護，也不納入 TUI／核心發布門檻；相關已知限制與問題記錄在本節和 [SECURITY_zh-TW.md](SECURITY_zh-TW.md)。安全回報仍依 SECURITY 的私下流程提交，是否修復依支援範圍評估，不承諾時限。
 
 預設唯讀；需要寫入操作時，明確啟動 root helper 並關閉唯讀：
 

@@ -615,6 +615,30 @@ func TestP3NavLabels(t *testing.T) {
 	}
 }
 
+func TestBackupCreateOpensFolderPicker(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{}}
+	m := NewModel(fake)
+	m.screen = ScreenBackupCreate
+	m.backupCreate = newBackupCreateForm()
+	next, cmd := m.handleBackupCreate("ctrl+o")
+	m = next.(Model)
+	if m.screen != ScreenFilePicker || m.filePicker == nil || m.filePickReturn != ScreenBackupCreate || m.backupPickTarget || cmd == nil {
+		t.Fatalf("create folder picker not opened: screen=%v picker=%v return=%v target=%v cmd=%v", m.screen, m.filePicker, m.filePickReturn, m.backupPickTarget, cmd)
+	}
+}
+
+func TestBackupRestoreOpensTargetParentPicker(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{}}
+	m := NewModel(fake)
+	m.screen = ScreenBackupRestore
+	m.backupRestore = newBackupRestoreForm()
+	next, cmd := m.handleBackupRestore("ctrl+t")
+	m = next.(Model)
+	if m.screen != ScreenFilePicker || m.filePicker == nil || m.filePickReturn != ScreenBackupRestore || !m.backupPickTarget || cmd == nil {
+		t.Fatalf("target parent picker not opened: screen=%v picker=%v return=%v target=%v cmd=%v", m.screen, m.filePicker, m.filePickReturn, m.backupPickTarget, cmd)
+	}
+}
+
 func TestP4BackupCreateFlow(t *testing.T) {
 	fake := &fakeService{}
 	m := NewModel(fake)

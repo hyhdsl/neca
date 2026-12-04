@@ -83,6 +83,8 @@ Observed reference: under a 16 MiB container limit the CLI could run `version` a
 ## 🖥️ Web panel
 
 > **Maintenance status (2026-12-04)**: due to staffing and resource constraints, the Web panel is feature-frozen and maintenance-paused from the next stable release. Existing Web code continues to ship; only security and necessary compatibility fixes are accepted. No new Web features are added, and manual Web feature QA is no longer a release gate for TUI/core work. Development focus shifts to necat TUI and the neca core; Web will be reconsidered after TUI/core completeness.
+>
+> **Maintenance boundary**: the Web panel, Web root helper and broker (necap) are feature-frozen and not routinely maintained in this phase, and are not a TUI/core release gate. Known limitations and issues are recorded in this section and in [SECURITY_EN.md](SECURITY_EN.md). Security reports still follow the private SECURITY process; whether to fix is assessed by support scope, without a promised timeline.
 
 Read-only by default; to perform write operations, explicitly start the root helper and turn read-only off:
 

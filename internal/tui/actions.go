@@ -28,12 +28,17 @@ const (
 	actionDiscardIssue
 	actionBackupCreate
 	actionBackupRestore
+	actionPurgeTrash
+	actionPurgeExpired
+	actionIndexSync
 )
 
 type actionDoneMsg struct {
-	action pendingAction
-	result *core.CertificateResult
-	err    error
+	action   pendingAction
+	result   *core.CertificateResult
+	detail   string
+	warnings []string
+	err      error
 }
 
 func (m Model) selectedCN() string {
@@ -47,6 +52,8 @@ func (m Model) selectedCN() string {
 func (m *Model) beginAction(action pendingAction) {
 	m.pending = action
 	m.confirmFocus = confirmNo
+	m.actionDetail = ""
+	m.actionWarnings = nil
 }
 
 // actionConfirmDialog 构建当前危险操作的确认框；正文按操作类型生成。
@@ -61,10 +68,12 @@ func (m Model) actionConfirmDialog() yesNoDialog {
 			tuiText("backup.restore_confirm_archive")+clean(m.pendingBackupArchive),
 			tuiText("backup.restore_confirm_target")+clean(m.pendingBackupTarget), "",
 			tuiText("backup.restore_confirm_no_overwrite"))
-	} else if m.pending == actionCleanExpired || m.pending == actionCleanAll {
-		// downloads 清理与当前证书无关，不显示选中证书目标。
+	} else if m.pending == actionCleanExpired || m.pending == actionCleanAll || m.pending == actionPurgeExpired || m.pending == actionIndexSync {
+		// 维护动作与当前证书选择无关，不显示选中证书目标。
 	} else if m.pending == actionRestoreTrash {
 		body = append(body, tuiText("actions.target_cn")+clean(m.pendingTrashCN), "")
+	} else if m.pending == actionPurgeTrash {
+		body = append(body, tuiText("actions.target_cn")+clean(m.pendingTrashCN), tuiText("trash.table_id")+clean(m.pendingTrashID), "")
 	} else if m.hasSelection() {
 		c := m.result.Certs[m.selected]
 		body = append(body, tuiText("actions.target_cn")+clean(c.CN), tuiText("actions.serial")+clean(c.Serial), "")
@@ -84,6 +93,12 @@ func (m Model) actionConfirmDialog() yesNoDialog {
 		body = append(body, fmt.Sprintf(tuiText("downloads.clean_expired_body"), len(m.downloads)), "")
 	case actionCleanAll:
 		body = append(body, fmt.Sprintf(tuiText("downloads.clean_all_body"), len(m.downloads)), tuiText("actions.this_operation_cannot_be_undone_in_this_tui"), "")
+	case actionPurgeTrash:
+		body = append(body, tuiText("trash.purge_selected_body"), tuiText("actions.this_operation_cannot_be_undone_in_this_tui"), "")
+	case actionPurgeExpired:
+		body = append(body, tuiText("trash.purge_expired_body"), tuiText("actions.this_operation_cannot_be_undone_in_this_tui"), "")
+	case actionIndexSync:
+		body = append(body, tuiText("maintenance.sync_body"), "")
 	}
 	return yesNoDialog{
 		Title:    actionLabel(m.pending),
@@ -142,7 +157,7 @@ func (m Model) handleYN(key string) (tea.Model, tea.Cmd) {
 	if action == actionRestoreTrash {
 		cn = m.pendingTrashCN
 	}
-	noCN := action == actionCleanExpired || action == actionCleanAll
+	noCN := action == actionCleanExpired || action == actionCleanAll || action == actionPurgeTrash || action == actionPurgeExpired || action == actionIndexSync
 	if action == actionNone || (cn == "" && !noCN) {
 		m.resetActionConfirm()
 		return m, nil
@@ -178,20 +193,59 @@ func (m Model) actionCmd(action pendingAction, cn, trashID string) tea.Cmd {
 		case actionCleanAll:
 			removed, err := service.CleanDownloads(context.Background(), true)
 			return downloadsCleanedMsg{all: true, removed: removed, err: err}
+		case actionPurgeTrash:
+			result, err := service.PurgeTrash(context.Background(), trashID)
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionPurgeExpired:
+			result, err := service.PurgeExpiredTrash(context.Background())
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
+		case actionIndexSync:
+			result, err := service.SyncIndex(context.Background())
+			return actionDoneMsg{action: action, detail: maintenanceMessage(result), warnings: maintenanceWarnings(result), err: err}
 		default:
 			return actionDoneMsg{action: action, err: fmt.Errorf("%s", tuiText("actions.unknown_operation"))}
 		}
 	}
 }
 
-func (m Model) handleResult(key string) (tea.Model, tea.Cmd) {
-	switch key {
-	case "enter", "esc":
-		m.screen = ScreenList
-		m.actionResult = nil
-		m.actionErr = nil
+func maintenanceMessage(result *MaintenanceResult) string {
+	if result == nil {
+		return ""
 	}
-	return m, nil
+	return result.Message
+}
+
+func maintenanceWarnings(result *MaintenanceResult) []string {
+	if result == nil {
+		return nil
+	}
+	return result.Warnings
+}
+
+func (m Model) handleResult(key string) (tea.Model, tea.Cmd) {
+	if key != "enter" && key != "esc" {
+		return m, nil
+	}
+	action := m.lastAction
+	m.actionResult = nil
+	m.actionErr = nil
+	m.actionDetail = ""
+	m.actionWarnings = nil
+	switch action {
+	case actionPurgeTrash, actionPurgeExpired, actionRestoreTrash:
+		m.screen = ScreenTrash
+		m.trashLoading = true
+		m.trashErr = nil
+		return m, loadTrashCmd(m.service)
+	case actionIndexSync:
+		m.screen = ScreenMaintenance
+		m.maintenanceLoading = true
+		m.maintenanceErr = nil
+		return m, loadMaintenanceCmd(m.service)
+	default:
+		m.screen = ScreenList
+		return m, nil
+	}
 }
 
 func actionLabel(action pendingAction) string {
@@ -224,6 +278,12 @@ func actionLabel(action pendingAction) string {
 		return tuiText("actions.backup_create")
 	case actionBackupRestore:
 		return tuiText("actions.backup_restore")
+	case actionPurgeTrash:
+		return tuiText("actions.purge_trash")
+	case actionPurgeExpired:
+		return tuiText("actions.purge_expired_trash")
+	case actionIndexSync:
+		return tuiText("actions.sync_index")
 	default:
 		return tuiText("actions.operation")
 	}
@@ -255,6 +315,14 @@ func (m Model) resultView() string {
 	}
 	b.WriteString(strings.Join(eventLines(tuiText("actions.operation_complete"), width), "\n"))
 	b.WriteString("\n")
+	if m.actionDetail != "" {
+		b.WriteString(strings.Join(eventLines("[INFO] "+clean(m.actionDetail), width), "\n"))
+		b.WriteString("\n")
+	}
+	for _, warning := range m.actionWarnings {
+		b.WriteString(strings.Join(eventLines("[WARN] "+clean(warning), width), "\n"))
+		b.WriteString("\n")
+	}
 	if m.actionResult != nil {
 		if m.actionResult.CN != "" {
 			fmt.Fprintf(&b, "CN:      %s\n", clean(m.actionResult.CN))

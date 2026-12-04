@@ -76,6 +76,7 @@ python3 scripts/tui-update-pty-check.py
 python3 scripts/tui-about-pty-check.py
 python3 scripts/tui-pty-resize.py
 python3 scripts/tui-backup-pty-check.py
+python3 scripts/tui-maintenance-pty-check.py
 test -f "$archive"
 test -f "$archive.sha256"
 ( cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256" ) >/dev/null
@@ -85,4 +86,4 @@ if tar -tzf "$archive" >/dev/null 2>&1; then
   echo 'archive unexpectedly readable as plaintext tar' >&2
   exit 1
 fi
-printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize; update/picker; about; backup create/restore)\n'
+printf 'tui pty smoke ok (xterm/screen; 80x24/120x40; resize; update/picker; about; backup create/restore; maintenance/index sync)\n'

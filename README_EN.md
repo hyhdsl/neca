@@ -4,6 +4,9 @@
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
+> [!CAUTION]
+> **v2 is end-of-life (EOL)**: v2.x receives no further fixes. v2.3.0 has known issues and is not recommended for production; running v2.2.1 is also unsupported. The repository is being rewritten as v3 (breaking changes, no v2 compatibility); v3.0.0 does not include TUI/Web. Upgrade at your own risk.
+
 > [!NOTE]
 > The Chinese README is the **authoritative master**. The other language versions are synchronized to v2.2.1; the Chinese version remains authoritative for v2.2.1 changes. English translation: [README_EN.md](README_EN.md).
 

@@ -524,5 +524,7 @@
   "import.batch_done": "批次匯入完成：成功 %d，失敗 %d。\n",
   "app.footer_import_batch": "[Enter] 預覽  [Tab] 欄位  [Space] 允許過期  [Esc] 返回  [F1] 導覽  [Ctrl+C] 退出",
   "app.footer_import_batch_review": "[Enter] 執行匯入  [Esc] 返回  [F1] 導覽  [Ctrl+C] 退出",
-  "actions.platform_add": "增加平台"
+  "actions.platform_add": "增加平台",
+  "issue.gpg_signer": "GPG 簽署者（選用）",
+  "issue.gpg_home": "GPG 主目錄（選用）"
 }

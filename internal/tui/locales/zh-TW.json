@@ -498,6 +498,9 @@
   "import.cert": "憑證檔案",
   "import.key": "私鑰檔案",
   "import.key_password_file": "私鑰密碼檔",
+  "import.platforms": "平台（逗號分隔）",
+  "import.installers": "安裝腳本",
+  "import.p12_profile": "P12 設定",
   "import.allow_expired": "允許過期",
   "import.note": "密碼只透過密碼檔路徑提供，不在 TUI 顯示；Enter 先做唯讀驗證。\n",
   "import.busy": "正在驗證／匯入…\n",
@@ -526,5 +529,7 @@
   "app.footer_import_batch_review": "[Enter] 執行匯入  [Esc] 返回  [F1] 導覽  [Ctrl+C] 退出",
   "actions.platform_add": "增加平台",
   "issue.gpg_signer": "GPG 簽署者（選用）",
-  "issue.gpg_home": "GPG 主目錄（選用）"
+  "issue.gpg_home": "GPG 主目錄（選用）",
+  "issue.zip": "產生下載 zip",
+  "issue.zip_review": "下載 zip: 是\n"
 }

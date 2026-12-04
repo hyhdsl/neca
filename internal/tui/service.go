@@ -59,7 +59,7 @@ type Service interface {
 	SyncIndex(ctx context.Context) (*MaintenanceResult, error)
 	ExportCerts(ctx context.Context, kind core.ExportKind, out string, recipients []string, gpgHome string) (*core.ExportResult, error)
 	ValidateImport(ctx context.Context, req core.ImportRequest) (*core.ImportValidation, error)
-	ImportCertificate(ctx context.Context, req core.ImportRequest) (*core.ImportResult, error)
+	ImportCertificate(ctx context.Context, req core.ImportRequest, zip bool) (*core.ImportResult, error)
 	ImportBatch(ctx context.Context, opts core.BatchOptions) (*core.BatchImportResult, error)
 	VerifyBackup(ctx context.Context, path string) (*core.BackupVerifyResult, error)
 	CreateBackup(ctx context.Context, recipient, out string) (*BackupCreateResult, error)
@@ -249,6 +249,9 @@ func (s *coreService) Issue(ctx context.Context, in IssueInput) (*core.Certifica
 	if warning := s.audit("issue", in.CN, result); warning != "" {
 		result.Warnings = append(result.Warnings, warning)
 	}
+	if in.Zip {
+		s.appendDownloadZip(result, in.CN)
+	}
 	return result, nil
 }
 
@@ -282,7 +285,19 @@ func (s *coreService) Reissue(ctx context.Context, in IssueInput) (*core.Certifi
 	if warning := s.audit("reissue", in.CN, result); warning != "" {
 		result.Warnings = append(result.Warnings, warning)
 	}
+	if in.Zip {
+		s.appendDownloadZip(result, in.CN)
+	}
 	return result, nil
+}
+
+func (s *coreService) appendDownloadZip(result *core.CertificateResult, cn string) {
+	entry, err := core.CreateDownloadZip(s.d.Config, cn, result.Platforms)
+	if err != nil {
+		result.Warnings = append(result.Warnings, fmt.Sprintf("下载 zip 创建失败: %v", err))
+		return
+	}
+	result.Messages = append(result.Messages, tuiText("package.download_created")+entry.Path)
 }
 
 // Package 为现有证书补平台并重建选中平台包，然后生成一个未签名下载 zip。

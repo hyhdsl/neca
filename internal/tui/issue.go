@@ -22,6 +22,7 @@ type IssueInput struct {
 	P12Profile string
 	GPGSigner  string
 	GPGHome    string
+	Zip        bool
 }
 
 const (
@@ -32,6 +33,7 @@ const (
 	issueFieldP12
 	issueFieldGPG
 	issueFieldGPGHome
+	issueFieldZip
 	issueFieldReview
 	issueFieldCount
 )
@@ -65,8 +67,9 @@ type issueForm struct {
 	p12              string
 	gpgSigner        string
 	gpgHome          string
+	zip              bool
 	focus            int
-	cursor           [8]int
+	cursor           [9]int
 	platformCursor   int
 	installersCursor int
 	p12Cursor        int
@@ -338,6 +341,7 @@ func (f *issueForm) input() IssueInput {
 		P12Profile: strings.TrimSpace(f.p12),
 		GPGSigner:  strings.TrimSpace(f.gpgSigner),
 		GPGHome:    strings.TrimSpace(f.gpgHome),
+		Zip:        f.zip,
 	}
 }
 
@@ -436,6 +440,13 @@ func (m Model) moveIssueFocus(delta int) {
 		}
 		next %= issueFieldCount
 	}
+	if (m.issue.packageMode || m.issue.addMode) && next == issueFieldZip {
+		next += delta
+		for next < 0 {
+			next += issueFieldCount
+		}
+		next %= issueFieldCount
+	}
 	m.issue.focus = next
 	m.issue.clampCursor()
 }
@@ -457,6 +468,8 @@ func (m Model) handleIssueEditing(key string) (tea.Model, tea.Cmd) {
 			}
 		case issueFieldInstallers, issueFieldP12:
 			f.selectChoice()
+		case issueFieldZip:
+			f.zip = !f.zip
 		default:
 			f.insertText(" ")
 		}
@@ -723,6 +736,13 @@ func (m Model) issueView() string {
 		writeField(issueFieldGPG, tuiText("issue.gpg_signer"), m.issue.gpgSigner)
 		writeField(issueFieldGPGHome, tuiText("issue.gpg_home"), m.issue.gpgHome)
 	}
+	if !m.issue.packageMode && !m.issue.addMode {
+		zipValue := tuiText("common.no")
+		if m.issue.zip {
+			zipValue = tuiText("common.yes")
+		}
+		writeField(issueFieldZip, tuiText("issue.zip"), zipValue)
+	}
 	reviewMarker := " "
 	if m.issue.focus == issueFieldReview {
 		reviewMarker = ">"
@@ -839,6 +859,9 @@ func (m Model) issueReviewView() string {
 		}
 	}
 	fmt.Fprintf(&b, "P12:       %s\n", clean(p12))
+	if in.Zip {
+		b.WriteString(tuiText("issue.zip_review"))
+	}
 	if in.GPGSigner != "" {
 		fmt.Fprintf(&b, "GPG:       %s\n", clean(in.GPGSigner))
 		if in.GPGHome != "" {

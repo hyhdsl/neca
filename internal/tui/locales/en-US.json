@@ -497,6 +497,9 @@
   "import.cert": "Certificate file",
   "import.key": "Private key file",
   "import.key_password_file": "Key password file",
+  "import.platforms": "Platforms (comma-separated)",
+  "import.installers": "Install scripts",
+  "import.p12_profile": "P12 profile",
   "import.allow_expired": "Allow expired",
   "import.note": "Passwords are provided only via password-file paths and never displayed; Enter validates read-only first.\n",
   "import.busy": "Validating/importing…\n",
@@ -525,5 +528,7 @@
   "app.footer_import_batch_review": "[Enter] Run import  [Esc] Back  [F1] Nav  [Ctrl+C] Quit",
   "actions.platform_add": "Add platforms",
   "issue.gpg_signer": "GPG signer (optional)",
-  "issue.gpg_home": "GPG home (optional)"
+  "issue.gpg_home": "GPG home (optional)",
+  "issue.zip": "Create download zip",
+  "issue.zip_review": "Download zip: yes\n"
 }

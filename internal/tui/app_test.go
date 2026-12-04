@@ -259,7 +259,7 @@ func (f *fakeService) ValidateImport(_ context.Context, req core.ImportRequest) 
 	return &core.ImportValidation{CN: req.CN, Serial: "VALIDATED", Source: core.ImportSourceP12}, nil
 }
 
-func (f *fakeService) ImportCertificate(_ context.Context, req core.ImportRequest) (*core.ImportResult, error) {
+func (f *fakeService) ImportCertificate(_ context.Context, req core.ImportRequest, _ bool) (*core.ImportResult, error) {
 	f.importedCN = req.CN
 	return &core.ImportResult{CN: req.CN, Serial: "IMPORTED"}, nil
 }
@@ -1318,7 +1318,7 @@ func TestIssueFlow(t *testing.T) {
 	if m.issue.editing {
 		t.Fatal("Enter must finish CN editing")
 	}
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 6; i++ {
 		next, _ = m.handleKey("down")
 		m = next.(Model)
 	}

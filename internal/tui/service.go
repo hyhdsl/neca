@@ -52,6 +52,9 @@ type Service interface {
 	Unrevoke(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Trash(ctx context.Context, cn string) (*core.CertificateResult, error)
 	Restore(ctx context.Context, id string) (*core.CertificateResult, error)
+	PurgeTrash(ctx context.Context, id string) (*MaintenanceResult, error)
+	PurgeExpiredTrash(ctx context.Context) (*MaintenanceResult, error)
+	SyncIndex(ctx context.Context) (*MaintenanceResult, error)
 	VerifyBackup(ctx context.Context, path string) (*core.BackupVerifyResult, error)
 	CreateBackup(ctx context.Context, recipient, out string) (*BackupCreateResult, error)
 	RestoreBackup(ctx context.Context, archive, out string) (*core.BackupRestoreResult, error)
@@ -84,6 +87,12 @@ type WebStatusView struct {
 }
 
 // BackupCreateResult 是一次加密备份的结果摘要；不含归档内的敏感内容。
+// MaintenanceResult 是回收站清理与索引同步的结果摘要。
+type MaintenanceResult struct {
+	Message  string
+	Warnings []string
+}
+
 type BackupCreateResult struct {
 	Path         string
 	Files        int
@@ -483,6 +492,70 @@ func (s *coreService) Restore(ctx context.Context, id string) (*core.Certificate
 		result.Warnings = append(result.Warnings, warning)
 	}
 	return result, nil
+}
+
+// PurgeTrash 永久删除一个回收站条目；审计失败作为告警返回，不回滚已完成的清理。
+func (s *coreService) PurgeTrash(ctx context.Context, id string) (*MaintenanceResult, error) {
+	if err := core.PurgeTrash(s.d.Config, id); err != nil {
+		_ = s.maintenanceAudit("trash-purge", "trash:"+id, "error")
+		return nil, err
+	}
+	result := &MaintenanceResult{Message: fmt.Sprintf(tuiText("trash.purged_selected"), id)}
+	if warning := s.maintenanceAudit("trash-purge", "trash:"+id, "ok"); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
+// PurgeExpiredTrash 清理回收站过期条目并返回数量摘要。
+func (s *coreService) PurgeExpiredTrash(ctx context.Context) (*MaintenanceResult, error) {
+	ids, err := core.PurgeExpiredTrash(s.d.Config, time.Now())
+	if err != nil {
+		_ = s.maintenanceAudit("trash-purge-expired", "trash:expired", "error")
+		return nil, err
+	}
+	message := tuiText("trash.no_expired")
+	if len(ids) > 0 {
+		message = fmt.Sprintf(tuiText("trash.purged_expired"), len(ids))
+	}
+	result := &MaintenanceResult{Message: message}
+	if warning := s.maintenanceAudit("trash-purge-expired", "trash:expired", fmt.Sprintf("purged=%d", len(ids))); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
+// SyncIndex 补齐证书索引与元数据，并返回补充数量摘要。
+func (s *coreService) SyncIndex(ctx context.Context) (*MaintenanceResult, error) {
+	synced, err := core.SyncIndex(ctx, s.d.Config, s.d.Store, s.d.OpenSSL)
+	if err != nil {
+		_ = s.maintenanceAudit("index-sync", "index", "error")
+		return nil, err
+	}
+	message := tuiText("maintenance.index_no_changes")
+	if len(synced.AddedIndex) > 0 {
+		message = fmt.Sprintf(tuiText("maintenance.index_synced"), len(synced.AddedIndex))
+	}
+	result := &MaintenanceResult{Message: message}
+	if warning := s.maintenanceAudit("index-sync", "index", fmt.Sprintf("added=%d", len(synced.AddedIndex))); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+	return result, nil
+}
+
+func (s *coreService) maintenanceAudit(action, target, outcome string) string {
+	req := core.AuditRequest{
+		Origin:    "tui",
+		RequestID: core.NewAuditRequestID(),
+		Actor:     "root",
+		Target:    target,
+		Action:    action,
+		Result:    outcome,
+	}
+	if err := core.AppendAuditEntry(s.d.Config, req); err != nil {
+		return tuiText("service.audit_log_write_failed_the_business_operation_complete")
+	}
+	return ""
 }
 
 func (s *coreService) auditBackup(action, outcome string) string {

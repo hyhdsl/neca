@@ -57,6 +57,15 @@ func (m Model) handleTrash(key string) (tea.Model, tea.Cmd) {
 			m.pendingTrashCN = entry.CN
 			m.beginAction(actionRestoreTrash)
 		}
+	case "x":
+		if m.trashSelected >= 0 && m.trashSelected < len(m.trashEntries) {
+			entry := m.trashEntries[m.trashSelected]
+			m.pendingTrashID = entry.ID
+			m.pendingTrashCN = entry.CN
+			m.beginAction(actionPurgeTrash)
+		}
+	case "X":
+		m.beginAction(actionPurgeExpired)
 	}
 	return m, nil
 }
@@ -86,7 +95,7 @@ func (m Model) trashView() string {
 		b.WriteString("\n")
 		return b.String()
 	}
-	b.WriteString(tuiText("trash.readonly_note"))
+	b.WriteString(tuiText("trash.note"))
 	if len(m.trashEntries) == 0 {
 		b.WriteString(tuiText("trash.empty"))
 		return b.String()

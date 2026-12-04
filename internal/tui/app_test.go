@@ -18,30 +18,33 @@ import (
 )
 
 type fakeService struct {
-	result     *core.ListResult
-	err        error
-	revoked    string
-	trashed    string
-	issued     string
-	language   string
-	expiry     *ExpiryView
-	expiryErr  error
-	expiryDays int
-	verify     *core.VerifyResult
-	verifyErr  error
-	trash      []core.TrashEntry
-	trashErr   error
-	unrevoked  string
-	restored   string
-	reissued   string
-	packaged   string
-	deleted    string
-	purge      bool
-	cleaned    int
-	cleanAll   bool
-	downloads  []core.DownloadEntry
-	backup     *core.BackupVerifyResult
-	backupPath string
+	result        *core.ListResult
+	err           error
+	revoked       string
+	trashed       string
+	issued        string
+	language      string
+	expiry        *ExpiryView
+	expiryErr     error
+	expiryDays    int
+	verify        *core.VerifyResult
+	verifyErr     error
+	trash         []core.TrashEntry
+	trashErr      error
+	unrevoked     string
+	restored      string
+	reissued      string
+	packaged      string
+	deleted       string
+	purge         bool
+	cleaned       int
+	cleanAll      bool
+	purgedTrash   string
+	purgedExpired bool
+	synced        bool
+	downloads     []core.DownloadEntry
+	backup        *core.BackupVerifyResult
+	backupPath    string
 
 	backupCreateRecipient string
 	backupCreateOut       string
@@ -110,6 +113,21 @@ func (f *fakeService) Unrevoke(_ context.Context, cn string) (*core.CertificateR
 func (f *fakeService) Restore(_ context.Context, id string) (*core.CertificateResult, error) {
 	f.restored = id
 	return &core.CertificateResult{CN: id}, nil
+}
+
+func (f *fakeService) PurgeTrash(_ context.Context, id string) (*MaintenanceResult, error) {
+	f.purgedTrash = id
+	return &MaintenanceResult{Message: "purged " + id}, nil
+}
+
+func (f *fakeService) PurgeExpiredTrash(context.Context) (*MaintenanceResult, error) {
+	f.purgedExpired = true
+	return &MaintenanceResult{Message: "purged expired"}, nil
+}
+
+func (f *fakeService) SyncIndex(context.Context) (*MaintenanceResult, error) {
+	f.synced = true
+	return &MaintenanceResult{Message: "synced"}, nil
 }
 
 func (f *fakeService) Reissue(_ context.Context, in IssueInput) (*core.CertificateResult, error) {
@@ -637,6 +655,76 @@ func TestUnrevokeAction(t *testing.T) {
 	m = next.(Model)
 	if fake.unrevoked != "alice" || m.lastAction != actionUnrevoke {
 		t.Fatalf("unrevoke not executed: fake=%q action=%v", fake.unrevoked, m.lastAction)
+	}
+}
+
+func TestTrashPurgeActions(t *testing.T) {
+	fake := &fakeService{trash: []core.TrashEntry{{ID: "trash-1", CN: "bob"}}}
+	m := NewModel(fake)
+	m.screen = ScreenTrash
+	m.trashEntries = fake.trash
+	m.trashSelected = 0
+	next, _ := m.handleKey("x")
+	m = next.(Model)
+	if m.pending != actionPurgeTrash || m.pendingTrashID != "trash-1" {
+		t.Fatalf("purge confirmation missing: pending=%v id=%q", m.pending, m.pendingTrashID)
+	}
+	next, cmd := m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("purge command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.purgedTrash != "trash-1" || m.screen != ScreenResult {
+		t.Fatalf("purge not executed: fake=%q screen=%v", fake.purgedTrash, m.screen)
+	}
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	if m.screen != ScreenTrash {
+		t.Fatalf("purge result should return to trash: %v", m.screen)
+	}
+
+	next, _ = m.handleKey("X")
+	m = next.(Model)
+	if m.pending != actionPurgeExpired {
+		t.Fatalf("expired purge confirmation missing: %v", m.pending)
+	}
+	next, cmd = m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("expired purge command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.purgedExpired {
+		t.Fatal("expired purge was not executed")
+	}
+}
+
+func TestMaintenanceIndexSync(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{}, status: &P0Status{IndexRows: 3}}
+	m := NewModel(fake)
+	m.screen = ScreenMaintenance
+	next, _ := m.handleKey("s")
+	m = next.(Model)
+	if m.pending != actionIndexSync {
+		t.Fatalf("index confirmation missing: %v", m.pending)
+	}
+	next, cmd := m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("index command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.synced || m.screen != ScreenResult {
+		t.Fatalf("index sync not executed: synced=%v screen=%v", fake.synced, m.screen)
+	}
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	if m.screen != ScreenMaintenance {
+		t.Fatalf("index result should return to maintenance: %v", m.screen)
 	}
 }
 
@@ -1285,7 +1373,13 @@ func TestAboutViewAndSettingsNavigation(t *testing.T) {
 		t.Fatal("settings group should reopen")
 	}
 	m.nav = true
-	m.navIndex = len(m.navRows()) - 1
+	m.navIndex = 0
+	for i, row := range m.navRows() {
+		if row.target == ScreenAbout {
+			m.navIndex = i
+			break
+		}
+	}
 	next, cmd := m.handleKey("enter")
 	m = next.(Model)
 	if m.screen != ScreenAbout || m.about == nil || cmd == nil {

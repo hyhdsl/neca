@@ -41,23 +41,27 @@ def main() -> int:
     time.sleep(1.0)
     data = drain(fd, 2.0)
 
-    # F1 from update must reach 关于 via the last-row shortcut.
+    # F1 from update must reach 关于 via the maintenance row and Up.
     screen = drain(fd, 0.5)
     os.write(fd, b"\x1bOP")
     screen += drain(fd, 0.6)
     os.write(fd, b"G")
-    screen += drain(fd, 0.4)
+    screen += drain(fd, 0.3)
+    os.write(fd, b"\x1b[A")
+    screen += drain(fd, 0.3)
     os.write(fd, b"\r")
     screen += drain(fd, 2.5)
     if "关于 neca".encode() not in screen:
-        sys.stderr.write("F1 G from update did not reach about\n")
+        sys.stderr.write("F1 G+Up from update did not reach about\n")
         return 1
 
-    # F1 from about: G then Up must reach 更新软件, not leak to 概览.
+    # F1 from about: maintenance, about, then update.
     screen = b""
     os.write(fd, b"\x1bOP")
     screen += drain(fd, 0.6)
     os.write(fd, b"G")
+    screen += drain(fd, 0.3)
+    os.write(fd, b"\x1b[A")
     screen += drain(fd, 0.3)
     os.write(fd, b"\x1b[A")
     screen += drain(fd, 0.3)
@@ -67,11 +71,13 @@ def main() -> int:
         sys.stderr.write("F1 Up from about did not reach update\n")
         return 1
 
-    # F1 from update: G to 关于 then Up must return to 更新软件.
+    # F1 from update: maintenance, about, then back to update.
     screen = b""
     os.write(fd, b"\x1bOP")
     screen += drain(fd, 0.6)
     os.write(fd, b"G")
+    screen += drain(fd, 0.3)
+    os.write(fd, b"\x1b[A")
     screen += drain(fd, 0.3)
     os.write(fd, b"\x1b[A")
     screen += drain(fd, 0.3)

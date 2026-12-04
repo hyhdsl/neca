@@ -37,6 +37,7 @@ const (
 	ScreenBackupCreate
 	ScreenBackupRestore
 	ScreenBackupResult
+	ScreenMaintenance
 )
 
 type listLoadedMsg struct {
@@ -183,6 +184,10 @@ type Model struct {
 	webLoading bool
 	webErr     error
 
+	maintenanceStatus  *P0Status
+	maintenanceLoading bool
+	maintenanceErr     error
+
 	selected   int
 	listOffset int
 	hOffset    int
@@ -201,6 +206,8 @@ type Model struct {
 	busy           bool
 	lastAction     pendingAction
 	actionResult   *core.CertificateResult
+	actionDetail   string
+	actionWarnings []string
 	actionErr      error
 
 	issue *issueForm
@@ -381,6 +388,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.webStatus = msg.status
 		m.webErr = msg.err
 		return m, nil
+	case maintenanceLoadedMsg:
+		m.maintenanceLoading = false
+		m.maintenanceStatus = msg.status
+		m.maintenanceErr = msg.err
+		return m, nil
 	case deleteDoneMsg:
 		m.busy = false
 		if msg.err != nil {
@@ -400,6 +412,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.busy = false
 		m.lastAction = msg.action
 		m.actionResult = msg.result
+		m.actionDetail = msg.detail
+		m.actionWarnings = msg.warnings
 		m.actionErr = msg.err
 		m.screen = ScreenResult
 		if msg.err == nil {
@@ -496,6 +510,9 @@ func (m Model) handleKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.screen == ScreenWeb {
 		return m.handleWeb(key)
+	}
+	if m.screen == ScreenMaintenance {
+		return m.handleMaintenance(key)
 	}
 	if m.screen == ScreenIssue {
 		return m.handleIssue(key)
@@ -850,6 +867,7 @@ func (m *Model) navRows() []navRow {
 		rows = append(rows, navRow{label: tuiText("app.backup_restore"), depth: 1, target: ScreenBackupRestore})
 		rows = append(rows, navRow{label: tuiText("app.update_software"), depth: 1, target: ScreenUpdate})
 		rows = append(rows, navRow{label: tuiText("app.about"), depth: 1, target: ScreenAbout})
+		rows = append(rows, navRow{label: tuiText("app.maintenance"), depth: 1, target: ScreenMaintenance})
 	}
 	return rows
 }
@@ -953,6 +971,10 @@ func (m Model) handleNav(key string) (tea.Model, tea.Cmd) {
 			case ScreenAbout:
 				m.about = newAboutModel(m.service)
 				return m, m.about.loadCmd()
+			case ScreenMaintenance:
+				m.maintenanceLoading = true
+				m.maintenanceErr = nil
+				return m, loadMaintenanceCmd(m.service)
 			}
 		}
 	}
@@ -1062,6 +1084,8 @@ func (m Model) screenView() string {
 		return m.configView()
 	case ScreenWeb:
 		return m.webView()
+	case ScreenMaintenance:
+		return m.maintenanceView()
 	case ScreenIssue:
 		return m.issueView()
 	case ScreenIssueReview:
@@ -1181,6 +1205,8 @@ func (m Model) footerHint() string {
 		return tuiText("app.footer_config")
 	case m.screen == ScreenWeb:
 		return tuiText("app.footer_web")
+	case m.screen == ScreenMaintenance:
+		return tuiText("app.footer_maintenance")
 	case m.screen == ScreenFilePicker:
 		if m.filePicker != nil && m.filePicker.detailOpen {
 			return tuiText("app.select_enter_confirm_esc_back_ctrl_c_quit")

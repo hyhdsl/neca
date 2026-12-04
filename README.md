@@ -28,12 +28,12 @@
 - 🧾 **完整生命周期**：issue / reissue / revoke / unrevoke / delete，自动维护 CRL。
 - 📦 **平台包**：Windows / Linux / macOS / Android / iOS；可选安装脚本、p12 profile 与 zip 下载。
 - 🐳 **部署简单**：单静态二进制；lite 与 neca-web 双镜像，支持 amd64 / arm64。
-- ⏳ **到期概览**：CLI 与 Web 提供 30/60/90 天只读到期视图，不修改证书或配置。
+- ⏳ **到期概览**：CLI、Web 与 TUI 提供 30/60/90 天只读到期视图，不修改证书或配置。
 - ⚙️ **可运维**：JSON 配置、<code>--json</code> / <code>--dry-run</code>、审计日志、SIGHUP 热重载与 requestId 幂等缓存。
 - ⌨️ **Shell completion**：bash / zsh / fish / PowerShell 补全命令、子命令与主要开关。
 - 🔗 **证书链校验**：<code>neca cert verify</code> 使用 CA 校验证书链；链失败只告警，不改变退出码契约。
-- 📥 **批量导入**：按 CN 目录批量导入 p12 或 cert+key；可选 <code>entry.json</code> 覆盖，单条失败不影响其他成功项。
-- 🖥️ **宿主机 TUI**：<code>neca tui</code> 提供概览、证书列表/详情、签发、吊销、回收站、文件选择、语言设置与签名更新；p12/PEM 导入仍走 CLI-only。
+- 📥 **批量导入**：CLI 与 TUI 均支持按 CN 目录批量导入 p12 或 cert+key；可选 <code>entry.json</code> 覆盖，单条失败不影响其他成功项，TUI 先 dry-run 预览。
+- 🖥️ **宿主机 TUI**：<code>neca tui</code> 提供概览、证书列表/详情、签发/重签/打包、平台追加、证书导入（单条与批量 dry-run）、证书清单导出、回收站、维护/诊断、Web 本地控制、配置与签名更新；密码只通过密码文件路径提供。
 - 📥 **签名升级**：宿主机 necat 可从本地签名包或 GitHub 稳定版下载更新，校验 manifest/哈希并保留回滚备份。
 - 🧩 **可扩展**：<code>internal/core/ports</code> 提供索引存储与配置来源接口。
 

@@ -106,7 +106,12 @@ def main() -> int:
         tui.send(b"\r", 1.0)
         if not tui.wait_for("PKI 维护", 4):
             return fail("maintenance screen did not reload", tui)
-        print("[OK]   maintenance/index sync 100x30")
+        tui.send(b"d", 0.6)
+        if not tui.wait_for("环境诊断", 4):
+            return fail("doctor screen not opened", tui)
+        if not tui.wait_for("config", 3):
+            return fail("doctor checks missing", tui)
+        print("[OK]   maintenance/index sync + doctor 100x30")
         return 0
     finally:
         tui.close()

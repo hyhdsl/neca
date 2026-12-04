@@ -62,8 +62,15 @@ type fakeService struct {
 	configInitForce       bool
 	configInitCalled      bool
 	webStatus             *WebStatusView
+	webReadOnly           *bool
+	webExport             *bool
+	webLocked             bool
+	webLockedDown         bool
+	webIdleTimeout        string
 	status                *P0Status
 	statusErr             error
+	doctor                *DoctorReport
+	doctorErr             error
 }
 
 func (f *fakeService) List(context.Context) (*core.ListResult, error) {
@@ -94,6 +101,13 @@ func (f *fakeService) Status(context.Context) (*P0Status, error) {
 		return f.status, f.statusErr
 	}
 	return &P0Status{}, f.statusErr
+}
+
+func (f *fakeService) Doctor(context.Context) (*DoctorReport, error) {
+	if f.doctor != nil {
+		return f.doctor, f.doctorErr
+	}
+	return &DoctorReport{OK: true, Checks: []DoctorCheck{{Name: "config", Status: "OK", Detail: "/tmp/neca.json"}}}, f.doctorErr
 }
 
 func (f *fakeService) Issue(_ context.Context, in IssueInput) (*core.CertificateResult, error) {
@@ -216,6 +230,31 @@ func (f *fakeService) InitConfig(_ context.Context, force bool) (*MaintenanceRes
 	f.configInitCalled = true
 	f.configInitForce = force
 	return &MaintenanceResult{Message: "init"}, nil
+}
+
+func (f *fakeService) SetWebReadOnly(_ context.Context, readOnly bool) (*MaintenanceResult, error) {
+	f.webReadOnly = &readOnly
+	return &MaintenanceResult{Message: "web readonly"}, nil
+}
+
+func (f *fakeService) SetWebExport(_ context.Context, enabled bool) (*MaintenanceResult, error) {
+	f.webExport = &enabled
+	return &MaintenanceResult{Message: "web export"}, nil
+}
+
+func (f *fakeService) LockWeb(context.Context) (*MaintenanceResult, error) {
+	f.webLocked = true
+	return &MaintenanceResult{Message: "web locked"}, nil
+}
+
+func (f *fakeService) LockdownWeb(context.Context) (*MaintenanceResult, error) {
+	f.webLockedDown = true
+	return &MaintenanceResult{Message: "web lockdown"}, nil
+}
+
+func (f *fakeService) SetWebIdleTimeout(_ context.Context, raw string) (*MaintenanceResult, error) {
+	f.webIdleTimeout = raw
+	return &MaintenanceResult{Message: "web idle"}, nil
 }
 
 func (f *fakeService) WebStatus(context.Context) (*WebStatusView, error) {
@@ -755,6 +794,121 @@ func TestMaintenanceIndexSync(t *testing.T) {
 	m = next.(Model)
 	if m.screen != ScreenMaintenance {
 		t.Fatalf("index result should return to maintenance: %v", m.screen)
+	}
+}
+
+func TestWebIdleTimeoutEditor(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{}, webStatus: &WebStatusView{ReadOnly: true, IdleTimeout: "30m"}}
+	m := NewModel(fake)
+	m.screen = ScreenWeb
+	m.webStatus = fake.webStatus
+	next, _ := m.handleKey("i")
+	m = next.(Model)
+	if !m.webIdleEditing || m.webIdle == nil {
+		t.Fatalf("idle editor not opened: %+v", m.webIdle)
+	}
+	m.handleKey("ctrl+u")
+	for _, key := range []string{"4", "5", "m"} {
+		next, _ = m.handleKey(key)
+		m = next.(Model)
+	}
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	if m.pending != actionWebIdleTimeout || m.pendingWebIdle != "45m" {
+		t.Fatalf("idle confirmation missing: pending=%v value=%q", m.pending, m.pendingWebIdle)
+	}
+	next, cmd := m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("idle command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.webIdleTimeout != "45m" {
+		t.Fatalf("idle not applied: %q", fake.webIdleTimeout)
+	}
+}
+
+func TestWebLocalControls(t *testing.T) {
+	fake := &fakeService{result: &core.ListResult{}, webStatus: &WebStatusView{ReadOnly: true, ExportEnabled: false, IdleTimeout: "30m"}}
+	m := NewModel(fake)
+	m.screen = ScreenWeb
+	m.webStatus = fake.webStatus
+	next, _ := m.handleKey("o")
+	m = next.(Model)
+	if m.pending != actionWebReadOnlyOff {
+		t.Fatalf("readonly-off confirmation missing: %v", m.pending)
+	}
+	next, cmd := m.handleKey("y")
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("readonly-off command missing")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.webReadOnly == nil || *fake.webReadOnly {
+		t.Fatalf("readonly-off not executed: %+v", fake.webReadOnly)
+	}
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	if m.screen != ScreenWeb {
+		t.Fatalf("web result should return to Web: %v", m.screen)
+	}
+	next, _ = m.handleKey("e")
+	m = next.(Model)
+	if m.pending != actionWebExportOn {
+		t.Fatalf("export-on confirmation missing: %v", m.pending)
+	}
+	next, cmd = m.handleKey("y")
+	m = next.(Model)
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if fake.webExport == nil || !*fake.webExport {
+		t.Fatalf("export-on not executed: %+v", fake.webExport)
+	}
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	next, _ = m.handleKey("l")
+	m = next.(Model)
+	if m.pending != actionWebLock {
+		t.Fatalf("lock confirmation missing: %v", m.pending)
+	}
+	next, cmd = m.handleKey("y")
+	m = next.(Model)
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.webLocked {
+		t.Fatal("web lock not executed")
+	}
+	next, _ = m.handleKey("enter")
+	m = next.(Model)
+	next, _ = m.handleKey("L")
+	m = next.(Model)
+	if m.pending != actionWebLockdown {
+		t.Fatalf("lockdown confirmation missing: %v", m.pending)
+	}
+	next, cmd = m.handleKey("y")
+	m = next.(Model)
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !fake.webLockedDown {
+		t.Fatal("web lockdown not executed")
+	}
+}
+
+func TestDoctorScreen(t *testing.T) {
+	fake := &fakeService{doctor: &DoctorReport{OK: true, Checks: []DoctorCheck{{Name: "config", Status: "OK", Detail: "/tmp/neca.json"}}}}
+	m := NewModel(fake)
+	m.screen = ScreenMaintenance
+	next, cmd := m.handleKey("d")
+	m = next.(Model)
+	if m.screen != ScreenDoctor || cmd == nil {
+		t.Fatalf("doctor screen not opened: screen=%v cmd=%v", m.screen, cmd)
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if m.doctorReport == nil || !strings.Contains(m.doctorView(), "config") || !strings.Contains(m.doctorView(), "诊断通过") {
+		t.Fatalf("doctor result missing: %+v", m.doctorReport)
 	}
 }
 

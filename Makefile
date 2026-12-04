@@ -31,12 +31,12 @@ LDFLAGS := -s -w \
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all build build-lite build-tui build-web build-native test vet vuln fmt fmt-check check-ascii check-locales check-i18n check-docs check-permissions publish-help publish-help-apply dev docker shadow clean e2e-v2 tui-pty-smoke migration-drill update-package
+.PHONY: help all build build-lite build-tui build-web build-native test vet vuln fmt fmt-check check-ascii check-locales check-i18n check-docs check-fixtures check-permissions publish-help publish-help-apply dev docker shadow clean e2e-v2 tui-pty-smoke migration-drill update-package
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-all: fmt-check vet check-ascii check-locales check-i18n check-docs test build ## 完整本地校验（等价 CI）
+all: fmt-check vet check-ascii check-locales check-i18n check-docs check-fixtures test build ## 完整本地校验（等价 CI）
 
 e2e-necap: ## 在 neca-dev 中运行 necap+helper+Web 密码/TOTP E2E
 	docker compose run -T --rm dev bash /src/scripts/necap-e2e.sh
@@ -90,8 +90,11 @@ check-ascii: ## 校验平台脚本模板为纯 ASCII（文档 §9 硬规则 1）
 check-locales: ## 校验 CLI 内置语言包 key 集合一致（文档 §8.11）
 	$(GO) test ./internal/i18n -run TestLocaleKeysAligned -count=1
 
-check-i18n: ## 以 zh-CN 为参考校验 CLI/TUI/Web 语言包无漏译
+check-i18n: ## 以 zh-CN 为参考校验 CLI 语言包无漏译
 	python3 scripts/check-i18n.py
+
+check-fixtures: ## 校验平台配置 fixtures（P0.2）
+	$(GO) test ./internal/config -run TestFixtures -count=1
 
 check-docs: ## 校验 Markdown 链接、代码围栏与帮助站结构（M7）
 	python3 scripts/check-docs.py

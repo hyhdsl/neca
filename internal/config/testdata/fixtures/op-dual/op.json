@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "platform": "op",
+  "name": "OpenVPN dual instance",
+  "variables": { "EASYRSA": "/tmp/neca-fixture/easy-rsa" },
+  "paths": {
+    "easyRsaDir": "{EASYRSA}",
+    "crlFile": "{EASYRSA}/pki/crl.pem"
+  },
+  "layout": "easyrsa3",
+  "instances": [
+    { "id": "tcp", "service": "openvpn-tcp" },
+    { "id": "udp", "service": "openvpn-udp" }
+  ],
+  "exec": { "prefix": ["docker", "exec", "openvpn"], "timeout": "30s" },
+  "profiles": { "client": { "days": 825 } }
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "platform": "ss",
+  "name": "strongSwan legacy ipsec.conf",
+  "variables": { "PKI": "/tmp/neca-fixture/ipsec" },
+  "paths": {
+    "caCert": "{PKI}/cacerts/ca.pem",
+    "ipsecConf": "/tmp/neca-fixture/ipsec.conf"
+  },
+  "layout": "ipsecd",
+  "instances": [{
+    "id": "legacy",
+    "service": "strongswan",
+    "reload": { "argv": ["ipsec", "reload"], "host": true }
+  }],
+  "profiles": { "client": { "days": 825 } }
+}

@@ -82,6 +82,8 @@ git fetch --tags && git tag -v v1.5.2
 
 ## 🖥️ Web 面板
 
+> **维护状态（2026-12-04）**：由于人力与物力限制，自下一次稳定版起 Web 面板进入功能冻结/维护暂停；现有 Web 面板仍随版本构建，保留安全修复和必要兼容性修复，不再新增 Web 功能，也不再将 Web 人工功能验收作为 TUI/内核发布门禁。开发重点转为 necat TUI 与 neca 内核；待 TUI/内核功能完备后再评估 Web 面板恢复。
+
 默认只读；需要写操作时，显式启动 root helper 并关闭只读：
 
 ~~~bash
@@ -128,6 +130,8 @@ docker compose run -T --rm dev make test     # go test -race ./...
 - **分支**：main 为 v2 主线；release/2.x 仅用于发布准备
 - **边界**：v2.2.0 新增宿主机 necat TUI 与签名更新包；v2.2.1 将 Web 写操作改为依赖不可用即拒绝（fail-closed）；v2.0 引入多用户/RBAC；v1.7 为单管理员且已停止安全维护；Web API 仍标记为实验性接口，升级前请备份并阅读 v2 文档
 - **安全窗口**：v1.7 已停止接收修复；v2.2.x 接受安全修复；不设公开安全承诺
+- **开发重点（2026-12-04）**：necat TUI 与 neca 内核；Web 面板自下一次稳定版起维护暂停（安全/兼容修复除外）
+- **未来方向（未排期）**：单机多协议证书管理（OpenVPN / WireGuard / strongSwan IKEv2）；在内核抽象与 TUI 功能稳定后评估
 
 ## ⚖️ 许可与致谢
 

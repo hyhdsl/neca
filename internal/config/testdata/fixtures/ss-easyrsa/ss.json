@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "platform": "ss",
+  "name": "strongSwan IKEv2 (easy-rsa)",
+  "variables": { "PKI": "/tmp/neca-fixture/pki" },
+  "paths": {
+    "caCert": "{PKI}/ca.crt",
+    "caKey": "{PKI}/private/ca.key",
+    "indexFile": "{PKI}/index.txt"
+  },
+  "layout": "easyrsa3",
+  "instances": [{ "id": "ikev2", "service": "strongswan" }],
+  "exec": { "prefix": ["docker", "exec", "strongswan"], "timeout": "30s" },
+  "ca": { "mode": "adopt" },
+  "profiles": {
+    "client": { "days": 825 },
+    "server": { "days": 825, "eku": ["serverAuth"], "san": ["dns"] }
+  }
+}

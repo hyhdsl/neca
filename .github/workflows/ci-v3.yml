@@ -49,6 +49,7 @@ jobs:
       - run: make check-locales
       - run: make check-i18n
       - run: make check-docs
+      - run: make check-fixtures
       - run: make test
       - run: make build
 

@@ -77,25 +77,13 @@ func TestUnknownCommand(t *testing.T) {
 	}
 }
 
-// TestPassPolicyPasskeyUsesWeb 校验 CLI 不会绕过 Web 的 Passkey 断言。
-func TestPassPolicyPasskeyUsesWeb(t *testing.T) {
-	var out, errOut bytes.Buffer
-	code := runPassPolicy(Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut}, []string{"passkey"})
-	if code == ExitOK {
-		t.Fatal("pass policy passkey must not succeed without WebAuthn")
-	}
-	if !strings.Contains(errOut.String(), "Web") || !strings.Contains(errOut.String(), "Passkey") {
-		t.Fatalf("unexpected error: %q", errOut.String())
-	}
-}
-
 // TestNoArgsBanner 校验无参数时显示版本、Web/TUI 状态和简易命令，而不是向导。
 func TestNoArgsBanner(t *testing.T) {
 	code, out, errOut := runCLI()
 	if code != ExitOK {
 		t.Fatalf("exit code = %d, want %d", code, ExitOK)
 	}
-	for _, needle := range []string{"neca ", "neca web", "neca tui", "neca help"} {
+	for _, needle := range []string{"neca ", "neca cert --help", "neca help"} {
 		if !strings.Contains(out, needle) {
 			t.Fatalf("无参数 banner 缺少 %q：%q", needle, out)
 		}
@@ -118,14 +106,12 @@ func TestNoArgsJSON(t *testing.T) {
 		OK   bool `json:"ok"`
 		Data struct {
 			Version string `json:"version"`
-			Web     string `json:"web"`
-			TUI     string `json:"tui"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(out), &envelope); err != nil {
 		t.Fatalf("json parse: %v, output=%q", err, out)
 	}
-	if !envelope.OK || envelope.Data.Version == "" || envelope.Data.Web == "" || envelope.Data.TUI == "" {
+	if !envelope.OK || envelope.Data.Version == "" {
 		t.Fatalf("unexpected json banner: %+v", envelope)
 	}
 }

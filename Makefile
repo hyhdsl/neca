@@ -53,14 +53,7 @@ update-package: build-lite build-tui ## 生成带 GPG 签名的 TUI 升级包（
 migration-drill: ## v1.7.3→v2 necap 迁移与回滚演练（需 OLD_BIN/NEW_BIN/NECA_BIN）
 	docker compose run -T --rm -e OLD_BIN="$(OLD_BIN)" -e NEW_BIN="$(NEW_BIN)" -e NECA_BIN="$(NECA_BIN)" dev bash /src/scripts/migration-drill.sh
 
-build: build-lite build-tui build-web ## 交叉编译 lite + TUI + neca-web 的全部二进制到 dist/
-
-build-tui: ## 交叉编译 necat TUI（linux/amd64、linux/arm64）
-	@mkdir -p $(DIST)
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat-linux-amd64 ./cmd/necat
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat-linux-arm64 ./cmd/necat
-	install -m 0755 scripts/install-necat.sh $(DIST)/install-necat.sh
-	@echo "[OK]   构建完成：$(DIST)/necat-linux-amd64，$(DIST)/necat-linux-arm64，$(DIST)/install-necat.sh"
+build: build-lite ## 交叉编译 neca CLI（linux/amd64、linux/arm64）到 dist/
 
 build-lite: ## 交叉编译 lite CLI（linux/amd64、linux/arm64）
 	@mkdir -p $(DIST)
@@ -68,26 +61,9 @@ build-lite: ## 交叉编译 lite CLI（linux/amd64、linux/arm64）
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-linux-arm64 ./cmd/neca
 	@echo "[OK]   构建完成：$(DIST)/neca-linux-amd64，$(DIST)/neca-linux-arm64"
 
-build-web: ## 交叉编译 neca-web 的 necad/helper/reloadd（linux/amd64、linux/arm64）
-	@mkdir -p $(DIST)
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necad-linux-amd64 ./cmd/necad
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necad-linux-arm64 ./cmd/necad
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-web-helper-linux-amd64 ./cmd/neca-web-helper
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-web-helper-linux-arm64 ./cmd/neca-web-helper
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necap-linux-amd64 ./cmd/necap
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necap-linux-arm64 ./cmd/necap
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-reloadd-linux-amd64 ./cmd/neca-reloadd
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-reloadd-linux-arm64 ./cmd/neca-reloadd
-	cp scripts/install-neca-reloadd.sh $(DIST)/install-neca-reloadd.sh
-	cp deploy/neca-reloadd.service $(DIST)/neca-reloadd.service
-	cp deploy/neca-reloadd.env.example $(DIST)/neca-reloadd.env.example
-	@echo "[OK]   构建完成：necad、neca-web-helper、necap 与 neca-reloadd（amd64/arm64）"
-
 build-native: ## 构建当前平台的 CLI/necad 调试二进制到 dist/
 	@mkdir -p $(DIST)
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca ./cmd/neca
-	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat ./cmd/necat
-	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necad ./cmd/necad
 
 test: ## 运行全部 Go 测试（-race 竞态检测）
 	$(GO) test -race ./...
@@ -111,9 +87,8 @@ fmt-check: ## 校验 gofmt 无差异（CI 门禁）
 check-ascii: ## 校验平台脚本模板为纯 ASCII（文档 §9 硬规则 1）
 	bash scripts/check-ascii.sh templates/win templates/linux templates/macos
 
-check-locales: ## 校验 CLI/Web 内置语言包 key 集合一致（文档 §8.11）
+check-locales: ## 校验 CLI 内置语言包 key 集合一致（文档 §8.11）
 	$(GO) test ./internal/i18n -run TestLocaleKeysAligned -count=1
-	$(GO) test ./internal/web -run TestWebLocaleKeysAligned -count=1
 
 check-i18n: ## 以 zh-CN 为参考校验 CLI/TUI/Web 语言包无漏译
 	python3 scripts/check-i18n.py

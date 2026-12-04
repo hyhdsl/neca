@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/hyhdsl/neca/internal/reload"
 )
 
 // Engine 负责让新 CRL 在 strongSwan 生效。
@@ -28,12 +26,6 @@ func NewEngine(cfg *Config, runner Runner) *Engine {
 func (e *Engine) CheckReload(ctx context.Context) error {
 	if e == nil || e.cfg == nil {
 		return fmt.Errorf("reload 引擎未配置")
-	}
-	if e.cfg.ReloadSocket != "" {
-		if err := reload.NewClient(e.cfg.ReloadSocket).Health(ctx); err != nil {
-			return fmt.Errorf("reload broker 不可用: %w", err)
-		}
-		return nil
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -56,16 +48,6 @@ type ReloadResult struct {
 func (e *Engine) Reload(ctx context.Context, noReload bool) ReloadResult {
 	result := ReloadResult{}
 	if noReload {
-		return result
-	}
-	if e.cfg.ReloadSocket != "" {
-		if e.cfg.ReloadMode == "restart" {
-			result.Warnings = append(result.Warnings, "reload broker 只允许凭据重载，已跳过 restart 模式")
-			return result
-		}
-		if err := reload.NewClient(e.cfg.ReloadSocket).Reload(ctx); err != nil {
-			result.Warnings = append(result.Warnings, "reload broker 失败，请手动检查 strongSwan 凭据重载")
-		}
 		return result
 	}
 	ps, err := e.runner.Run(ctx, 10*time.Second, e.cfg.DockerBin, "ps", "--format", "{{.Names}}")

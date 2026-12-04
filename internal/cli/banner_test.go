@@ -1,35 +1,35 @@
-// 本文件测试无参数 banner 的安装状态检测。
+// 本文件测试无参数 banner 的输出与 JSON 结构。
 package cli
 
 import (
-	"os"
-	"path/filepath"
+	"bytes"
+	"strings"
 	"testing"
 )
 
-func TestDetectInstallState(t *testing.T) {
-	dir := t.TempDir()
-	missing := filepath.Join(dir, "missing")
-	if got := detectInstallState(missing, false); got != installMissing {
-		t.Fatalf("missing state = %v, want missing", got)
+func TestRunBanner(t *testing.T) {
+	var buf bytes.Buffer
+	env := Env{Stdout: &buf}
+	if code := runBanner(env); code != ExitOK {
+		t.Fatalf("runBanner code = %d, want %d", code, ExitOK)
 	}
-	file := filepath.Join(dir, "necat")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
+	out := buf.String()
+	if !strings.Contains(out, "neca cert --help") {
+		t.Fatalf("banner missing cert hint: %q", out)
 	}
-	if got := detectInstallState(file, false); got != installPresent {
-		t.Fatalf("regular file state = %v, want present", got)
+	if !strings.Contains(out, "neca help") {
+		t.Fatalf("banner missing help hint: %q", out)
 	}
-	if got := detectInstallState(file, true); got != installMissing {
-		t.Fatalf("non-executable state = %v, want missing", got)
+}
+
+func TestRunBannerJSON(t *testing.T) {
+	var buf bytes.Buffer
+	env := Env{Stdout: &buf, JSON: true}
+	if code := runBanner(env); code != ExitOK {
+		t.Fatalf("runBanner code = %d, want %d", code, ExitOK)
 	}
-	if err := os.Chmod(file, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if got := detectInstallState(file, true); got != installPresent {
-		t.Fatalf("executable state = %v, want present", got)
-	}
-	if got := detectInstallState(dir, false); got != installMissing {
-		t.Fatalf("directory state = %v, want missing", got)
+	out := buf.String()
+	if !strings.Contains(out, "commands") || !strings.Contains(out, "version") {
+		t.Fatalf("banner JSON missing fields: %q", out)
 	}
 }

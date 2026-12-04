@@ -1,8 +1,0 @@
-{{/* 本模板渲染错误页。 */}}
-{{define "content"}}
-<section class="panel error-panel">
-  <h2>{{.T "web.error.title"}}</h2>
-  <p data-testid="error-message">{{.Error}}</p>
-  <a href="/" class="button secondary">{{.T "web.error.back"}}</a>
-</section>
-{{end}}

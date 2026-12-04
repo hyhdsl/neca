@@ -185,10 +185,7 @@ func newBuiltinRegistry() *Registry {
 	registry.MustRegister(backendCommand(newBackupCommand(), "backup", true))
 	registry.MustRegister(backendCommand(newTrashCommand(), "trash", true))
 	registry.MustRegister(backendCommand(newConfigCommand(), "config", true))
-	registry.MustRegister(backendCommand(newWebCommand(), "web", true))
-	registry.MustRegister(backendCommand(newPassCommand(), "pass", true))
 	registry.MustRegister(backendCommand(newDoctorCommand(), "meta", false))
-	registry.MustRegister(newTUICommand())
 	registry.MustRegister(backendCommand(newCompletionCommand(registry), "meta", false))
 
 	// 内置命令使用语言文件中的说明；第三方/测试注册的自定义命令保持 Summary。

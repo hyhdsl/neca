@@ -2,14 +2,11 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
-	"time"
 
 	"github.com/hyhdsl/neca/internal/core"
-	"github.com/hyhdsl/neca/internal/helper"
 )
 
 type doctorCheck struct {
@@ -48,11 +45,6 @@ func runDoctor(env Env) int {
 	addFileCheck("caKey", cfg.CAKey)
 	addFileCheck("index", cfg.IndexFile)
 	addFileCheck("crl", cfg.CRLFile)
-	if err := cfg.Web.Validate(); err != nil {
-		checks = append(checks, doctorCheck{Name: "webConfig", Status: "FAIL", Detail: err.Error()})
-	} else {
-		checks = append(checks, doctorCheck{Name: "webConfig", Status: "OK", Detail: cfg.Web.Listen})
-	}
 	if _, err := exec.LookPath(cfg.DockerBin); err != nil {
 		checks = append(checks, doctorCheck{Name: "docker", Status: "WARN", Detail: cfg.DockerBin + " not found: " + err.Error()})
 	} else {
@@ -67,15 +59,6 @@ func runDoctor(env Env) int {
 		checks = append(checks, doctorCheck{Name: "importTxn", Status: "FAIL", Detail: err.Error()})
 	} else {
 		checks = append(checks, doctorCheck{Name: "importTxn", Status: "OK", Detail: "none"})
-	}
-	helperClient := helper.NewClient(helperSocketPath())
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	status, helperErr := helperClient.Status(ctx)
-	cancel()
-	if helperErr != nil {
-		checks = append(checks, doctorCheck{Name: "helper", Status: "WARN", Detail: helperErr.Error()})
-	} else {
-		checks = append(checks, doctorCheck{Name: "helper", Status: "OK", Detail: status.Version})
 	}
 	failed := false
 	for _, check := range checks {

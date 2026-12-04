@@ -497,6 +497,9 @@
   "import.cert": "证书文件",
   "import.key": "私钥文件",
   "import.key_password_file": "私钥密码文件",
+  "import.platforms": "平台（逗号分隔）",
+  "import.installers": "安装脚本",
+  "import.p12_profile": "P12 配置",
   "import.allow_expired": "允许过期",
   "import.note": "密码只通过密码文件路径提供，不在 TUI 显示；Enter 先只读校验。\n",
   "import.busy": "正在校验/导入…\n",
@@ -525,5 +528,7 @@
   "app.footer_import_batch_review": "[Enter] 执行导入  [Esc] 返回  [F1] 导航  [Ctrl+C] 退出",
   "actions.platform_add": "增加平台",
   "issue.gpg_signer": "GPG 签名者（可选）",
-  "issue.gpg_home": "GPG 主目录（可选）"
+  "issue.gpg_home": "GPG 主目录（可选）",
+  "issue.zip": "生成下载 zip",
+  "issue.zip_review": "下载 zip: 是\n"
 }

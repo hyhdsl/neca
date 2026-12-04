@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/hyhdsl/neca/internal/core"
 )
@@ -13,7 +14,7 @@ func (s *coreService) ValidateImport(ctx context.Context, req core.ImportRequest
 }
 
 // ImportCertificate 在执行前恢复未完成事务，再导入并写入 tui 审计。
-func (s *coreService) ImportCertificate(ctx context.Context, req core.ImportRequest) (*core.ImportResult, error) {
+func (s *coreService) ImportCertificate(ctx context.Context, req core.ImportRequest, zip bool) (*core.ImportResult, error) {
 	if err := core.RecoverImportTransactions(ctx, s.d.Config, s.d.Store); err != nil {
 		return nil, err
 	}
@@ -26,6 +27,14 @@ func (s *coreService) ImportCertificate(ctx context.Context, req core.ImportRequ
 		outcome = "ok-expired"
 	}
 	_ = s.maintenanceAudit("cert-import", result.CN, outcome)
+	if zip {
+		entry, zipErr := core.CreateDownloadZip(s.d.Config, result.CN, result.Platforms)
+		if zipErr != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("下载 zip 创建失败: %v", zipErr))
+		} else {
+			result.Messages = append(result.Messages, tuiText("package.download_created")+entry.Path)
+		}
+	}
 	return result, nil
 }
 

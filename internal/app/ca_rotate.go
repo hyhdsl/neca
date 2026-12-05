@@ -81,11 +81,15 @@ func (a *App) PrepareCARotation(ctx context.Context, platformName, newDir string
 		}
 	}
 	if !activeExists {
+		oldCRL := cfg.Paths["crlFile"]
+		if oldCRL == "" {
+			oldCRL = filepath.Join(filepath.Dir(oldPaths.Cert), "crl.pem")
+		}
 		oldGen := store.CAGeneration{
 			Platform: platformName, Generation: next, Dir: filepath.Dir(oldPaths.Cert),
 			CertPath: oldPaths.Cert, KeyPath: oldPaths.Key, ConfigPath: oldPaths.Config,
 			IndexFile: oldPaths.Index, SerialFile: oldPaths.Serial, CRLNumberFile: oldPaths.CRLNumber,
-			CRLFile: oldPaths.CRL, Fingerprint: oldCA.Fingerprint, Subject: oldCA.Subject,
+			CRLFile: oldCRL, Fingerprint: oldCA.Fingerprint, Subject: oldCA.Subject,
 			NotBefore: oldCA.NotBefore, NotAfter: oldCA.NotAfter, Status: CAGenerationActive, CreatedAt: now,
 		}
 		if err := a.store.SaveCAGeneration(ctx, oldGen); err != nil {
@@ -97,11 +101,15 @@ func (a *App) PrepareCARotation(ctx context.Context, platformName, newDir string
 	if err != nil {
 		return nil, err
 	}
+	newCRL := newCA.Paths.CRL
+	if newCRL == "" {
+		newCRL = filepath.Join(newAbs, "crl.pem")
+	}
 	newGen := store.CAGeneration{
 		Platform: platformName, Generation: next, Dir: newAbs,
 		CertPath: newCA.Paths.Cert, KeyPath: newCA.Paths.Key, ConfigPath: newCA.Paths.Config,
 		IndexFile: newCA.Paths.Index, SerialFile: newCA.Paths.Serial, CRLNumberFile: newCA.Paths.CRLNumber,
-		CRLFile: newCA.Paths.CRL, Fingerprint: newCA.Fingerprint, Subject: newCA.Subject,
+		CRLFile: newCRL, Fingerprint: newCA.Fingerprint, Subject: newCA.Subject,
 		NotBefore: newCA.NotBefore, NotAfter: newCA.NotAfter, Status: CAGenerationPrepared, CreatedAt: now,
 	}
 	if err := a.store.SaveCAGeneration(ctx, newGen); err != nil {
@@ -137,9 +145,11 @@ func (a *App) driverForCA(gen *store.CAGeneration) (platform.Driver, error) {
 	copyCfg.Paths["indexFile"] = gen.IndexFile
 	copyCfg.Paths["serialFile"] = gen.SerialFile
 	copyCfg.Paths["crlNumFile"] = gen.CRLNumberFile
-	if gen.CRLFile != "" {
-		copyCfg.Paths["crlFile"] = gen.CRLFile
+	crlFile := gen.CRLFile
+	if crlFile == "" {
+		crlFile = filepath.Join(gen.Dir, "crl.pem")
 	}
+	copyCfg.Paths["crlFile"] = crlFile
 	return buildDriver(&copyCfg)
 }
 

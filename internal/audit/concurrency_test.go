@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,6 +66,69 @@ func TestFileLoggerConcurrentWrites(t *testing.T) {
 	}
 	if total != workers*per {
 		t.Fatalf("lines = %d, want %d", total, workers*per)
+	}
+}
+
+func TestFileLoggerTwoInstances(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("neca is Linux-only; Windows lock is non-blocking")
+	}
+	path := filepath.Join(t.TempDir(), "audit.log")
+	a, err := OpenFile(path, 512, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := OpenFile(path, 512, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const per = 100
+	var wg sync.WaitGroup
+	errs := make(chan error, per*2)
+	run := func(l *FileLogger) {
+		defer wg.Done()
+		for i := 0; i < per; i++ {
+			if err := l.Log(Event{Service: "test", Event: "cross"}); err != nil {
+				errs <- err
+				return
+			}
+		}
+	}
+	wg.Add(2)
+	go run(a)
+	go run(b)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	_ = a.Close()
+	_ = b.Close()
+	total := 0
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() != "audit.log" && !strings.HasPrefix(entry.Name(), "audit.log.") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(filepath.Dir(path), entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), string(byte(10))) {
+			if line == "" {
+				continue
+			}
+			if !json.Valid([]byte(line)) {
+				t.Fatalf("%s: invalid line %q", entry.Name(), line)
+			}
+			total++
+		}
+	}
+	if total != per*2 {
+		t.Fatalf("lines=%d want=%d", total, per*2)
 	}
 }
 

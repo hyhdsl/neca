@@ -9,4 +9,4 @@
 - v1.5.0 的历史签名使用既有 neca GPG 密钥；v1.5.1 起使用本专用发布密钥。
 - 轮换：密钥到期或私钥暴露时，先发布新公钥和指纹，再切换 workflow；旧公钥保留用于历史 Release 验证。
 
-验证方式见 [简体中文安装文档](../docs/help/zh/install.md) 与 Release 说明。
+验证方式见 [简体中文安装文档](../docs/help/archive/v2/zh/install.md) 与 Release 说明。

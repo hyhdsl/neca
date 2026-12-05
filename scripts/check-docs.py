@@ -39,33 +39,24 @@ REQUIRED_ZH = [
     "README.md",
     "_sidebar.md",
     "index.html",
-    "getting-started.md",
-    "install.md",
-    "certificates.md",
-    "packages.md",
-    "web.md",
-    "operations.md",
-    "security.md",
-    "troubleshooting.md",
-    "faq.md",
-    "development.md",
-    "api.md",
+    "v3-cli.md",
 ]
 REQUIRED_EN = [
     "README.md",
     "_sidebar.md",
     "index.html",
-    "getting-started.md",
-    "install.md",
-    "certificates.md",
-    "packages.md",
-    "web.md",
-    "operations.md",
-    "security.md",
-    "troubleshooting.md",
-    "faq.md",
-    "development.md",
-    "api.md",
+]
+
+REQUIRED_ARCHIVE = [
+    "README.md",
+    "_sidebar.md",
+    "index.html",
+    "zh/README.md",
+    "zh/_sidebar.md",
+    "zh/index.html",
+    "en/README.md",
+    "en/_sidebar.md",
+    "en/index.html",
 ]
 
 
@@ -136,6 +127,8 @@ def check_help_structure() -> list[str]:
         require(HELP / "zh" / name, "Chinese help file", errors)
     for name in REQUIRED_EN:
         require(HELP / "en" / name, "English help file", errors)
+    for name in REQUIRED_ARCHIVE:
+        require(HELP / "archive" / "v2" / name, "v2 archive file", errors)
     cname = HELP / "CNAME"
     if cname.exists() and cname.read_text(encoding="utf-8").strip() != "neca.nekobiglazyer.work":
         errors.append("docs/help/CNAME must be neca.nekobiglazyer.work")

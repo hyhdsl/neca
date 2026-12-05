@@ -146,16 +146,25 @@ neca ss import --p12 ext.p12 --password-file pass.txt --name extp12
 
 ## 🛠️ 开发与测试
 
+标准开发/测试在 **neca-dev 容器**内执行，避免宿主 Go 与工具链漂移：
+
 ~~~bash
-go build ./...
-go test ./...
-make all          # 格式、vet、i18n、文档、fixtures、测试与交叉编译
+# 标准：完整校验（格式、vet、i18n、文档、fixtures、测试与交叉编译）
+docker compose run --rm dev make all
+
+# 进入开发容器交互
+docker compose run --rm dev bash
+# 等价入口
+make dev
 ~~~
 
-- 集成测试：`make test-integration`（需要 openssl）。
-- 测试机 E2E：`BIN=/path/to/neca bash scripts/v3-e2e.sh`。
+- neca-dev 镜像包含 Go、OpenSSL、Python、gcc、make；仓库源码挂载到 `/src`，Go module/build 缓存使用命名卷。
+- **直接执行 `make all` 仍会调用宿主 Go，不是隔离环境**；它只适合快速本地检查，不作为标准验证。
+- 当前 Makefile 尚未强制容器检查；后续应增加“非容器环境提示/拒绝”的 guard，避免误用宿主工具链。
+- 集成测试：`docker compose run --rm dev make test-integration`。
+- VBox 负责真实平台集成/E2E（`BIN=/path/to/neca bash scripts/v3-e2e.sh`）；VBox 内的 Docker 运行时测试是平台验证，不等同于 neca-dev 开发容器隔离。
 - 真实 WireGuard：`BIN=/path/to/neca bash scripts/v3-wg-real.sh`（root + wireguard 模块）。
-- 开发约定见 [CONTRIBUTING](.github/CONTRIBUTING.md) 与 [docs/SECONDARY-DEVELOPMENT.md](docs/SECONDARY-DEVELOPMENT.md)。
+- 开发约定见 [CONTRIBUTING](.github/CONTRIBUTING.md)。
 
 ## 📦 发布
 

@@ -75,6 +75,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
+	if len(rest) > 0 && rest[0] == "backup" {
+		return dispatchBackup(a, rest[1:], stdout, stderr)
+	}
 	if len(rest) == 0 {
 		fmt.Fprintln(stdout, i18n.T("cli3.banner"))
 		fmt.Fprintln(stdout, i18n.T("cli3.usage"))
@@ -94,6 +97,42 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return dispatch(a, platformName, rest[1:], stdout, stderr)
+}
+
+func dispatchBackup(a *app.App, args []string, stdout, stderr io.Writer) int {
+	pos, opt, err := parse(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "[ERR]  %v\n", err)
+		return 2
+	}
+	ctx := context.Background()
+	switch pos[0] {
+	case "create":
+		path, err := a.CreateBackup(ctx, opt.out)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "backup create", "data": map[string]string{"path": path}})
+		}
+		fmt.Fprintf(stdout, "BACKUP\t%s\n", path)
+		return 0
+	case "verify":
+		if opt.file == "" {
+			return usage(stderr, i18n.T("cli3.usage.backup"))
+		}
+		n, err := a.VerifyBackup(opt.file)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "backup verify", "data": map[string]int{"files": n}})
+		}
+		fmt.Fprintf(stdout, "VERIFY\t%d\n", n)
+		return 0
+	default:
+		return usage(stderr, i18n.T("cli3.usage.backup"))
+	}
 }
 
 func interactive(a *app.App, platformName string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -347,6 +386,8 @@ type options struct {
 	server  bool
 	sync    bool
 	dir     string
+	out     string
+	file    string
 }
 
 func parse(args []string) ([]string, options, error) {
@@ -365,6 +406,18 @@ func parse(args []string) ([]string, options, error) {
 				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.dir_missing"))
 			}
 			opt.dir = args[i+1]
+			i++
+		case "--out":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.out_missing"))
+			}
+			opt.out = args[i+1]
+			i++
+		case "--file":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.file_missing"))
+			}
+			opt.file = args[i+1]
 			i++
 		case "--profile":
 			if i+1 >= len(args) {

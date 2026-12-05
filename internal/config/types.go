@@ -57,6 +57,10 @@ type Config struct {
 type Instance struct {
 	ID      string
 	Service string
+	Proto   string
+	Port    int
+	Remote  string
+	Dev     string
 	Reload  *Action
 	Status  *Action
 }

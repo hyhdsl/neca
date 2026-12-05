@@ -69,7 +69,7 @@ test: ## 运行全部 Go 测试（-race 竞态检测）
 	$(GO) test -race ./...
 
 test-integration: ## 运行需要 openssl 的集成测试
-	$(GO) test -tags integration ./internal/platform/ss -run TestRealOpenSSL -count=1
+	$(GO) test -tags integration ./internal/platform/... -run TestRealOpenSSL -count=1
 
 vet: ## go vet 静态检查
 	$(GO) vet ./...

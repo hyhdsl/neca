@@ -1,6 +1,6 @@
-# neca 帮助中心（v3 预览）
+# neca 帮助中心（v3.0.0）
 
-> **v3 预览**：v2 已 EOL。v3.0.0 仅包含 `neca` CLI（strongSwan / OpenVPN / WireGuard），不含 TUI/Web；不提供自动迁移。
+> **v3.0.0**：v2 已 EOL。v3.0.0 仅包含 `neca` CLI（strongSwan / OpenVPN / WireGuard），不含 TUI/Web；不提供自动迁移。
 
 ## 先看这里
 

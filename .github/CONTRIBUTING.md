@@ -40,15 +40,15 @@
 - **Preview**：`v3-dev` CI 绿 → 签名 tag → draft **prerelease** Release（仅 neca 资产）→ 核对双语说明 → 用户批准后发布；不推送 Docker 镜像。
 - **Stable**：`v3-dev` CI 绿 → 合入 `main` → main CI 绿 → 签名 tag → draft Release → 核对双语说明 → 发布。
 - **标题**：stable 只用 `vX.Y.Z`；preview/rc 标题等于其 tag（如 `v3.0.0-preview.1`）。
-- **Preview 资产保留**：稳定版发布后，`preview-archive.yml` 将同版本 `-preview.*` / `-rc.*` Release 转为 draft；tag 与资产保留，但不再显示在 Releases 页面（draft 仅对有推送权限者可见）。
+- **Preview 清理**：稳定版发布后，`preview-archive.yml` 删除同版本 `-preview.*` / `-rc.*` Release；**git tag 保留，Release 资产不保留**（不使用 `--cleanup-tag`）。
 
 ## 支持范围
 
-- v2.x 已停止支持（EOL），不再发布安全修复；v3 开发中，v3.0.0 发布前没有受支持的稳定版本。
+- v2.x 已停止支持（EOL），不再发布安全修复；v3.0.0 为当前稳定版本。
 
 ## 工作流边界
 
 - `ci-v3.yml`：main / v3-dev / feat / fix / chore / docs / refactor；只构建与测试 neca。
 - `release.yml`：v3 tag；preview 允许 `v3-dev`，stable 允许 `main` / `release/x.y`；创建 draft（preview 为 prerelease），仅发布 neca linux amd64/arm64 + checksums/签名/公钥。
-- `preview-archive.yml`：稳定版发布后将同版本 preview/rc Release 转为 draft，保留 tag/资产但隐藏。
+- `preview-archive.yml`：稳定版发布后删除同版本 preview/rc Release，保留 tag、不保留资产。
 - v2 工作流已退役：`ci-v2.yml`、`docker.yml`、`release-policy.yml` 已删除；需要 Docker 时另行恢复并评审。

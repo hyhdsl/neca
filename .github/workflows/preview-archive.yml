@@ -1,6 +1,6 @@
-# 本文件在稳定版发布后，将同版本的 preview/rc Release 转为 draft：
-# 保留 tag 与资产，但从 Releases 页面隐藏（draft 仅对有推送权限者可见）。
-name: 归档预览资产 / Archive preview assets
+# 本文件在稳定版发布后，删除同版本的 preview/rc Release：
+# 保留 git tag；Release 资产随 Release 删除（不使用 --cleanup-tag）。
+name: 清理预览 Release / Clean up preview releases
 
 on:
   release:
@@ -15,12 +15,12 @@ concurrency:
 
 jobs:
   archive:
-    name: 隐藏预览 Release / hide preview releases
+    name: 清理同版本预览 Release / delete same-version preview releases
     if: ${{ !contains(github.event.release.tag_name, '-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: 隐藏同版本预览 Release / Hide same-version preview releases
+      - name: 删除同版本预览 Release / Delete same-version preview releases
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -37,9 +37,8 @@ jobs:
           while IFS= read -r tag; do
             case "$tag" in
               "$STABLE-preview."*|"$STABLE-rc."*)
-                id="$(gh api "repos/$REPO/releases/tags/$tag" --jq .id)"
-                gh api -X PATCH "repos/$REPO/releases/$id" -F draft=true >/dev/null
-                echo "Archived $tag as draft (tag and assets retained)" >> "$GITHUB_STEP_SUMMARY"
+                gh release delete "$tag" --repo "$REPO" --yes
+                echo "Deleted preview Release $tag; tag retained, assets removed" >> "$GITHUB_STEP_SUMMARY"
                 found=1
                 ;;
             esac

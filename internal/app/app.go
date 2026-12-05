@@ -182,11 +182,11 @@ func (a *App) List(ctx context.Context, platformName string) ([]credential.Crede
 	}
 	creds, err := d.List(ctx)
 	if err != nil {
-		return nil, i18n.WrapError("app.list_failed", nil, err)
+		return nil, platformError("app.list_failed", err)
 	}
 	stored, err := a.store.ListCredentials(ctx, platformName)
 	if err != nil {
-		return nil, err
+		return nil, i18n.WrapError("app.store_read_failed", nil, err)
 	}
 	existing := make(map[string]credential.Credential, len(stored))
 	for _, c := range stored {
@@ -202,7 +202,7 @@ func (a *App) List(ctx context.Context, platformName string) ([]credential.Crede
 			continue
 		}
 		if err := a.store.SaveCredential(ctx, creds[i]); err != nil {
-			return nil, err
+			return nil, i18n.WrapError("app.store_write_failed", nil, err)
 		}
 	}
 	stored, err = a.store.ListCredentials(ctx, platformName)
@@ -290,7 +290,7 @@ func (a *App) issueWithDriver(ctx context.Context, platformName string, d platfo
 	res, err := d.Issue(ctx, req)
 	if err != nil {
 		a.log(event, audit.OutcomeFailure, platformName, req.Name, map[string]string{"error": err.Error()})
-		return nil, i18n.WrapError("app.issue_failed", nil, err)
+		return nil, platformError("app.issue_failed", err)
 	}
 	res.Credential.CAFingerprint = caFingerprint
 	res.Credential.CreatedAt = time.Now().UTC()
@@ -307,7 +307,7 @@ func (a *App) issueWithDriver(ctx context.Context, platformName string, d platfo
 		peer = &store.WGPeer{Platform: "wg", Interface: res.Credential.InstanceID, Name: res.Credential.Name, PublicKey: res.Metadata["publicKey"], AllowedIP: res.Metadata["allowedIp"], Status: "active", CreatedAt: res.Credential.CreatedAt}
 	}
 	if err := a.store.SaveIssueBundle(ctx, res.Credential, arts, peer); err != nil {
-		return nil, err
+		return nil, i18n.WrapError("app.store_write_failed", nil, err)
 	}
 	a.log(event, audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
 	return res, nil
@@ -376,7 +376,7 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 func (a *App) revokeWithDriver(ctx context.Context, platformName string, d platform.Driver, ref platform.CredentialRef, reason string) error {
 	if err := d.Revoke(ctx, ref, reason); err != nil {
 		a.log("cert.revoke", audit.OutcomeFailure, platformName, ref.Name, map[string]string{"error": err.Error()})
-		return i18n.WrapError("app.revoke_failed", nil, err)
+		return platformError("app.revoke_failed", err)
 	}
 	instance := "pki"
 	if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
@@ -388,7 +388,7 @@ func (a *App) revokeWithDriver(ctx context.Context, platformName string, d platf
 		peer = &store.WGPeer{Platform: "wg", Interface: instance, Name: ref.Name, Status: "revoked", RevokedAt: now}
 	}
 	if err := a.store.MarkRevoked(ctx, credential.NewID(platformName, instance, ref.Name), now, peer); err != nil {
-		return err
+		return i18n.WrapError("app.store_write_failed", nil, err)
 	}
 	a.log("cert.revoke", audit.OutcomeSuccess, platformName, ref.Name, nil)
 	return nil
@@ -402,7 +402,7 @@ func (a *App) Reload(ctx context.Context, platformName string) error {
 	}
 	if err := d.Reload(ctx); err != nil {
 		a.log("reload", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
-		return i18n.WrapError("app.reload_failed", nil, err)
+		return platformError("app.reload_failed", err)
 	}
 	instance := "pki"
 	if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
@@ -421,7 +421,7 @@ func (a *App) Status(ctx context.Context, platformName string) (*platform.Status
 	}
 	st, err := d.Status(ctx)
 	if err != nil {
-		return nil, i18n.WrapError("app.status_failed", nil, err)
+		return nil, platformError("app.status_failed", err)
 	}
 	return st, nil
 }

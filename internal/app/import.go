@@ -7,7 +7,6 @@ import (
 	"crypto"
 	"crypto/x509"
 	"encoding/pem"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +16,7 @@ import (
 	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/runner"
 )
 
@@ -194,7 +194,7 @@ func checkSecretFile(path string) error {
 func readCertKey(certPath, keyPath string) (*x509.Certificate, crypto.PrivateKey, error) {
 	certData, err := os.ReadFile(certPath)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, i18n.WrapError("app.import_read_failed", nil, err)
 	}
 	block, _ := pem.Decode(certData)
 	if block == nil || block.Type != "CERTIFICATE" {
@@ -202,11 +202,11 @@ func readCertKey(certPath, keyPath string) (*x509.Certificate, crypto.PrivateKey
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		return nil, nil, fmt.Errorf("app.import: %w", err)
+		return nil, nil, i18n.WrapError("app.import_parse_failed", nil, err)
 	}
 	keyData, err := os.ReadFile(keyPath)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, i18n.WrapError("app.import_read_failed", nil, err)
 	}
 	key, err := parsePrivateKey(keyData)
 	if err != nil {
@@ -221,7 +221,7 @@ func readP12(ctx context.Context, p12Path, passPath string) (*x509.Certificate, 
 		"openssl", "pkcs12", "-in", p12Path, "-nodes", "-passin", "file:" + passPath,
 	}})
 	if err != nil {
-		return nil, nil, fmt.Errorf("app.import p12: %w", err)
+		return nil, nil, i18n.WrapError("app.import_p12_failed", nil, err)
 	}
 	data := []byte(res.Stdout)
 	var certs []*x509.Certificate
@@ -290,11 +290,11 @@ func keyMatchesCert(cert *x509.Certificate, key crypto.PrivateKey) error {
 	}
 	certPub, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
 	if err != nil {
-		return fmt.Errorf("app.import: %w", err)
+		return i18n.WrapError("app.import_parse_failed", nil, err)
 	}
 	keyPub, err := x509.MarshalPKIXPublicKey(signer.Public())
 	if err != nil {
-		return fmt.Errorf("app.import: %w", err)
+		return i18n.WrapError("app.import_parse_failed", nil, err)
 	}
 	if !bytes.Equal(certPub, keyPub) {
 		return errf("import_key_mismatch")

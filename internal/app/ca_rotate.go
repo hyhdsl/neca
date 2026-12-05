@@ -167,7 +167,7 @@ func (a *App) driverForCA(gen *store.CAGeneration) (platform.Driver, error) {
 func (a *App) activeCAGeneration(ctx context.Context, platformName string) (*store.CAGeneration, error) {
 	gens, err := a.store.ListCAGenerations(ctx, platformName)
 	if err != nil {
-		return nil, err
+		return nil, i18n.WrapError("app.store_read_failed", nil, err)
 	}
 	var active *store.CAGeneration
 	for i := range gens {

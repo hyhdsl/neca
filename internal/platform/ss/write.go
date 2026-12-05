@@ -15,6 +15,7 @@ import (
 
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/lockfile"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/runner"
@@ -24,7 +25,7 @@ import (
 func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platform.IssueResult, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		return nil, fmt.Errorf("ss.issue: name 为空")
+		return nil, i18n.NewError("platform.issue_name_empty")
 	}
 	lock, lockErr := d.lock()
 	if lockErr != nil {
@@ -192,7 +193,7 @@ func (d *Driver) Reload(ctx context.Context) error {
 		action = config.Action{Argv: []string{"swanctl", "--load-creds"}}
 	}
 	if len(action.Argv) == 0 {
-		return fmt.Errorf("ss.reload: argv 为空")
+		return i18n.NewError("platform.reload_missing")
 	}
 	cmd := runner.Command{Argv: action.Argv, Host: action.Host}
 	if action.Timeout != "" {
@@ -272,7 +273,7 @@ func (d *Driver) instanceID() string {
 func (d *Driver) requiredPath(key string) (string, error) {
 	value := d.cfg.Paths[key]
 	if value == "" {
-		return "", fmt.Errorf("ss: paths.%s 未配置", key)
+		return "", i18n.NewError("platform.path_missing", key)
 	}
 	return value, nil
 }

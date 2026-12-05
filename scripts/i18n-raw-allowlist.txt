@@ -1,0 +1,2 @@
+# 裸错误 allowlist：path:message_prefix
+# 仅允许非用户可见或待后续收敛的内部错误。

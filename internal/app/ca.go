@@ -76,11 +76,11 @@ func (a *App) CAStatus(ctx context.Context, platformName string) (*CAInfo, error
 			Subject: info.Subject, Fingerprint: info.Fingerprint, NotBefore: info.NotBefore,
 			NotAfter: info.NotAfter, AdoptedAt: now,
 		}); err != nil {
-			return nil, err
+			return nil, i18n.WrapError("app.store_write_failed", nil, err)
 		}
 		info.AdoptedAt = now
 	} else if err != nil {
-		return nil, err
+		return nil, i18n.WrapError("app.store_read_failed", nil, err)
 	} else {
 		info.AdoptedAt = stored.AdoptedAt
 	}
@@ -120,7 +120,7 @@ func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, e
 		dir = a.set.Global.Backup.Dir
 	}
 	if dir == "" {
-		return "", fmt.Errorf("app: 需要 --dir 或全局 backup.dir")
+		return "", errf("ca_backup_need_dir")
 	}
 	paths := caPaths(cfg)
 	if gen, gerr := a.activeCAGeneration(ctx, platformName); gerr != nil {
@@ -134,7 +134,7 @@ func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, e
 	}
 	target := filepath.Join(dir, fmt.Sprintf("%s-ca-%s", platformName, time.Now().UTC().Format("20060102-150405")))
 	if err := os.MkdirAll(target, 0o700); err != nil {
-		return "", fmt.Errorf("app.ca_backup: %w", err)
+		return "", i18n.WrapError("app.ca_backup_failed", nil, err)
 	}
 	files := map[string]string{
 		"caCert": paths.Cert, "caKey": paths.Key, "caConf": paths.Config,
@@ -152,11 +152,11 @@ func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, e
 			if os.IsNotExist(err) && key == "crlFile" {
 				continue
 			}
-			return "", fmt.Errorf("app.ca_backup: %w", err)
+			return "", i18n.WrapError("app.ca_backup_failed", nil, err)
 		}
 		name := filepath.Base(path)
 		if err := os.WriteFile(filepath.Join(target, name), data, 0o600); err != nil {
-			return "", fmt.Errorf("app.ca_backup: %w", err)
+			return "", i18n.WrapError("app.ca_backup_failed", nil, err)
 		}
 		sum := sha256.Sum256(data)
 		manifest.Files[key] = backupFile{Path: name, SHA256: hex.EncodeToString(sum[:]), Bytes: len(data)}
@@ -166,7 +166,7 @@ func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, e
 		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(target, "manifest.json"), append(body, byte(10)), 0o600); err != nil {
-		return "", fmt.Errorf("app.ca_backup: %w", err)
+		return "", i18n.WrapError("app.ca_backup_failed", nil, err)
 	}
 	return target, nil
 }

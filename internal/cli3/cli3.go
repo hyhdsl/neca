@@ -220,7 +220,7 @@ func dispatchPlatformCARestore(a *app.App, platformName string, args []string, s
 	}
 	res, err := a.RestoreCA(context.Background(), opt.file, platformName, opt.out, opt.dryRun)
 	if err != nil {
-		return fail(stderr, err)
+		return fail(stderr, err, opt.json)
 	}
 	if opt.json {
 		return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca restore", "data": res})
@@ -246,7 +246,7 @@ func dispatchCARotate(a *app.App, platformName string, args []string, opt option
 		}
 		res, err := a.PrepareCARotation(ctx, platformName, opt.newDir, opt.yes)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate prepare", "data": res})
@@ -258,7 +258,7 @@ func dispatchCARotate(a *app.App, platformName string, args []string, opt option
 	case "status":
 		gens, err := a.CARotationStatus(ctx, platformName)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate status", "data": gens})
@@ -273,7 +273,7 @@ func dispatchCARotate(a *app.App, platformName string, args []string, opt option
 		}
 		path, err := a.GenerateCARotationCRL(ctx, platformName, opt.generation)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate crl", "data": map[string]string{"path": path}})
@@ -302,7 +302,7 @@ func dispatchCA(a *app.App, args []string, stdout, stderr io.Writer) int {
 			DryRun: opt.dryRun, Yes: opt.yes,
 		})
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca create", "data": res})
@@ -320,7 +320,7 @@ func dispatchCA(a *app.App, args []string, stdout, stderr io.Writer) int {
 		}
 		c, err := a.VerifyCA(ctx, opt.dir)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca verify", "data": c})
@@ -343,7 +343,7 @@ func dispatchBackup(a *app.App, args []string, stdout, stderr io.Writer) int {
 	case "create":
 		path, err := a.CreateBackup(ctx, opt.out)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "command": "backup create", "data": map[string]string{"path": path}})
@@ -356,7 +356,7 @@ func dispatchBackup(a *app.App, args []string, stdout, stderr io.Writer) int {
 		}
 		n, err := a.VerifyBackup(opt.file)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "command": "backup verify", "data": map[string]int{"files": n}})
@@ -369,7 +369,7 @@ func dispatchBackup(a *app.App, args []string, stdout, stderr io.Writer) int {
 		}
 		res, err := a.RestoreBackup(ctx, opt.file, opt.out, opt.inPlace, opt.yes, opt.dryRun)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "command": "backup restore", "data": res})
@@ -432,7 +432,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 	case "list":
 		creds, err := a.List(ctx, platformName)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "list", "data": creds})
@@ -452,7 +452,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		}
 		c, err := a.Show(ctx, platformName, pos[1])
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "show", "data": c})
@@ -472,7 +472,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 			res, err = a.Issue(ctx, platformName, req)
 		}
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "issue", "data": res})
@@ -487,7 +487,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 			return usage(stderr, i18n.T("cli3.usage.revoke"))
 		}
 		if err := a.Revoke(ctx, platformName, platform.CredentialRef{Name: pos[1]}, opt.reason); err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "revoke"})
@@ -503,7 +503,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 			PasswordFile: opt.passwordFile, Name: opt.name, AllowExpired: opt.allowExpired, DryRun: opt.dryRun,
 		})
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "import", "data": res})
@@ -525,7 +525,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		case "adopt":
 			adopted, err := a.AdoptCA(ctx, platformName)
 			if err != nil {
-				return fail(stderr, err)
+				return fail(stderr, err, opt.json)
 			}
 			if opt.json {
 				return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca adopt", "data": adopted})
@@ -535,7 +535,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		case "status":
 			info, err := a.CAStatus(ctx, platformName)
 			if err != nil {
-				return fail(stderr, err)
+				return fail(stderr, err, opt.json)
 			}
 			if opt.json {
 				return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca status", "data": info})
@@ -549,7 +549,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		case "backup":
 			path, err := a.BackupCA(ctx, platformName, opt.dir)
 			if err != nil {
-				return fail(stderr, err)
+				return fail(stderr, err, opt.json)
 			}
 			if opt.json {
 				return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca backup", "data": map[string]string{"path": path}})
@@ -570,7 +570,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		}
 		res, err := a.Renew(ctx, platformName, pos[1], platform.IssueRequest{Profile: opt.profile, Days: opt.days, Server: opt.server})
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "renew", "data": res})
@@ -583,12 +583,12 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 	case "clients":
 		if opt.sync {
 			if _, err := a.SyncClients(ctx, platformName); err != nil {
-				return fail(stderr, err)
+				return fail(stderr, err, opt.json)
 			}
 		}
 		rows, err := a.Clients(ctx, platformName)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "clients", "data": rows})
@@ -601,12 +601,12 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 	case "connections":
 		if opt.sync {
 			if _, err := a.SyncConnections(ctx, platformName); err != nil {
-				return fail(stderr, err)
+				return fail(stderr, err, opt.json)
 			}
 		}
 		rows, err := a.Connections(ctx, platformName)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "connections", "data": rows})
@@ -619,12 +619,12 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 	case "pools":
 		if opt.sync {
 			if _, err := a.SyncPools(ctx, platformName); err != nil {
-				return fail(stderr, err)
+				return fail(stderr, err, opt.json)
 			}
 		}
 		rows, err := a.Pools(ctx, platformName)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "pools", "data": rows})
@@ -637,7 +637,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 	case "crls":
 		rows, err := a.CRLs(ctx)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "crls", "data": rows})
@@ -650,7 +650,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 	case "status":
 		st, err := a.Status(ctx, platformName)
 		if err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "status", "data": st})
@@ -662,7 +662,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		return 0
 	case "reload":
 		if err := a.Reload(ctx, platformName); err != nil {
-			return fail(stderr, err)
+			return fail(stderr, err, opt.json)
 		}
 		if opt.json {
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "reload"})
@@ -858,7 +858,14 @@ func emitJSON(w io.Writer, value any) int {
 	return 0
 }
 
-func fail(stderr io.Writer, err error) int {
+func fail(stderr io.Writer, err error, jsonMode bool) int {
+	if jsonMode {
+		_ = json.NewEncoder(stderr).Encode(map[string]any{
+			"ok":    false,
+			"error": map[string]string{"code": i18n.Code(err), "message": i18n.Message(err)},
+		})
+		return 4
+	}
 	fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.Message(err))
 	return 4
 }

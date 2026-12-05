@@ -7,7 +7,6 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
-	"fmt"
 	"os"
 	"time"
 
@@ -33,22 +32,38 @@ func (a *App) instanceIDs(platformName string) []string {
 
 // Clients 读取 OpenVPN 客户端快照。
 func (a *App) Clients(ctx context.Context, platformName string) ([]store.OpenVPNClient, error) {
-	return a.store.ListOpenVPNClients(ctx, a.instanceIDs(platformName))
+	rows, err := a.store.ListOpenVPNClients(ctx, a.instanceIDs(platformName))
+	if err != nil {
+		return nil, i18n.WrapError("app.runtime_read_failed", nil, err)
+	}
+	return rows, nil
 }
 
 // Connections 读取连接元数据。
 func (a *App) Connections(ctx context.Context, platformName string) ([]store.Connection, error) {
-	return a.store.ListConnections(ctx, a.instanceIDs(platformName))
+	rows, err := a.store.ListConnections(ctx, a.instanceIDs(platformName))
+	if err != nil {
+		return nil, i18n.WrapError("app.runtime_read_failed", nil, err)
+	}
+	return rows, nil
 }
 
 // Pools 读取地址池元数据。
 func (a *App) Pools(ctx context.Context, platformName string) ([]store.Pool, error) {
-	return a.store.ListPools(ctx, a.instanceIDs(platformName))
+	rows, err := a.store.ListPools(ctx, a.instanceIDs(platformName))
+	if err != nil {
+		return nil, i18n.WrapError("app.runtime_read_failed", nil, err)
+	}
+	return rows, nil
 }
 
 // CRLs 读取 CRL 元数据。
 func (a *App) CRLs(ctx context.Context) ([]store.CRL, error) {
-	return a.store.ListCRLs(ctx)
+	rows, err := a.store.ListCRLs(ctx)
+	if err != nil {
+		return nil, i18n.WrapError("app.runtime_read_failed", nil, err)
+	}
+	return rows, nil
 }
 
 func (a *App) actionRunner(cfg *config.Config) runner.Runner {
@@ -68,7 +83,7 @@ func (a *App) SyncClients(ctx context.Context, platformName string) (int, error)
 		return 0, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	if cfg.Platform != config.PlatformOP {
-		return 0, fmt.Errorf("app: 平台 %s 不支持客户端快照", platformName)
+		return 0, errf("clients_unsupported", platformName)
 	}
 	r := a.actionRunner(cfg)
 	total := 0
@@ -85,23 +100,23 @@ func (a *App) SyncClients(ctx context.Context, platformName string) (int, error)
 		}
 		res, err := r.Run(ctx, cmd)
 		if err != nil {
-			return total, fmt.Errorf("app.clients: %s: %w", inst.ID, err)
+			return total, i18n.WrapError("app.clients_failed", []any{inst.ID}, err)
 		}
 		parsed, err := opdriver.ParseStatus(res.Stdout)
 		if err != nil {
-			return total, err
+			return total, i18n.WrapError("app.clients_parse_failed", []any{inst.ID}, err)
 		}
 		clients := make([]store.OpenVPNClient, 0, len(parsed))
 		for _, c := range parsed {
 			clients = append(clients, store.OpenVPNClient{CN: c.CN, VirtualIP: c.VirtualIP, BytesRx: c.BytesRx, BytesTx: c.BytesTx, ConnectedSince: c.ConnectedSince})
 		}
 		if err := a.store.ReplaceOpenVPNClients(ctx, inst.ID, clients, now); err != nil {
-			return total, err
+			return total, i18n.WrapError("app.clients_store_failed", nil, err)
 		}
 		total += len(clients)
 	}
 	if total == 0 {
-		return 0, fmt.Errorf("app: 没有可用的 status 动作或客户端")
+		return 0, errf("clients_no_status")
 	}
 	return total, nil
 }
@@ -122,11 +137,11 @@ func (a *App) syncSSState(ctx context.Context, platformName, actionName string) 
 		return 0, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	if cfg.Platform != config.PlatformSS {
-		return 0, fmt.Errorf("app: 平台 %s 不支持 %s 同步", platformName, actionName)
+		return 0, errf("sync_unsupported", platformName, actionName)
 	}
 	action, ok := cfg.Exec.Actions[actionName]
 	if !ok || len(action.Argv) == 0 {
-		return 0, fmt.Errorf("app: 未配置 exec.actions.%s", actionName)
+		return 0, errf("sync_action_missing", actionName)
 	}
 	cmd := runner.Command{Argv: action.Argv, Host: action.Host}
 	if action.Timeout != "" {
@@ -136,10 +151,10 @@ func (a *App) syncSSState(ctx context.Context, platformName, actionName string) 
 	}
 	res, err := a.actionRunner(cfg).Run(ctx, cmd)
 	if err != nil {
-		return 0, fmt.Errorf("app.%s: %w", actionName, err)
+		return 0, i18n.WrapError("app.sync_failed", []any{actionName}, err)
 	}
 	if len(cfg.Instances) == 0 {
-		return 0, fmt.Errorf("app: 缺少实例")
+		return 0, errf("instance_missing")
 	}
 	instance := cfg.Instances[0].ID
 	now := time.Now().UTC()
@@ -175,11 +190,11 @@ func (a *App) syncCRL(ctx context.Context, platformName string) error {
 	}
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != "X509 CRL" {
-		return fmt.Errorf("app.crl: 不是 PEM CRL")
+		return errf("crl_invalid")
 	}
 	crl, err := x509.ParseRevocationList(block.Bytes)
 	if err != nil {
-		return err
+		return i18n.WrapError("app.crl_invalid", nil, err)
 	}
 	sum := sha256.Sum256(data)
 	return a.store.UpsertCRL(ctx, store.CRL{

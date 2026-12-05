@@ -104,5 +104,22 @@
   "error.app.renew_imported": "导入凭据 %s 不能续期",
   "error.app.renew_generation_missing": "旧证书的 CA 代不存在",
   "error.app.renew_revoke_failed": "新证书 %s 已签发，但旧证书吊销失败",
-  "error.app.revoke_imported": "导入凭据 %s 不能通过 neca 吊销"
+  "error.app.revoke_imported": "导入凭据 %s 不能通过 neca 吊销",
+  "error.app.clients_unsupported": "平台 %s 不支持客户端快照",
+  "error.app.clients_failed": "客户端快照失败（%s）",
+  "error.app.clients_parse_failed": "客户端快照解析失败（%s）",
+  "error.app.clients_store_failed": "客户端快照写入失败",
+  "error.app.clients_no_status": "没有可用的 status 动作或客户端",
+  "error.app.sync_unsupported": "平台 %s 不支持 %s 同步",
+  "error.app.sync_action_missing": "未配置 exec.actions.%s",
+  "error.app.sync_failed": "%s 同步失败",
+  "error.app.instance_missing": "缺少实例",
+  "error.app.crl_invalid": "不是 PEM CRL",
+  "error.app.runtime_read_failed": "读取运行态失败",
+  "error.app.list_failed": "列出凭据失败",
+  "error.app.issue_failed": "签发失败",
+  "error.app.revoke_failed": "吊销失败",
+  "error.app.reload_failed": "重载失败",
+  "error.app.status_failed": "读取状态失败",
+  "error.unknown": "未知错误"
 }

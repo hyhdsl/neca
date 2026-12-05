@@ -165,6 +165,13 @@ neca <platform> <command> [flags]
 
 通用开关：`--config-dir`、`--lang`、`--json`。
 
+JSON 模式：
+
+- 成功：`{"ok":true,...}`；
+- 命令执行失败：`{"ok":false,"error":{"code":"...","message":"..."}}`，退出码 4；
+- `error.code` 为稳定语义 ID，`error.message` 按当前语言输出；
+- 用法/参数解析错误仍返回文本 usage。
+
 - `--lang` 与配置 `language` 直接使用语言包文件名（不含 `.json`）；内置为 `en-US`、`zh-CN`、`zh-TW`，不识别 `zh`/`en` 等别名。
 - 外部语言目录：`NECA_LOCALE_DIR`（默认 `/opt/neca/locales`）；启动时加载，内置同名语言优先，只补充内置未提供的文件名；需合法 JSON，重启生效。
 

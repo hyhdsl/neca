@@ -9,6 +9,7 @@ import (
 
 // OpenVPNClient 是最近一次采样的客户端快照；不保存真实远端 IP。
 type OpenVPNClient struct {
+	InstanceID     string
 	CN             string
 	VirtualIP      string
 	BytesRx        int64
@@ -18,19 +19,21 @@ type OpenVPNClient struct {
 
 // Connection 是 swanctl/ipsec 连接元数据。
 type Connection struct {
-	Name     string
-	Kind     string
-	LocalTS  string
-	RemoteTS string
-	CertRef  string
-	PoolRef  string
-	Enabled  bool
+	InstanceID string
+	Name       string
+	Kind       string
+	LocalTS    string
+	RemoteTS   string
+	CertRef    string
+	PoolRef    string
+	Enabled    bool
 }
 
 // Pool 是虚拟 IP 池。
 type Pool struct {
-	Name string
-	CIDR string
+	InstanceID string
+	Name       string
+	CIDR       string
 }
 
 // CRL 是 CRL 元数据。

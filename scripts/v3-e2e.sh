@@ -46,10 +46,10 @@ cat > neca.json <<JSON
 {"schemaVersion":1,"storePath":"$ROOT/neca.db","audit":{"file":"$ROOT/audit.jsonl"},"language":"zh-CN"}
 JSON
 cat > ss.json <<JSON
-{"schemaVersion":1,"platform":"ss","name":"e2e-ss","layout":"swanctl","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","caKey":"$ROOT/ca/ca.key","indexFile":"$ROOT/ca/index.txt","serialFile":"$ROOT/ca/serial","crlNumFile":"$ROOT/ca/crlnumber","clientsDir":"$ROOT/clients","crlFile":"$ROOT/ca/ca.crl.pem","deployCrlDir":"$ROOT/deploy"},"instances":[{"id":"ikev2","service":"strongswan"}],"profiles":{"client":{"days":1,"keyBits":2048},"server":{"days":1,"keyBits":2048,"san":["vpn.example","127.0.0.1"]}},"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
+{"schemaVersion":1,"platform":"ss","name":"e2e-ss","layout":"swanctl","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","caKey":"$ROOT/ca/ca.key","indexFile":"$ROOT/ca/index.txt","serialFile":"$ROOT/ca/serial","crlNumFile":"$ROOT/ca/crlnumber","clientsDir":"$ROOT/clients","crlFile":"$ROOT/ca/ca.crl.pem","deployCrlDir":"$ROOT/deploy"},"instances":[{"id":"ikev2","service":"strongswan"}],"profiles":{"client":{"days":1,"keyBits":2048},"server":{"days":1,"keyBits":2048,"san":["vpn.example","127.0.0.1"]}},"exec":{"actions":{"reload":{"argv":["true"],"host":true},"connections":{"argv":["cat","$ROOT/conns.txt"],"host":true},"pools":{"argv":["cat","$ROOT/pools.txt"],"host":true}}}}
 JSON
 cat > op.json <<JSON
-{"schemaVersion":1,"platform":"op","name":"e2e-op","layout":"easyrsa3","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","indexFile":"$ROOT/ca/index.txt","serialFile":"$ROOT/ca/serial","crlNumFile":"$ROOT/ca/crlnumber","clientsDir":"$ROOT/opclients","crlFile":"$ROOT/ca/op.crl.pem","deployCrlDir":"$ROOT/opdeploy","tlsCryptKey":"$ROOT/tls-crypt.key"},"instances":[{"id":"tcp","service":"openvpn-tcp","proto":"tcp","port":443,"remote":"127.0.0.1","dev":"tap"},{"id":"udp","service":"openvpn-udp","proto":"udp","port":1194,"remote":"127.0.0.1","dev":"tap"}],"profiles":{"client":{"days":1,"keyBits":2048}},"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
+{"schemaVersion":1,"platform":"op","name":"e2e-op","layout":"easyrsa3","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","indexFile":"$ROOT/ca/index.txt","serialFile":"$ROOT/ca/serial","crlNumFile":"$ROOT/ca/crlnumber","clientsDir":"$ROOT/opclients","crlFile":"$ROOT/ca/op.crl.pem","deployCrlDir":"$ROOT/opdeploy","tlsCryptKey":"$ROOT/tls-crypt.key"},"instances":[{"id":"tcp","service":"openvpn-tcp","proto":"tcp","port":443,"remote":"127.0.0.1","dev":"tap","status":{"argv":["cat","$ROOT/status.log"],"host":true}},{"id":"udp","service":"openvpn-udp","proto":"udp","port":1194,"remote":"127.0.0.1","dev":"tap","status":{"argv":["cat","$ROOT/status.log"],"host":true}}],"profiles":{"client":{"days":1,"keyBits":2048}},"exec":{"actions":{"reload":{"argv":["true"],"host":true},"connections":{"argv":["cat","$ROOT/conns.txt"],"host":true},"pools":{"argv":["cat","$ROOT/pools.txt"],"host":true}}}}
 JSON
 cat > wg0.conf <<'CONF'
 [Interface]
@@ -60,9 +60,26 @@ CONF
 printf 'SERVERPUB\n' > server.pub
 chmod 600 wg0.conf server.pub
 cat > wg.json <<JSON
-{"schemaVersion":1,"platform":"wg","name":"e2e-wg","layout":"wg-quick","pool":"10.66.0.0/24","endpoint":"127.0.0.1:51820","dns":"1.1.1.1","keepalive":25,"paths":{"configFile":"$ROOT/wg0.conf","serverPublicKey":"$ROOT/server.pub","clientsDir":"$ROOT/wgclients"},"instances":[{"id":"wg0","service":"wg-quick@wg0"}],"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
+{"schemaVersion":1,"platform":"wg","name":"e2e-wg","layout":"wg-quick","pool":"10.66.0.0/24","endpoint":"127.0.0.1:51820","dns":"1.1.1.1","keepalive":25,"paths":{"configFile":"$ROOT/wg0.conf","serverPublicKey":"$ROOT/server.pub","clientsDir":"$ROOT/wgclients"},"instances":[{"id":"wg0","service":"wg-quick@wg0"}],"exec":{"actions":{"reload":{"argv":["true"],"host":true},"connections":{"argv":["cat","$ROOT/conns.txt"],"host":true},"pools":{"argv":["cat","$ROOT/pools.txt"],"host":true}}}}
 JSON
-chmod 600 neca.json ss.json op.json wg.json
+cat > status.log <<'CONF'
+TITLE,OpenVPN 3
+HEADER,CLIENT_LIST,Common Name,Real Address,Virtual Address,Bytes Received,Bytes Sent,Connected Since
+CLIENT_LIST,dave,1.2.3.4:1234,10.8.0.2,100,200,2026-12-05 06:00:00
+CONF
+cat > conns.txt <<'CONF'
+conn1: ikev2
+  pools: pool1
+  children:
+    child1:
+      local_ts: 10.0.0.0/24
+      remote_ts: 10.8.0.0/24
+CONF
+cat > pools.txt <<'CONF'
+pool: pool1
+  base: 10.8.0.0/24
+CONF
+chmod 600 neca.json ss.json op.json wg.json status.log conns.txt pools.txt
 
 echo "== ca adopt =="
 NECA_CONFIG_DIR="$ROOT" $BIN ss ca adopt
@@ -81,6 +98,9 @@ echo "$OUT"
 NEW=$(echo "$OUT" | awk '$1=="RENEWED"{print $2}')
 test -n "$NEW"
 test -f "$ROOT/clients/$NEW.crt"
+echo "== ss connections/pools =="
+$BIN --config-dir "$ROOT" ss connections --sync
+$BIN --config-dir "$ROOT" ss pools --sync
 echo "== ss list/show =="
 $BIN --config-dir "$ROOT" ss list
 $BIN --config-dir "$ROOT" ss show "$NEW"
@@ -99,6 +119,9 @@ ls -1 "$ROOT/opclients"
 grep -q '<tls-crypt>' "$ROOT/opclients/bob-tcp.ovpn"
 grep -q 'proto tcp' "$ROOT/opclients/bob-tcp.ovpn"
 grep -q 'proto udp' "$ROOT/opclients/bob-udp.ovpn"
+echo "== op clients =="
+$BIN --config-dir "$ROOT" op clients --sync
+$BIN --config-dir "$ROOT" op clients
 echo "== op renew =="
 OUT=$($BIN --config-dir "$ROOT" op renew bob --profile client)
 echo "$OUT"
@@ -109,6 +132,9 @@ echo "== op revoke =="
 $BIN --config-dir "$ROOT" op revoke "$NEW" --reason keyCompromise
 test -f "$ROOT/ca/op.crl.pem"
 test -f "$ROOT/opdeploy/crl.pem"
+
+echo "== ss crls =="
+$BIN --config-dir "$ROOT" ss crls
 
 echo "== wg list/issue =="
 $BIN --config-dir "$ROOT" wg list

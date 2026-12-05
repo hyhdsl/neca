@@ -4,7 +4,7 @@
 <body>
 <script>
   const path = location.pathname.replace(/^\/+/, "");
-  if (path && !path.startsWith("zh/") && !path.startsWith("en/") && !path.startsWith("assets/")) {
+  if (path && !path.startsWith("zh/") && !path.startsWith("en/") && !path.startsWith("archive/") && !path.startsWith("assets/")) {
     location.replace("/zh/" + path);
   } else {
     location.replace("/");

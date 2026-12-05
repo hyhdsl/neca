@@ -181,6 +181,13 @@ func (a *App) syncCRL(ctx context.Context, platformName string) error {
 		return nil
 	}
 	path := cfg.Paths["crlFile"]
+	if gen, err := a.activeCAGeneration(ctx, platformName); err == nil && gen != nil && gen.CRLFile != "" {
+		path = gen.CRLFile
+	}
+	return a.syncCRLPath(ctx, platformName, path)
+}
+
+func (a *App) syncCRLPath(ctx context.Context, platformName, path string) error {
 	if path == "" {
 		return nil
 	}

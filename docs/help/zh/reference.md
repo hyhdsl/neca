@@ -36,6 +36,7 @@ neca ss|op ca adopt
 neca ss|op ca status
 neca ss|op ca backup --dir DIR
 neca ss|op ca restore --file FILE --out DIR
+neca ss|op ca crl refresh
 neca ss|op ca rotate prepare --new-dir DIR --yes
 neca ss|op ca rotate status
 neca ss|op ca rotate activate --generation N --yes

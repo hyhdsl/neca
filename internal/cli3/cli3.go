@@ -917,6 +917,19 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 			}
 			fmt.Fprintf(stdout, "BACKUP\t%s\n", path)
 			return 0
+		case "crl":
+			if len(pos) < 3 || pos[2] != "refresh" {
+				return usage(stderr, i18n.T("cli3.usage.ca"), opt.json)
+			}
+			path, err := a.RefreshCRL(ctx, platformName)
+			if err != nil {
+				return fail(stderr, err, opt.json)
+			}
+			if opt.json {
+				return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca crl refresh", "data": map[string]string{"path": path}})
+			}
+			fmt.Fprintf(stdout, "CRL\t%s\n", path)
+			return 0
 		case "rotate":
 			if len(pos) < 3 {
 				return usage(stderr, i18n.T("cli3.usage.ca_rotate"), opt.json)

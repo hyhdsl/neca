@@ -1,9 +1,15 @@
 # neca Help Center
 
-> **v3.0.0**: v2 is EOL. This is a CLI-only release; TUI/Web are not included, and there is no automatic migration.
+> **Current**: v3.0.0 stable; v3.1.0-preview.1 preview. v2 is EOL.
 
-The v3 documentation is currently Chinese-first:
+neca v3 is a credential-management CLI for deployed VPN services (strongSwan, OpenVPN, WireGuard). It is **CLI-only**; TUI/Web are not included.
 
-- [v3 CLI guide (Chinese)](/zh/v3-cli.md)
+The v3 documentation is Chinese-first:
+
+- [Quick start (Chinese)](/zh/quickstart.md)
+- [Configuration (Chinese)](/zh/config.md)
+- [Credentials (Chinese)](/zh/credentials.md)
+- [CA operations (Chinese)](/zh/ca.md)
+- [Command reference (Chinese)](/zh/reference.md)
 - [Chinese help center](/zh/)
 - [v2 archive (EOL)](/archive/v2/en/)

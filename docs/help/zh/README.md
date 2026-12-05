@@ -1,26 +1,41 @@
-# neca 帮助中心（v3.0.0）
+# neca 帮助中心（v3.1 预览）
 
-> **v3.0.0**：v2 已 EOL。v3.0.0 仅包含 `neca` CLI（strongSwan / OpenVPN / WireGuard），不含 TUI/Web；不提供自动迁移。
+> **当前版本**：v3.0.0 稳定版；v3.1.0-preview.1 预览版。v2 已 EOL，不提供自动迁移。
+>
+> v3 是面向已部署 VPN 的凭据管理 CLI，支持 strongSwan、OpenVPN、WireGuard；**不含 TUI/Web**。
 
 ## 先看这里
 
-- [🚀 v3 CLI 完整说明](v3-cli.md)：配置、平台、签发/吊销/续期、CA、运行态与限制。
-- [📦 v2 归档](/archive/v2/)：v2 历史文档，仅供追溯，不代表当前行为。
-- [项目仓库](https://github.com/hyhdsl/neca)
+- [🚀 快速开始](quickstart.md)：最小可运行流程。
+- [📦 安装](install.md)：构建、安装、升级、配置目录。
+- [⚙️ 配置](config.md)：全局配置与三类平台配置。
+- [🔑 凭据管理](credentials.md)：签发、吊销、续期、导入、运行态。
+- [🔐 CA 操作](ca.md)：创建、采用、备份、轮换、信任、客户端制品。
+- [💾 备份与恢复](backup.md)
+- [📜 审计日志](logs.md)
+- [📚 命令参考](reference.md)
+- [🧰 故障排查](troubleshooting.md)
+- [🛠️ 开发](development.md)
+- [📦 v2 归档](/archive/v2/)：仅供追溯。
 
-## v3 能力概览
+## v3 能力
 
 | 能力 | 状态 |
 |---|---|
-| strongSwan 客户端/服务端证书 | ✅ |
-| OpenVPN 签发与双实例 .ovpn | ✅ |
-| WireGuard peer 管理 | ✅ |
-| CA adopt / status / backup | ✅ |
-| CA 创建/轮换/恢复 | ❌ 不做 |
-| TUI / Web | ❌ v3.0 不含 |
+| strongSwan 客户端/服务端证书 | 支持 |
+| OpenVPN 签发与双实例 .ovpn | 支持 |
+| WireGuard peer 管理 | 支持 |
+| CA 创建/采用/状态/备份/恢复 | 支持 |
+| CA 双代轮换、服务端信任部署 | 实验性 |
+| 外部 cert/key、p12 导入 | 支持 |
+| 完整备份与 staged/in-place 恢复 | 支持 |
+| 多平台只读聚合 `ss+op`、`ss+op+wg` | 支持 |
+| TUI / Web | 不包含 |
+| HSM/PKCS#11 | 未实现 |
 
 ## 安全提醒
 
-1. `ca.key` 保持 `0600 root:root`；备份目录含私钥，必须放在受控位置。
+1. CA 私钥是最高敏感资产；目录 0700、私钥 0600，不要提交到 Git 或放进不可信容器。
 2. 生产写操作前先备份 CA/索引/CRL，并在测试环境验证。
-3. 不要在本站或仓库写入真实主机、端口、凭据或生产路径。
+3. 不要在文档、Issue、PR 或帮助站写入真实主机、端口、凭据或生产路径。
+4. CA 轮换仍为实验性；客户端信任分发不由 neca 推送。

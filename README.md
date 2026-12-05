@@ -28,7 +28,7 @@
 
 ## ✨ v3 能力
 
-- **平台上下文 CLI**：`neca <platform> <cmd>`，TTY 下可进入 `neca/ss>` 交互 shell。
+- **平台上下文 CLI**：`neca <platform> <cmd>`，TTY 下可进入 `neca/ss>` 交互 shell；平台只来自路径，命令级 flag 严格校验。
 - **配置发现**：`--config-dir` > `NECA_CONFIG_DIR` > `/etc/neca`；平台配置为 `ss.json` / `op.json` / `wg.json`。
 - **CA**：`ca adopt/status/backup`；v3-dev 新增顶层 `ca create/verify` 与平台级 `ca restore`、双 CA 原型（`ca rotate prepare/status/crl`，签发用 `issue --ca-generation`；list/revoke/renew 按 CA 指纹处理）；不自动切换/退役/分发信任。
 - **strongSwan**：list/status、客户端与服务端证书签发、吊销、CRL、部署与 reload。

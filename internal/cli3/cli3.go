@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -148,7 +149,11 @@ func validateFlags(rest []string, opt options) error {
 	switch rest[0] {
 	case "logs":
 		add("file", "level", "since", "color")
-		if len(rest) < 2 || rest[1] != "convert" {
+		switch {
+		case len(rest) >= 2 && rest[1] == "convert":
+		case len(rest) >= 2 && rest[1] == "export":
+			add("out", "force")
+		default:
 			add("follow", "from-start", "tail")
 		}
 		delete(allowed, "json")
@@ -227,12 +232,16 @@ func dispatchLogs(args []string, configDir string, stdin io.Reader, stdout, stde
 		return usage(stderr, err.Error(), false)
 	}
 	convert := len(pos) > 1 && pos[1] == "convert"
-	if len(pos) > 1 && !convert {
+	export := len(pos) > 1 && pos[1] == "export"
+	if len(pos) > 1 && !convert && !export {
 		return usage(stderr, i18n.T("cli3.usage.logs"), false)
 	}
 	usageText := i18n.T("cli3.usage.logs")
 	if convert {
 		usageText = i18n.T("cli3.usage.logs_convert")
+	}
+	if export {
+		usageText = i18n.T("cli3.usage.logs_export")
 	}
 	if len(pos) > 2 {
 		return usage(stderr, usageText, false)
@@ -263,7 +272,39 @@ func dispatchLogs(args []string, configDir string, stdin io.Reader, stdout, stde
 	if err != nil {
 		return usage(stderr, i18n.T("cli3.logs.color_invalid"), false)
 	}
+	if export {
+		color = false
+	}
 	opts := logconvert.Options{MinLevel: level, Since: since, Color: color, FromStart: opt.fromStart, Tail: opt.tail}
+	if export {
+		if opt.out == "" {
+			return usage(stderr, i18n.T("cli3.logs.out_required"), false)
+		}
+		if !strings.HasSuffix(strings.ToLower(opt.out), ".log") {
+			return usage(stderr, i18n.T("cli3.logs.out_ext"), false)
+		}
+		if file != "-" && samePath(file, opt.out) {
+			return usage(stderr, i18n.T("cli3.logs.out_same"), false)
+		}
+		var reader io.Reader
+		if file == "-" {
+			reader = stdin
+		} else {
+			f, err := os.Open(file)
+			if err != nil {
+				return fail(stderr, i18n.WrapError("cli.logs_open_failed", []any{file}, err), false)
+			}
+			defer f.Close()
+			reader = f
+		}
+		if _, err := logconvert.Export(reader, opt.out, stderr, opts, opt.force); err != nil {
+			if errors.Is(err, logconvert.ErrOutputExists) {
+				return fail(stderr, i18n.NewError("cli.logs_output_exists", opt.out), false)
+			}
+			return fail(stderr, i18n.WrapError("cli.logs_export_failed", []any{opt.out}, err), false)
+		}
+		return 0
+	}
 	if convert {
 		var reader io.Reader
 		if file == "-" {
@@ -290,6 +331,18 @@ func dispatchLogs(args []string, configDir string, stdin io.Reader, stdout, stde
 		return fail(stderr, i18n.WrapError("cli.logs_follow_failed", nil, err), false)
 	}
 	return 0
+}
+
+func samePath(a, b string) bool {
+	ap, err := filepath.Abs(a)
+	if err != nil {
+		return false
+	}
+	bp, err := filepath.Abs(b)
+	if err != nil {
+		return false
+	}
+	return ap == bp
 }
 
 func logColor(mode string, stdout io.Writer) (bool, error) {
@@ -797,6 +850,7 @@ type options struct {
 	follow       bool
 	fromStart    bool
 	tail         int
+	force        bool
 	level        string
 	since        string
 	color        string
@@ -853,6 +907,8 @@ func parse(args []string) ([]string, options, error) {
 			opt.follow = true
 		case "--from-start":
 			opt.fromStart = true
+		case "--force":
+			opt.force = true
 		case "--tail":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--tail")

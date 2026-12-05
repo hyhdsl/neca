@@ -60,6 +60,7 @@ func Open(dir string) (*App, error) {
 			_ = st.Close()
 			return nil, err
 		}
+		fl.SetRetention(set.Global.Audit.MaxAgeDays, set.Global.Audit.MaxTotalBytes)
 		sink = fl
 		closer = fl
 	}
@@ -138,6 +139,7 @@ func OpenCA(dir string) (*App, error) {
 	var closer io.Closer
 	if global.Audit.File != "" {
 		if fl, err := audit.OpenFile(global.Audit.File, global.Audit.MaxBytes, global.Audit.Keep); err == nil {
+			fl.SetRetention(global.Audit.MaxAgeDays, global.Audit.MaxTotalBytes)
 			sink = fl
 			closer = fl
 		}

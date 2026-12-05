@@ -9,6 +9,42 @@ import (
 	"testing"
 )
 
+func TestLogsExport(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.jsonl")
+	line := `{"ts":"2026-12-05T18:00:00Z","event":"cert.issue","outcome":"success"}` + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "audit.log")
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"logs", "export", "--file", path, "--out", out}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("code=%d err=%q", code, stderr.String())
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "[INFO] cert.issue") {
+		t.Fatalf("content = %q", data)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"logs", "export", "--file", path, "--out", out}, strings.NewReader(""), &stdout, &stderr); code != 4 {
+		t.Fatalf("existing code=%d err=%q", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"logs", "export", "--file", path, "--out", out, "--force"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("force code=%d err=%q", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"logs", "export", "--file", path, "--out", filepath.Join(dir, "audit.txt")}, strings.NewReader(""), &stdout, &stderr); code != 2 {
+		t.Fatalf("ext code=%d err=%q", code, stderr.String())
+	}
+}
+
 func TestLogsConvert(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.jsonl")
 	lines := strings.Join([]string{

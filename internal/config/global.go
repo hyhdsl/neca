@@ -14,9 +14,11 @@ import (
 
 // Audit 是审计日志配置。
 type Audit struct {
-	File     string
-	MaxBytes int64
-	Keep     int
+	File          string
+	MaxBytes      int64
+	Keep          int
+	MaxAgeDays    int
+	MaxTotalBytes int64
 }
 
 // Backup 是备份目录配置。
@@ -68,8 +70,8 @@ func (g *Global) Validate() error {
 	default:
 		return newError("config.invalid_language", "language", g.Language)
 	}
-	if g.Audit.MaxBytes < 0 || g.Audit.Keep < 0 {
-		return newError("config.invalid_audit", "audit", "maxBytes/keep 不能为负")
+	if g.Audit.MaxBytes < 0 || g.Audit.Keep < 0 || g.Audit.MaxAgeDays < 0 || g.Audit.MaxTotalBytes < 0 {
+		return newError("config.invalid_audit", "audit", "maxBytes/keep/maxAgeDays/maxTotalBytes 不能为负")
 	}
 	if g.Audit.File != "" && !path.IsAbs(g.Audit.File) && !filepath.IsAbs(g.Audit.File) {
 		return newError("config.relative_path", "audit.file", g.Audit.File)

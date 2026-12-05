@@ -6,9 +6,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -200,6 +203,70 @@ func Render(r io.Reader, w, errw io.Writer, opts Options) (Stats, error) {
 	if err := scanner.Err(); err != nil {
 		return stats, err
 	}
+	return stats, nil
+}
+
+// ErrOutputExists 表示导出目标已存在且未允许覆盖。
+var ErrOutputExists = errors.New("output exists")
+
+// Export 将 JSONL 渲染到 out，使用同目录临时文件与 rename 原子落盘。
+func Export(r io.Reader, out string, errw io.Writer, opts Options, force bool) (Stats, error) {
+	dir := filepath.Dir(out)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return Stats{}, err
+	}
+	info, statErr := os.Lstat(out)
+	if statErr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return Stats{}, fmt.Errorf("refusing symlink output: %s", out)
+		}
+		if info.IsDir() {
+			return Stats{}, fmt.Errorf("output is a directory: %s", out)
+		}
+		if !force {
+			return Stats{}, ErrOutputExists
+		}
+	} else if !os.IsNotExist(statErr) {
+		return Stats{}, statErr
+	}
+	tmp, err := os.CreateTemp(dir, ".neca-log-*.tmp")
+	if err != nil {
+		return Stats{}, err
+	}
+	tmpName := tmp.Name()
+	ok := false
+	defer func() {
+		_ = tmp.Close()
+		if !ok {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		return Stats{}, err
+	}
+	stats, err := Render(r, tmp, errw, opts)
+	if err != nil {
+		return stats, err
+	}
+	if err := tmp.Sync(); err != nil {
+		return stats, err
+	}
+	if err := tmp.Close(); err != nil {
+		return stats, err
+	}
+	if err := os.Rename(tmpName, out); err != nil {
+		if runtime.GOOS != "windows" || !force {
+			return stats, err
+		}
+		if removeErr := os.Remove(out); removeErr != nil && !os.IsNotExist(removeErr) {
+			return stats, removeErr
+		}
+		if err := os.Rename(tmpName, out); err != nil {
+			return stats, err
+		}
+	}
+	_ = os.Chmod(out, 0o600)
+	ok = true
 	return stats, nil
 }
 

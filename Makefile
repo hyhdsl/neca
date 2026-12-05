@@ -31,7 +31,7 @@ LDFLAGS := -s -w \
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all build build-lite build-tui build-web build-native test vet vuln fmt fmt-check check-ascii check-locales check-i18n check-docs check-fixtures check-permissions publish-help publish-help-apply dev docker shadow clean e2e-v2 tui-pty-smoke migration-drill update-package
+.PHONY: help all build build-lite build-tui build-web build-native test vet vuln fmt fmt-check check-ascii check-locales check-i18n check-docs check-fixtures check-permissions test-integration publish-help publish-help-apply dev docker shadow clean e2e-v2 tui-pty-smoke migration-drill update-package
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -67,6 +67,9 @@ build-native: ## 构建当前平台的 CLI/necad 调试二进制到 dist/
 
 test: ## 运行全部 Go 测试（-race 竞态检测）
 	$(GO) test -race ./...
+
+test-integration: ## 运行需要 openssl 的集成测试
+	$(GO) test -tags integration ./internal/platform/ss -run TestRealOpenSSL -count=1
 
 vet: ## go vet 静态检查
 	$(GO) vet ./...

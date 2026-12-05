@@ -29,11 +29,13 @@
 
 ### 2.1 全局配置
 
+`audit.file` 为空时默认**不保存审计**；配置后每条事件立即追加，不会批量缓冲。`maxAgeDays`/`maxTotalBytes` 用于在打开或轮转时清理旧轮转文件。
+
 ~~~json
 {
   "schemaVersion": 1,
   "storePath": "/var/lib/neca/neca.db",
-  "audit": { "file": "/var/log/neca/audit.jsonl", "maxBytes": 10485760, "keep": 5 },
+  "audit": { "file": "/var/log/neca/audit.jsonl", "maxBytes": 10485760, "keep": 5, "maxAgeDays": 30, "maxTotalBytes": 1073741824 },
   "language": "zh-CN"
 }
 ~~~
@@ -164,6 +166,7 @@ neca <platform> <command> [flags]
 | `backup restore --file FILE --in-place --yes` | 原地恢复（先做恢复前快照） |
 | `logs` | 持续输出人类可读审计日志 |
 | `logs convert` | 一次性转换审计 JSONL |
+| `logs export` | 原子导出人类可读 `.log` |
 
 通用开关：`--config-dir`、`--lang`、`--json`。
 
@@ -285,6 +288,7 @@ neca logs --level WARN             # 只看 WARN/ERROR
 neca logs --since 2026-12-01T00:00:00Z
 neca logs convert --file audit.jsonl
 cat audit.jsonl | neca logs convert --file -
+neca logs export --file audit.jsonl --out audit.log
 ~~~
 
 - 默认读取配置中的 `audit.file`；`--file` 可覆盖；`logs convert --file -` 从 stdin 读取。
@@ -292,6 +296,9 @@ cat audit.jsonl | neca logs convert --file -
 - 级别由 `outcome` 派生：`success -> [INFO]`、`denied -> [WARN]`、`failure -> [ERROR]`、缺失 -> `[WARN]`。
 - `--color auto|always|never`，默认自动判断 TTY；`NO_COLOR` 生效。
 - 非法 JSONL 行跳过并写入 stderr；不会中断转换。
+- `logs export` 要求 `--out` 以 `.log` 结尾；默认文本、无颜色、0600、原子写入；已存在时拒绝，`--force` 覆盖；不能与源审计文件相同。
+- 审计保留：`keep` 轮转数量、`maxAgeDays` 天数、`maxTotalBytes` 总量；在打开审计文件或轮转时清理，当前活动文件永不删除。
+- `logs export` 不会自动定时执行；需要定期 `.log` 时由 cron/systemd 调用。
 - CLI 错误仍使用 `[ERR]`，不改为 `[ERROR]`；`[ERROR]` 仅用于审计日志展示。
 
 ## 4. 安全与限制

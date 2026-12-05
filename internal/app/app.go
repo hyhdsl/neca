@@ -37,6 +37,7 @@ type App struct {
 
 // Open 加载配置、打开 SQLite 与审计，并构造已配置的平台驱动。
 func Open(dir string) (*App, error) {
+	dir = config.ResolveDir(dir)
 	set, err := config.LoadSet(dir)
 	if err != nil {
 		return nil, err

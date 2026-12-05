@@ -53,10 +53,11 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
+	command := Redact(e.Command)
 	if e.Stderr != "" {
-		return e.Code + ": " + e.Command + ": " + e.Stderr
+		return e.Code + ": " + command + ": " + Redact(e.Stderr)
 	}
-	return e.Code + ": " + e.Command
+	return e.Code + ": " + command
 }
 
 // Run 执行命令；失败时仍返回已捕获的结果。

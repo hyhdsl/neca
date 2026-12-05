@@ -14,6 +14,7 @@ import (
 
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/lockfile"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/runner"
 )
@@ -24,6 +25,11 @@ func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platfor
 	if name == "" {
 		return nil, fmt.Errorf("ss.issue: name 为空")
 	}
+	lock, lockErr := d.lock()
+	if lockErr != nil {
+		return nil, fmt.Errorf("ss.issue lock: %w", lockErr)
+	}
+	defer lock.Close()
 	if req.Server {
 		return d.issueServer(ctx, req)
 	}
@@ -81,6 +87,11 @@ func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platfor
 
 // Revoke 吊销证书、重建 CRL、部署并重载。
 func (d *Driver) Revoke(ctx context.Context, ref platform.CredentialRef, reason string) error {
+	lock, err := d.lock()
+	if err != nil {
+		return fmt.Errorf("ss.revoke lock: %w", err)
+	}
+	defer lock.Close()
 	caConf, err := d.requiredPath("caConf")
 	if err != nil {
 		return err
@@ -100,7 +111,7 @@ func (d *Driver) Revoke(ctx context.Context, ref platform.CredentialRef, reason 
 	if _, err := d.run.Run(ctx, runner.Command{Argv: args}); err != nil {
 		return fmt.Errorf("ss.revoke: %w", err)
 	}
-	if _, err := d.GenCRL(ctx); err != nil {
+	if _, err := d.genCRL(ctx); err != nil {
 		return err
 	}
 	return d.Reload(ctx)
@@ -108,6 +119,15 @@ func (d *Driver) Revoke(ctx context.Context, ref platform.CredentialRef, reason 
 
 // GenCRL 生成并部署 CRL。
 func (d *Driver) GenCRL(ctx context.Context) (string, error) {
+	lock, err := d.lock()
+	if err != nil {
+		return "", fmt.Errorf("ss.gencrl lock: %w", err)
+	}
+	defer lock.Close()
+	return d.genCRL(ctx)
+}
+
+func (d *Driver) genCRL(ctx context.Context) (string, error) {
 	caConf, err := d.requiredPath("caConf")
 	if err != nil {
 		return "", err
@@ -197,6 +217,19 @@ func readCert(path string) (string, time.Time, error) {
 		return "", time.Time{}, fmt.Errorf("ss.cert: %w", err)
 	}
 	return strings.ToUpper(cert.SerialNumber.Text(16)), cert.NotAfter, nil
+}
+
+func (d *Driver) lock() (*lockfile.Lock, error) {
+	path := d.cfg.Paths["indexFile"]
+	if path == "" {
+		path = filepath.Join(d.cfg.Paths["clientsDir"], ".neca.lock")
+	} else {
+		path += ".neca.lock"
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("ss.lock: %w", err)
+	}
+	return lockfile.Acquire(path)
 }
 
 func copyFile(src, dst string) error {

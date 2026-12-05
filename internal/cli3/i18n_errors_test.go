@@ -99,6 +99,33 @@ func TestEnglishErrorMatrix(t *testing.T) {
 	}
 }
 
+func TestJSONUsageAndParse(t *testing.T) {
+	dir := setup(t)
+	cases := [][]string{
+		{"ss", "issue", "--json"},
+		{"ss", "list", "--json", "--bogus"},
+	}
+	for _, args := range cases {
+		full := append([]string{"--lang", "en-US", "--config-dir", dir}, args...)
+		var out, errOut bytes.Buffer
+		if code := Run(full, strings.NewReader(""), &out, &errOut); code != 2 {
+			t.Fatalf("%v: code=%d err=%q", args, code, errOut.String())
+		}
+		var env struct {
+			OK    bool `json:"ok"`
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(errOut.Bytes(), &env); err != nil {
+			t.Fatalf("%v: invalid json: %v %q", args, err, errOut.String())
+		}
+		if env.OK || env.Error.Code != "cli.usage" {
+			t.Fatalf("%v: envelope = %+v", args, env)
+		}
+	}
+}
+
 func TestImportUsage(t *testing.T) {
 	dir := setup(t)
 	var out, errOut bytes.Buffer

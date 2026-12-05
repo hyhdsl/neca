@@ -20,12 +20,13 @@ const (
 
 // Entry 是 index.txt 的一行。
 type Entry struct {
-	CN        string
-	Serial    string
-	Subject   string
-	Status    Status
-	NotAfter  time.Time
-	RevokedAt time.Time
+	CN            string
+	Serial        string
+	Subject       string
+	Status        Status
+	NotAfter      time.Time
+	RevokedAt     time.Time
+	RevokedReason string
 }
 
 var reCN = regexp.MustCompile("(?:^|/)CN=([^/]+)")
@@ -60,7 +61,12 @@ func Parse(data []byte) ([]Entry, error) {
 		}
 		entry.NotAfter = expiry
 		if fields[2] != "" {
-			revoked, err := parseTime(fields[2])
+			revokedRaw := fields[2]
+			if idx := strings.Index(revokedRaw, ","); idx >= 0 {
+				entry.RevokedReason = revokedRaw[idx+1:]
+				revokedRaw = revokedRaw[:idx]
+			}
+			revoked, err := parseTime(revokedRaw)
 			if err != nil {
 				return nil, fmt.Errorf("indexfile.parse: 第 %d 行吊销时间: %w", i+1, err)
 			}

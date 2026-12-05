@@ -8,7 +8,7 @@ import (
 
 func TestParse(t *testing.T) {
 	data := []byte("V\t300102120000Z\t\t01\tunknown\t/CN=alice\n" +
-		"R\t290101000000Z\t250101000000Z\t02\tunknown\t/CN=bob\n" +
+		"R\t290101000000Z\t250101000000Z,keyCompromise\t02\tunknown\t/CN=bob\n" +
 		"E\t240101000000Z\t\t03\tunknown\t/CN=carol\n")
 	entries, err := Parse(data)
 	if err != nil {
@@ -24,7 +24,7 @@ func TestParse(t *testing.T) {
 	if !entries[0].NotAfter.Equal(want) {
 		t.Fatalf("notAfter = %v, want %v", entries[0].NotAfter, want)
 	}
-	if entries[1].Status != StatusRevoked || entries[1].RevokedAt.IsZero() {
+	if entries[1].Status != StatusRevoked || entries[1].RevokedAt.IsZero() || entries[1].RevokedReason != "keyCompromise" {
 		t.Fatalf("entry1 = %+v", entries[1])
 	}
 	if entries[2].Status != StatusExpired {

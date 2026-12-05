@@ -126,6 +126,14 @@ func (a *App) PrepareCARotation(ctx context.Context, platformName, newDir string
 	if err := a.store.SaveCAGeneration(ctx, newGen); err != nil {
 		return nil, err
 	}
+	backfilled, err := a.store.BackfillCAFingerprint(ctx, platformName, oldCA.Fingerprint)
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.backfill_failed", nil, err)
+	}
+	if backfilled > 0 {
+		a.log("ca.rotate.backfill", audit.OutcomeSuccess, platformName, "",
+			map[string]string{"count": fmt.Sprint(backfilled), "ca": oldCA.Fingerprint})
+	}
 	a.log("ca.rotate.prepare", audit.OutcomeSuccess, platformName, "",
 		map[string]string{"old": oldCA.Fingerprint, "new": newCA.Fingerprint})
 	all, err := a.store.ListCAGenerations(ctx, platformName)
@@ -311,6 +319,9 @@ func (a *App) ActivateCAGeneration(ctx context.Context, platformName string, gen
 	if _, err := x509.ParseRevocationList(block.Bytes); err != nil {
 		return nil, i18n.WrapError("app.ca_rotate.crl_invalid", []any{generation}, err)
 	}
+	if err := a.syncCRLPath(ctx, platformName, gen.CRLFile); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.crl_sync_failed", nil, err)
+	}
 	if err := a.store.ActivateCAGeneration(ctx, platformName, generation, time.Now().UTC()); err != nil {
 		return nil, i18n.WrapError("app.ca_rotate.activate_failed", nil, err)
 	}
@@ -343,13 +354,23 @@ func (a *App) RetireCAGeneration(ctx context.Context, platformName string, gener
 		return nil, i18n.WrapError("app.ca_rotate.retire_failed", nil, err)
 	}
 	active := 0
+	unassigned := 0
 	for _, cred := range creds {
-		if cred.CAFingerprint == gen.Fingerprint && cred.Status == credential.StatusActive {
+		if cred.Status != credential.StatusActive || cred.Profile == "imported" {
+			continue
+		}
+		switch {
+		case cred.CAFingerprint == "":
+			unassigned++
+		case cred.CAFingerprint == gen.Fingerprint:
 			active++
 		}
 	}
 	if active > 0 {
 		return nil, i18n.NewError("app.ca_rotate.retire_active_credentials", generation, active)
+	}
+	if unassigned > 0 {
+		return nil, i18n.NewError("app.ca_rotate.retire_unassigned_credentials", generation, unassigned)
 	}
 	if err := a.store.RetireCAGeneration(ctx, platformName, generation, time.Now().UTC()); err != nil {
 		return nil, i18n.WrapError("app.ca_rotate.retire_failed", nil, err)

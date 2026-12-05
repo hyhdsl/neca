@@ -2,7 +2,7 @@
 
 > 本文面向第一次部署 neca 的管理员。命令按“一步一个小段”组织，每一步都说明目的、应看到的结果和失败检查点。
 >
-> 本文的流程已在 Debian 12 + neca v3.1.0 Release 上验证；示例使用 test1、test2、test3。示例路径和域名是占位符，必须替换成自己的环境。
+> 本文的流程已在 Debian 12 + neca v3.1.1 Release 上验证；示例使用 test1、test2、test3。示例路径和域名是占位符，必须替换成自己的环境。
 
 ## 阅读方式
 
@@ -10,7 +10,7 @@
 - 只选择实际使用的平台：strongSwan、OpenVPN 或 WireGuard。
 - 每个平台先看完整流程，再逐条执行命令；不要一次复制整页。
 - 最终配置 JSON 在每个平台章节末尾，可直接对照修改。
-- CA 轮换仍为 experimental；v3.1.0 存在 retire 指纹缺口，详见第 4 章，修复前不要直接退役旧 CA。
+- CA 轮换仍为 experimental；v3.1.0 曾存在 retire 指纹缺口；v3.1.1 已修复，但仍建议只在确认旧证书已迁移后退役旧 CA。
 
 ## 0. 通用准备
 
@@ -100,10 +100,10 @@ sqlite3 只用于手工检查数据库，不是 neca 运行依赖。
 
 ~~~bash
 cd /root
-curl -fLO https://github.com/hyhdsl/neca/releases/download/v3.1.0/neca-linux-amd64
-curl -fLO https://github.com/hyhdsl/neca/releases/download/v3.1.0/checksums.txt
-curl -fLO https://github.com/hyhdsl/neca/releases/download/v3.1.0/checksums.txt.asc
-curl -fLO https://github.com/hyhdsl/neca/releases/download/v3.1.0/neca-gpg-key.asc
+curl -fLO https://github.com/hyhdsl/neca/releases/download/v3.1.1/neca-linux-amd64
+curl -fLO https://github.com/hyhdsl/neca/releases/download/v3.1.1/checksums.txt
+curl -fLO https://github.com/hyhdsl/neca/releases/download/v3.1.1/checksums.txt.asc
+curl -fLO https://github.com/hyhdsl/neca/releases/download/v3.1.1/neca-gpg-key.asc
 ~~~
 
 **目的**：校验文件。checksums 校验下载是否完整，GPG 校验 checksums 是否由 neca 发布密钥签名。
@@ -133,7 +133,7 @@ neca --version
 **应看到**：
 
 ~~~text
-neca v3.1.0 ... linux/amd64
+neca v3.1.1 ... linux/amd64
 ~~~
 
 ### 0.5 写全局配置 neca.json
@@ -423,7 +423,7 @@ swanctl --list-conns
 
 ### 1.7 strongSwan CA 轮换
 
-> 轮换仍为 experimental。v3.1.0 有 retire 指纹缺口，本文只做到 activate；不要直接 retire 旧代。
+> 轮换仍为 experimental。v3.1.0 曾有 retire 指纹缺口；v3.1.1 已修复，但仍建议只在确认旧证书已迁移后退役旧 CA。
 
 **目的**：创建第二代 CA，先分发信任，再切换默认签发。
 
@@ -917,7 +917,7 @@ wg show
 
 ## 4. CA 轮换的通用风险
 
-### 4.1 v3.1.0 retire 指纹缺口
+### 4.1 v3.1.0 曾存在的 retire 指纹缺口（v3.1.1 已修复）
 
 实测发现：在 CA 代登记前签发的旧凭据，ca_fingerprint 为空。即使旧代仍有 active 凭据，rotate retire 也可能成功。
 
@@ -985,7 +985,7 @@ neca backup verify --file /var/backups/neca/neca-lab-full.tar.gz
 
 ## 7. 本文验证范围
 
-- 已在 Debian 12 测试 VM 使用 neca v3.1.0 Release 完成；
+- 已在 Debian 12 测试 VM 使用 neca v3.1.1 Release 完成；
 - strongSwan/OpenVPN/WireGuard 均已启动并加载配置/证书；
 - 未进行真实 IKE、OpenVPN 客户端和 WireGuard 握手；
 - 示例中的 test1/test2/test3 是测试用户，生产请使用自己的命名规范。

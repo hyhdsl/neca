@@ -80,11 +80,11 @@ func (d *Driver) issueServer(ctx context.Context, req platform.IssueRequest) (*p
 	}
 	_ = extFile.Close()
 	_ = os.Chmod(extPath, 0o600)
-	signCmd := runner.Command{Argv: []string{
+	signCmd := runner.Command{Argv: append([]string{
 		"openssl", "ca", "-config", caConf, "-batch", "-notext",
 		"-in", csrPath, "-out", crtPath, "-days", fmt.Sprintf("%d", days),
 		"-extfile", extPath, "-extensions", "neca_server",
-	}}
+	}, d.passinArgs()...)}
 	_, signErr := d.run.Run(ctx, signCmd)
 	_ = os.Remove(extPath)
 	if signErr != nil {

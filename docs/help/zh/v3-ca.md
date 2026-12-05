@@ -21,20 +21,28 @@
 | `crlFile` | 当前 CRL |
 | `trustBundleFile` | 轮换服务端 CA bundle 部署目标 |
 | `trustCRLDir` | 轮换各代 CRL 部署目录 |
+| `caPassphraseFile` | CA 私钥口令文件路径（可选，0600） |
 | `clientCABundleFile` | OpenVPN 客户端 .ovpn 使用的 CA bundle（可选） |
 
 未配置 trust 路径时 `ca rotate deploy` 会拒绝执行。
 
+新 CA 推荐放在 `/var/lib/neca/pki/<platform>/gen-<N>`（0700），现有 CA 不自动迁移；平台只需 CA 证书/CRL，不需要 CA 私钥。
+
 ## 3. 创建与校验
 
 ~~~bash
-neca ca create --out /srv/ca --cn "Example CA" --days 3650 --key-bits 4096 --yes
-neca ca verify --dir /srv/ca
+neca ca create --out /var/lib/neca/pki/ss/gen-1 --cn "Example CA" --days 3650 --key-bits 4096 --yes
+neca ca verify --dir /var/lib/neca/pki/ss/gen-1
+
+# 可选：加密私钥（口令文件 0600，不写入配置/审计）
+neca ca create --out /var/lib/neca/pki/ss/gen-2 --cn "New CA" --passphrase-file /secure/ca-pass.txt --yes
 ~~~
 
 - 离线生成；拒绝非空目录；
 - 创建后不自动 adopt；
-- `--dry-run` 只打印计划。
+- `--dry-run` 只打印计划；
+- `--passphrase-file` 使用 AES-256 加密私钥；后续平台配置指向同一口令文件 `paths.caPassphraseFile`，所有签发/吊销/CRL 通过 `-passin file:` 读取；
+- 口令文件建议 0600，不进入备份/审计/客户端制品。
 
 ## 4. 采用、状态与备份
 

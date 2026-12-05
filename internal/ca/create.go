@@ -28,6 +28,7 @@ type CreateRequest struct {
 	DryRun       bool
 	Yes          bool
 	AllowNonRoot bool
+	Passphrase   []byte
 }
 
 // CreateResult 是 CA 创建/校验结果。
@@ -39,6 +40,14 @@ type CreateResult struct {
 	NotBefore   time.Time
 	NotAfter    time.Time
 	DryRun      bool
+}
+
+// DefaultRoot 是新 CA 的推荐私有根目录；现有 CA 不自动迁移。
+const DefaultRoot = "/var/lib/neca/pki"
+
+// GenerationDir 返回新 CA 的推荐代目录。
+func GenerationDir(platform string, generation int) string {
+	return filepath.Join(DefaultRoot, platform, fmt.Sprintf("gen-%d", generation))
 }
 
 // PathsForDir 返回标准 CA 目录布局。
@@ -148,7 +157,14 @@ func Create(req CreateRequest) (res *CreateResult, err error) {
 	if err != nil {
 		return nil, err
 	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	keyBlock := &pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}
+	if len(req.Passphrase) > 0 {
+		keyBlock, err = x509.EncryptPEMBlock(rand.Reader, keyBlock.Type, keyBlock.Bytes, req.Passphrase, x509.PEMCipherAES256)
+		if err != nil {
+			return nil, err
+		}
+	}
+	keyPEM := pem.EncodeToMemory(keyBlock)
 	if err := writeFile(filepath.Join(dir, "ca.key"), keyPEM, 0o600); err != nil {
 		return nil, err
 	}

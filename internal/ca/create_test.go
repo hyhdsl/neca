@@ -46,6 +46,36 @@ func TestCreateAndVerify(t *testing.T) {
 	}
 }
 
+func TestCreateWithPassphrase(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ca")
+	pass := []byte("correct horse battery staple")
+	res, err := Create(CreateRequest{Dir: dir, CommonName: "Encrypted CA", Days: 2, KeyBits: 2048, Yes: true, AllowNonRoot: true, Passphrase: pass})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(res.Paths.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || !x509.IsEncryptedPEMBlock(block) {
+		t.Fatalf("key is not encrypted")
+	}
+	der, err := x509.DecryptPEMBlock(block, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x509.ParsePKCS8PrivateKey(der); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x509.DecryptPEMBlock(block, []byte("wrong")); err == nil {
+		t.Fatal("wrong passphrase decrypted key")
+	}
+	if _, err := Verify(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCreateRefusesNonEmpty(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "x"), []byte("x"), 0o600); err != nil {

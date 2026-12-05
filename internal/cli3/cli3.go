@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -175,7 +176,7 @@ func validateFlags(rest []string, opt options) error {
 		}
 		switch rest[1] {
 		case "create":
-			add("out", "cn", "days", "key-bits", "dry-run", "yes")
+			add("out", "cn", "days", "key-bits", "dry-run", "yes", "passphrase-file")
 		case "verify":
 			add("dir")
 		case "restore", "rotate":
@@ -521,6 +522,25 @@ func dispatchCARotate(a *app.App, platformName string, args []string, opt option
 	}
 }
 
+func readPassphraseFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, i18n.WrapError("ca.create.passphrase_read", nil, err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return nil, i18n.NewError("ca.create.passphrase_permissions", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, i18n.WrapError("ca.create.passphrase_read", nil, err)
+	}
+	data = []byte(strings.TrimRight(string(data), "\r\n"))
+	if len(data) == 0 {
+		return nil, i18n.NewError("ca.create.passphrase_empty")
+	}
+	return data, nil
+}
+
 func dispatchCA(a *app.App, args []string, stdout, stderr io.Writer) int {
 	pos, opt, err := parse(args)
 	if err != nil {
@@ -532,9 +552,16 @@ func dispatchCA(a *app.App, args []string, stdout, stderr io.Writer) int {
 		if opt.out == "" {
 			return usage(stderr, i18n.T("cli3.usage.ca_create"), opt.json)
 		}
+		var passphrase []byte
+		if opt.passphraseFile != "" {
+			passphrase, err = readPassphraseFile(opt.passphraseFile)
+			if err != nil {
+				return fail(stderr, err, opt.json)
+			}
+		}
 		res, err := a.CreateCA(ctx, ca.CreateRequest{
 			Dir: opt.out, CommonName: opt.cn, Days: opt.days, KeyBits: opt.keyBits,
-			DryRun: opt.dryRun, Yes: opt.yes,
+			DryRun: opt.dryRun, Yes: opt.yes, Passphrase: passphrase,
 		})
 		if err != nil {
 			return fail(stderr, err, opt.json)
@@ -908,38 +935,39 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 }
 
 type options struct {
-	json         bool
-	profile      string
-	days         int
-	reason       string
-	server       bool
-	sync         bool
-	dir          string
-	out          string
-	file         string
-	inPlace      bool
-	yes          bool
-	dryRun       bool
-	certFile     string
-	cn           string
-	keyBits      int
-	keyFile      string
-	p12File      string
-	passwordFile string
-	name         string
-	allowExpired bool
-	newDir       string
-	generation   int
-	caGeneration int
-	noReload     bool
-	follow       bool
-	fromStart    bool
-	tail         int
-	force        bool
-	level        string
-	since        string
-	color        string
-	seen         map[string]bool
+	json           bool
+	profile        string
+	days           int
+	reason         string
+	server         bool
+	sync           bool
+	dir            string
+	out            string
+	file           string
+	inPlace        bool
+	yes            bool
+	dryRun         bool
+	certFile       string
+	cn             string
+	keyBits        int
+	keyFile        string
+	p12File        string
+	passwordFile   string
+	name           string
+	allowExpired   bool
+	passphraseFile string
+	newDir         string
+	generation     int
+	caGeneration   int
+	noReload       bool
+	follow         bool
+	fromStart      bool
+	tail           int
+	force          bool
+	level          string
+	since          string
+	color          string
+	seen           map[string]bool
 }
 
 func parse(args []string) ([]string, options, error) {
@@ -974,6 +1002,12 @@ func parse(args []string) ([]string, options, error) {
 			opt.noReload = true
 		case "--allow-expired":
 			opt.allowExpired = true
+		case "--passphrase-file":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--passphrase-file")
+			}
+			opt.passphraseFile = args[i+1]
+			i++
 		case "--new-dir":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--new-dir")

@@ -165,6 +165,13 @@ neca <platform> <command> [flags]
 
 通用开关：`--config-dir`、`--lang`、`--json`。
 
+### 3.0 平台边界
+
+- 平台只来自命令路径：`neca ss|op|wg ...`；不存在 `--platform`。
+- 顶层 `ca` 仅 `create`/`verify`；`ca restore`/`ca rotate` 必须在平台路径下。
+- 双 CA 签发使用 `issue --ca-generation N`，不再有 `ca rotate issue`。
+- 命令级 flag 严格校验：不适用于该命令的参数会直接报错，不静默忽略。
+
 ### 3.1 CA
 
 ~~~bash

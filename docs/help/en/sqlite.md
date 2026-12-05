@@ -1,6 +1,6 @@
 # SQLite Storage
 
-> This page documents neca's SQLite metadata file, tables and fields, and safe inspection/backup practices. Read [Installation](install.md) and [Backup and Restore](backup.md) first if needed.
+> This page documents neca's SQLite metadata file, tables and fields, and safe inspection/backup practices. Read [Installation (Chinese)](/zh/install.md) and [Backup and Restore (Chinese)](/zh/backup.md) first if needed.
 
 ## 1. What It Stores
 
@@ -265,7 +265,7 @@ A database upgraded from older releases may retain earlier tables or fields. Use
 
 ## 5. Safe Inspection
 
-After optionally installing sqlite3 (see [Installation](install.md)), use read-only queries:
+After optionally installing sqlite3 (see [Installation (Chinese)](/zh/install.md)), use read-only queries:
 
 ~~~bash
 sqlite3 /var/lib/neca/neca.db '.tables'

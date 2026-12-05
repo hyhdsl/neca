@@ -136,6 +136,9 @@ func (l *FileLogger) cleanupLocked() {
 func (l *FileLogger) Log(event Event) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.file == nil {
+		return fmt.Errorf("audit.closed")
+	}
 	data, err := prepare(&event)
 	if err != nil {
 		return err

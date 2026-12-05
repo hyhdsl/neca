@@ -173,6 +173,14 @@ func (a *App) AdoptCA(ctx context.Context, platformName string) (*ca.CA, error) 
 		a.log("ca.adopt", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
 		return nil, err
 	}
+	if err := a.store.SaveCA(ctx, store.CA{
+		Platform: platformName, CertPath: cfg.Paths["caCert"], KeyPath: cfg.Paths["caKey"],
+		Subject: adopted.Subject, Fingerprint: adopted.Fingerprint, NotBefore: adopted.NotBefore,
+		NotAfter: adopted.NotAfter, AdoptedAt: time.Now().UTC(),
+	}); err != nil {
+		a.log("ca.adopt", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
+		return nil, err
+	}
 	a.log("ca.adopt", audit.OutcomeSuccess, platformName, "", map[string]string{"subject": adopted.Subject})
 	return adopted, nil
 }

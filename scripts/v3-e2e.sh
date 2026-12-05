@@ -83,6 +83,9 @@ chmod 600 neca.json ss.json op.json wg.json status.log conns.txt pools.txt
 
 echo "== ca adopt =="
 NECA_CONFIG_DIR="$ROOT" $BIN ss ca adopt
+$BIN --config-dir "$ROOT" ss ca status
+$BIN --config-dir "$ROOT" ss ca backup --dir "$ROOT/backup"
+test -f "$ROOT"/backup/*/manifest.json
 
 echo "== ss list (empty) =="
 $BIN --config-dir "$ROOT" ss list
@@ -155,6 +158,7 @@ print("credentials:", con.execute("select name,status from credentials order by 
 print("artifacts:", con.execute("select type from artifacts order by type").fetchall())
 print("events:", con.execute("select count(*) from reload_events").fetchone()[0])
 print("wg_peers:", con.execute("select name,status,allowed_ip from wg_peers").fetchall())
+print("ca_authorities:", con.execute("select platform,subject from ca_authorities").fetchall())
 PY
 echo "audit-lines: $(wc -l < "$ROOT/audit.jsonl")"
 echo "PASS"

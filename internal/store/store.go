@@ -84,6 +84,17 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("store.migrate: %w", err)
 		}
 	}
+	if version < 3 {
+		for _, stmt := range schemaV3 {
+			if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("store.migrate: %w", err)
+			}
+		}
+		if _, err := s.db.ExecContext(ctx,
+			`INSERT INTO schema_migrations(version, applied_at) VALUES(3, ?)`, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			return fmt.Errorf("store.migrate: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -168,6 +179,19 @@ var schemaV1 = []string{
 		at TEXT NOT NULL,
 		ok INTEGER NOT NULL,
 		detail TEXT
+	)`,
+}
+
+var schemaV3 = []string{
+	`CREATE TABLE IF NOT EXISTS ca_authorities (
+		platform TEXT PRIMARY KEY,
+		cert_path TEXT NOT NULL,
+		key_path TEXT NOT NULL,
+		subject TEXT NOT NULL,
+		fingerprint TEXT NOT NULL,
+		not_before TEXT,
+		not_after TEXT,
+		adopted_at TEXT NOT NULL
 	)`,
 }
 

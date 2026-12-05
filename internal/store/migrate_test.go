@@ -29,11 +29,13 @@ func TestMigrateV1ToV2(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 {
+	if version != 3 {
 		t.Fatalf("version = %d", version)
 	}
-	var name string
-	if err := s.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name='wg_peers'`).Scan(&name); err != nil {
-		t.Fatalf("wg_peers missing: %v", err)
+	for _, table := range []string{"wg_peers", "ca_authorities"} {
+		var name string
+		if err := s.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
+			t.Fatalf("%s missing: %v", table, err)
+		}
 	}
 }

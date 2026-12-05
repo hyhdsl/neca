@@ -1,0 +1,49 @@
+# 本文件在稳定版发布后，将同版本的 preview/rc Release 转为 draft：
+# 保留 tag 与资产，但从 Releases 页面隐藏（draft 仅对有推送权限者可见）。
+name: 归档预览资产 / Archive preview assets
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preview-archive-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    name: 隐藏预览 Release / hide preview releases
+    if: ${{ !contains(github.event.release.tag_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 隐藏同版本预览 Release / Hide same-version preview releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          STABLE: ${{ github.event.release.tag_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$STABLE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "not a stable release: $STABLE" >&2
+            exit 1
+          fi
+          tags="$(gh release list --repo "$REPO" --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft == false) | .tagName')"
+          found=0
+          while IFS= read -r tag; do
+            case "$tag" in
+              "$STABLE-preview."*|"$STABLE-rc."*)
+                id="$(gh api "repos/$REPO/releases/tags/$tag" --jq .id)"
+                gh api -X PATCH "repos/$REPO/releases/$id" -F draft=true >/dev/null
+                echo "Archived $tag as draft (tag and assets retained)" >> "$GITHUB_STEP_SUMMARY"
+                found=1
+                ;;
+            esac
+          done <<< "$tags"
+          if [[ "$found" -eq 0 ]]; then
+            echo "No preview/rc releases for $STABLE" >> "$GITHUB_STEP_SUMMARY"
+          fi

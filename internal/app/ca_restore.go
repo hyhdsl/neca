@@ -10,6 +10,7 @@ import (
 
 	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/ca"
+	"github.com/hyhdsl/neca/internal/i18n"
 )
 
 var caRestoreNames = map[string]string{
@@ -38,7 +39,7 @@ func (a *App) RestoreCA(ctx context.Context, archive, platform, out string, dryR
 	}()
 	_ = ctx
 	if platform == "" || strings.ContainsAny(platform, "/\\") {
-		return nil, fmt.Errorf("app.ca_restore: 平台名不合法")
+		return nil, i18n.NewError("app.ca_restore.platform_invalid")
 	}
 	manifest, files, err := readBackup(archive)
 	if err != nil {
@@ -54,28 +55,28 @@ func (a *App) RestoreCA(ctx context.Context, archive, platform, out string, dryR
 			if key == "crlFile" {
 				continue
 			}
-			return nil, fmt.Errorf("app.ca_restore: 备份缺少 pki/%s/%s", platform, key)
+			return nil, i18n.NewError("app.ca_restore.missing_entry", platform, key)
 		}
 		payload[name] = data
 		res.Files[key] = filepath.Join(out, name)
 	}
 	for _, key := range required {
 		if _, ok := res.Files[key]; !ok {
-			return nil, fmt.Errorf("app.ca_restore: 备份缺少 %s", key)
+			return nil, i18n.NewError("app.ca_restore.missing_field", key)
 		}
 	}
 	if dryRun {
 		return res, nil
 	}
 	if out == "" {
-		return nil, fmt.Errorf("app.ca_restore: 需要 --out")
+		return nil, i18n.NewError("app.ca_restore.out_required")
 	}
 	abs, err := filepath.Abs(out)
 	if err != nil {
 		return nil, err
 	}
 	if entries, err := os.ReadDir(abs); err == nil && len(entries) > 0 {
-		return nil, fmt.Errorf("app.ca_restore: 输出目录非空: %s", abs)
+		return nil, i18n.NewError("app.ca_restore.out_not_empty", abs)
 	}
 	if err := os.MkdirAll(abs, 0o700); err != nil {
 		return nil, fmt.Errorf("app.ca_restore: %w", err)
@@ -94,7 +95,7 @@ func (a *App) RestoreCA(ctx context.Context, archive, platform, out string, dryR
 	}
 	verified, err := ca.Verify(abs)
 	if err != nil {
-		return nil, fmt.Errorf("app.ca_restore: 校验失败: %w", err)
+		return nil, i18n.WrapError("app.ca_restore.verify_failed", nil, err)
 	}
 	result.Subject = verified.Subject
 	result.Fingerprint = verified.Fingerprint

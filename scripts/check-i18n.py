@@ -15,6 +15,8 @@ LOCALE_DIRS = [
 REFERENCE = "zh-CN.json"
 FORMAT_RE = re.compile(r"%(?:\[(\d+)\])?([+#0\- ]*)(\d+)?(?:\.(\d+))?([A-Za-z%])")
 HAN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+CALL_RE = re.compile(r'i18n\.(T|NewError|WrapError)\("([^"]+)"')
+
 
 
 def load_catalog(path: Path) -> dict[str, str]:
@@ -39,6 +41,20 @@ def placeholders(value: str) -> Counter[str]:
     return result
 
 
+def source_keys() -> set[str]:
+    keys: set[str] = set()
+    for path in (ROOT / "internal").rglob("*.go"):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for match in CALL_RE.finditer(text):
+            kind, key = match.group(1), match.group(2)
+            keys.add("error." + key if kind in {"NewError", "WrapError"} else key)
+    keys.add("error.coded")
+    return keys
+
+
 def check_catalog_set(directory: Path) -> list[str]:
     errors: list[str] = []
     reference_path = directory / REFERENCE
@@ -56,6 +72,14 @@ def check_catalog_set(directory: Path) -> list[str]:
         return [f"{directory}: 没有可校验的翻译文件（仅找到 {REFERENCE}）"]
 
     reference_keys = set(reference)
+    used = source_keys()
+    unused = sorted(k for k in reference_keys - used if not k.startswith("error."))
+    if unused:
+        errors.append(
+            f"{directory}: {len(unused)} 个 key 未被 Go 源码引用: "
+            + ", ".join(unused[:12])
+            + (" ..." if len(unused) > 12 else "")
+        )
     try:
         display = directory.relative_to(ROOT)
     except ValueError:

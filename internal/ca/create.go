@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/hyhdsl/neca/internal/i18n"
 )
 
 // CreateRequest 描述一次 CA 创建。
@@ -56,7 +58,7 @@ func PathsForDir(dir string) Paths {
 // Create 生成离线 CA；不写数据库、不自动 adopt。
 func Create(req CreateRequest) (res *CreateResult, err error) {
 	if strings.TrimSpace(req.CommonName) == "" {
-		return nil, fmt.Errorf("ca.create: CN 不能为空")
+		return nil, i18n.NewError("ca.create.cn_empty")
 	}
 	if req.Days <= 0 {
 		req.Days = 3650
@@ -65,10 +67,10 @@ func Create(req CreateRequest) (res *CreateResult, err error) {
 		req.KeyBits = 4096
 	}
 	if req.KeyBits < 2048 {
-		return nil, fmt.Errorf("ca.create: keyBits 至少 2048")
+		return nil, i18n.NewError("ca.create.key_bits")
 	}
 	if runtime.GOOS != "windows" && !req.AllowNonRoot && os.Geteuid() != 0 {
-		return nil, fmt.Errorf("ca.create: 需要 root")
+		return nil, i18n.NewError("ca.create.root_required")
 	}
 	dir, err := filepath.Abs(req.Dir)
 	if err != nil {
@@ -77,7 +79,7 @@ func Create(req CreateRequest) (res *CreateResult, err error) {
 	existed := false
 	if entries, err := os.ReadDir(dir); err == nil {
 		if len(entries) != 0 {
-			return nil, fmt.Errorf("ca.create: 目录非空: %s", dir)
+			return nil, i18n.NewError("ca.create.dir_not_empty", dir)
 		}
 		existed = true
 	} else if !os.IsNotExist(err) {
@@ -87,7 +89,7 @@ func Create(req CreateRequest) (res *CreateResult, err error) {
 		return &CreateResult{Dir: dir, Paths: PathsForDir(dir), Subject: "CN=" + req.CommonName, DryRun: true, NotAfter: time.Now().UTC().AddDate(0, 0, req.Days)}, nil
 	}
 	if !req.Yes {
-		return nil, fmt.Errorf("ca.create: 需要 --yes")
+		return nil, i18n.NewError("ca.create.yes_required")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -192,7 +194,7 @@ extendedKeyUsage = clientAuth
 	}
 	adopted, err := Adopt(PathsForDir(dir))
 	if err != nil {
-		return nil, fmt.Errorf("ca.create: 生成后校验失败: %w", err)
+		return nil, i18n.WrapError("ca.create.verify_failed", nil, err)
 	}
 	_ = os.Chmod(dir, 0o700)
 	return &CreateResult{

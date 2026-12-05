@@ -495,6 +495,9 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		fmt.Fprintf(stdout, "REVOKED\t%s\n", pos[1])
 		return 0
 	case "import":
+		if (opt.certFile == "" || opt.keyFile == "") && opt.p12File == "" {
+			return usage(stderr, i18n.T("cli3.usage.import"))
+		}
 		res, err := a.Import(ctx, platformName, app.ImportRequest{
 			CertFile: opt.certFile, KeyFile: opt.keyFile, P12File: opt.p12File,
 			PasswordFile: opt.passwordFile, Name: opt.name, AllowExpired: opt.allowExpired, DryRun: opt.dryRun,
@@ -856,7 +859,7 @@ func emitJSON(w io.Writer, value any) int {
 }
 
 func fail(stderr io.Writer, err error) int {
-	fmt.Fprintf(stderr, "[ERR]  %v\n", err)
+	fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.Message(err))
 	return 4
 }
 

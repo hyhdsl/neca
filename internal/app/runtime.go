@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/hyhdsl/neca/internal/config"
+	"github.com/hyhdsl/neca/internal/i18n"
 	opdriver "github.com/hyhdsl/neca/internal/platform/op"
 	ssdriver "github.com/hyhdsl/neca/internal/platform/ss"
 	"github.com/hyhdsl/neca/internal/runner"
@@ -64,7 +65,7 @@ func (a *App) actionRunner(cfg *config.Config) runner.Runner {
 func (a *App) SyncClients(ctx context.Context, platformName string) (int, error) {
 	cfg := a.set.Platforms[config.Platform(platformName)]
 	if cfg == nil {
-		return 0, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return 0, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	if cfg.Platform != config.PlatformOP {
 		return 0, fmt.Errorf("app: 平台 %s 不支持客户端快照", platformName)
@@ -118,7 +119,7 @@ func (a *App) SyncPools(ctx context.Context, platformName string) (int, error) {
 func (a *App) syncSSState(ctx context.Context, platformName, actionName string) (int, error) {
 	cfg := a.set.Platforms[config.Platform(platformName)]
 	if cfg == nil {
-		return 0, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return 0, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	if cfg.Platform != config.PlatformSS {
 		return 0, fmt.Errorf("app: 平台 %s 不支持 %s 同步", platformName, actionName)

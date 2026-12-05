@@ -56,7 +56,7 @@ type RestoreResult struct {
 func (a *App) CreateBackup(ctx context.Context, out string) (string, error) {
 	if out == "" {
 		if a.set.Global.Backup.Dir == "" {
-			return "", fmt.Errorf("app.backup: 需要 --out 或全局 backup.dir")
+			return "", errf("backup_need_out_or_dir")
 		}
 		out = filepath.Join(a.set.Global.Backup.Dir, "neca-backup-"+time.Now().UTC().Format("20060102-150405")+".tar.gz")
 	}
@@ -64,7 +64,7 @@ func (a *App) CreateBackup(ctx context.Context, out string) (string, error) {
 		return "", fmt.Errorf("app.backup: %w", err)
 	}
 	if _, err := os.Stat(out); err == nil {
-		return "", fmt.Errorf("app.backup: %s 已存在", out)
+		return "", errf("backup_exists", out)
 	}
 	sources := a.backupSources()
 	storePath := ""
@@ -242,10 +242,10 @@ func readBackup(file string) (*fullBackupManifest, map[string][]byte, error) {
 			continue
 		}
 		if !safeArchiveName(hdr.Name) {
-			return nil, nil, fmt.Errorf("app.backup: 非法归档路径 %q", hdr.Name)
+			return nil, nil, errf("backup_invalid_archive", hdr.Name)
 		}
 		if _, exists := files[hdr.Name]; exists {
-			return nil, nil, fmt.Errorf("app.backup: 重复归档路径 %q", hdr.Name)
+			return nil, nil, errf("backup_duplicate_entry", hdr.Name)
 		}
 		data, err := io.ReadAll(tr)
 		if err != nil {
@@ -261,16 +261,16 @@ func readBackup(file string) (*fullBackupManifest, map[string][]byte, error) {
 		}
 	}
 	if manifest == nil {
-		return nil, nil, fmt.Errorf("app.backup: 缺少 manifest.json")
+		return nil, nil, errf("backup_missing_manifest")
 	}
 	for _, entry := range manifest.Files {
 		data, ok := files[entry.Name]
 		if !ok {
-			return nil, nil, fmt.Errorf("app.backup: 缺少 %s", entry.Name)
+			return nil, nil, errf("backup_missing_entry", entry.Name)
 		}
 		sum := sha256.Sum256(data)
 		if hex.EncodeToString(sum[:]) != entry.SHA256 {
-			return nil, nil, fmt.Errorf("app.backup: %s 校验失败", entry.Name)
+			return nil, nil, errf("backup_checksum_failed", entry.Name)
 		}
 	}
 	return manifest, files, nil
@@ -303,7 +303,7 @@ func (a *App) RestoreBackup(ctx context.Context, file, out string, inPlace, yes,
 	for _, entry := range manifest.Files {
 		if inPlace {
 			if entry.Source == "" || !filepath.IsAbs(entry.Source) {
-				return nil, fmt.Errorf("app.backup: %s 缺少可恢复的绝对源路径；请重新创建备份", entry.Name)
+				return nil, errf("backup_source_missing", entry.Name)
 			}
 			result.Targets[entry.Name] = entry.Source
 		} else {
@@ -316,7 +316,7 @@ func (a *App) RestoreBackup(ctx context.Context, file, out string, inPlace, yes,
 	if inPlace {
 		_ = ctx
 		if !yes {
-			return nil, fmt.Errorf("app.backup: in-place 恢复需要 --yes")
+			return nil, errf("backup_inplace_requires_yes")
 		}
 		backupDir := a.set.Global.Backup.Dir
 		if backupDir == "" {
@@ -362,10 +362,10 @@ func (a *App) RestoreBackup(ctx context.Context, file, out string, inPlace, yes,
 		return result, nil
 	}
 	if out == "" {
-		return nil, fmt.Errorf("app.backup: 需要 --out 或 --in-place")
+		return nil, errf("backup_need_out_or_inplace")
 	}
 	if entries, err := os.ReadDir(out); err == nil && len(entries) > 0 {
-		return nil, fmt.Errorf("app.backup: 输出目录非空: %s", out)
+		return nil, errf("backup_out_not_empty", out)
 	}
 	if err := os.MkdirAll(out, 0o700); err != nil {
 		return nil, fmt.Errorf("app.backup: %w", err)

@@ -14,6 +14,7 @@ import (
 
 	"github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/config"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/store"
 )
 
@@ -48,7 +49,7 @@ func caPaths(cfg *config.Config) ca.Paths {
 func (a *App) CAStatus(ctx context.Context, platformName string) (*CAInfo, error) {
 	cfg := a.set.Platforms[config.Platform(platformName)]
 	if cfg == nil {
-		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	adopted, err := ca.Adopt(caPaths(cfg))
 	if err != nil {
@@ -105,7 +106,7 @@ type backupManifest struct {
 func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, error) {
 	cfg := a.set.Platforms[config.Platform(platformName)]
 	if cfg == nil {
-		return "", fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return "", i18n.NewError("app.platform_not_configured", platformName)
 	}
 	if dir == "" {
 		dir = a.set.Global.Backup.Dir

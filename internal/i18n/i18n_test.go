@@ -47,8 +47,8 @@ func TestTranslateAndFallback(t *testing.T) {
 	if err := SetLanguage("en-US"); err != nil {
 		t.Fatal(err)
 	}
-	if got := T("app.usage"); got != "Usage:" {
-		t.Fatalf("T(app.usage) = %q", got)
+	if got := T("cli3.usage.ca_verify"); got != "Usage: ca verify --dir DIR" {
+		t.Fatalf("T(cli3.usage.ca_verify) = %q", got)
 	}
 	if got := T("missing.key"); got != "missing.key" {
 		t.Fatalf("missing key fallback = %q", got)
@@ -56,7 +56,7 @@ func TestTranslateAndFallback(t *testing.T) {
 	if err := SetLanguage("zh-CN"); err != nil {
 		t.Fatal(err)
 	}
-	if got := T("app.usage"); got != "用法：" {
-		t.Fatalf("T(app.usage) zh = %q", got)
+	if got := T("cli3.usage.ca_verify"); got != "用法: ca verify --dir DIR" {
+		t.Fatalf("T(cli3.usage.ca_verify) zh = %q", got)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/platform"
 	opdriver "github.com/hyhdsl/neca/internal/platform/op"
 	ssdriver "github.com/hyhdsl/neca/internal/platform/ss"
@@ -83,7 +84,7 @@ func buildDriver(cfg *config.Config) (platform.Driver, error) {
 	case config.PlatformWG:
 		return wgdriver.New(cfg)
 	default:
-		return nil, fmt.Errorf("app: 不支持的平台 %s", cfg.Platform)
+		return nil, errf("unsupported_platform", cfg.Platform)
 	}
 }
 
@@ -175,7 +176,7 @@ func (a *App) Driver(name string) (platform.Driver, bool) {
 func (a *App) List(ctx context.Context, platformName string) ([]credential.Credential, error) {
 	d, ok := a.drivers[platformName]
 	if !ok {
-		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	creds, err := d.List(ctx)
 	if err != nil {
@@ -218,14 +219,14 @@ func (a *App) Show(ctx context.Context, platformName, name string) (*credential.
 			return &creds[i], nil
 		}
 	}
-	return nil, fmt.Errorf("app: 凭据 %s 不存在", name)
+	return nil, i18n.NewError("app.credential_not_found", name)
 }
 
 // AdoptCA 校验并采用既有 CA，不复制私钥。
 func (a *App) AdoptCA(ctx context.Context, platformName string) (*ca.CA, error) {
 	cfg := a.set.Platforms[config.Platform(platformName)]
 	if cfg == nil {
-		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	crl := cfg.Paths["crlFile"]
 	if _, err := os.Stat(crl); err != nil {
@@ -256,7 +257,7 @@ func (a *App) AdoptCA(ctx context.Context, platformName string) (*ca.CA, error) 
 func (a *App) Issue(ctx context.Context, platformName string, req platform.IssueRequest) (*platform.IssueResult, error) {
 	d, ok := a.drivers[platformName]
 	if !ok {
-		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	return a.issueWithDriver(ctx, platformName, d, req, "", "cert.issue")
 }
@@ -292,11 +293,11 @@ func (a *App) issueWithDriver(ctx context.Context, platformName string, d platfo
 func (a *App) Renew(ctx context.Context, platformName, name string, req platform.IssueRequest) (*platform.IssueResult, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, fmt.Errorf("app.renew: name 为空")
+		return nil, errf("renew_name_empty")
 	}
 	old, oldErr := a.store.FindCredentialByName(ctx, platformName, name)
 	if oldErr == nil && old.Profile == "imported" {
-		return nil, fmt.Errorf("app.renew: 导入凭据 %s 不能续期", name)
+		return nil, errf("renew_imported", name)
 	}
 	req.Name = name + "-" + time.Now().UTC().Format("20060102-150405")
 	var res *platform.IssueResult
@@ -304,7 +305,7 @@ func (a *App) Renew(ctx context.Context, platformName, name string, req platform
 	if oldErr == nil && old.CAFingerprint != "" {
 		gen, gerr := a.store.FindCAGenerationByFingerprint(ctx, platformName, old.CAFingerprint)
 		if gerr != nil {
-			return nil, fmt.Errorf("app.renew: 旧证书 CA 代不存在: %w", gerr)
+			return nil, i18n.WrapError("app.renew_generation_missing", nil, gerr)
 		}
 		res, err = a.IssueCARotation(ctx, platformName, gen.Generation, req)
 	} else {
@@ -314,7 +315,7 @@ func (a *App) Renew(ctx context.Context, platformName, name string, req platform
 		return nil, err
 	}
 	if err := a.Revoke(ctx, platformName, platform.CredentialRef{Name: name}, "superseded"); err != nil {
-		return res, fmt.Errorf("app.renew: 新证书 %s 已签发，但旧证书吊销失败: %w", req.Name, err)
+		return res, i18n.WrapError("app.renew_revoke_failed", []any{req.Name}, err)
 	}
 	return res, nil
 }
@@ -323,11 +324,11 @@ func (a *App) Renew(ctx context.Context, platformName, name string, req platform
 func (a *App) Revoke(ctx context.Context, platformName string, ref platform.CredentialRef, reason string) error {
 	d, ok := a.drivers[platformName]
 	if !ok {
-		return fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return i18n.NewError("app.platform_not_configured", platformName)
 	}
 	c, err := a.store.FindCredentialByName(ctx, platformName, ref.Name)
 	if err == nil && c.Profile == "imported" {
-		return fmt.Errorf("app: 导入凭据 %s 不能通过 neca 吊销", ref.Name)
+		return errf("revoke_imported", ref.Name)
 	}
 	if err == nil && c.CAFingerprint != "" {
 		drv, gen, derr := a.driverForGeneration(ctx, platformName, c.CAFingerprint)
@@ -373,7 +374,7 @@ func (a *App) revokeWithDriver(ctx context.Context, platformName string, d platf
 func (a *App) Reload(ctx context.Context, platformName string) error {
 	d, ok := a.drivers[platformName]
 	if !ok {
-		return fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return i18n.NewError("app.platform_not_configured", platformName)
 	}
 	if err := d.Reload(ctx); err != nil {
 		a.log("reload", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
@@ -392,7 +393,7 @@ func (a *App) Reload(ctx context.Context, platformName string) error {
 func (a *App) Status(ctx context.Context, platformName string) (*platform.Status, error) {
 	d, ok := a.drivers[platformName]
 	if !ok {
-		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	return d.Status(ctx)
 }

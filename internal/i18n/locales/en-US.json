@@ -117,7 +117,7 @@
   "cli3.need_subcommand": "%s needs a subcommand; one-shot usage: neca %s <command>",
   "cli3.unknown_command": "Unknown command %s",
   "cli3.usage.show": "Usage: show <name>",
-  "cli3.usage.issue": "Usage: issue <name> [--profile client] [--server] [--days N]",
+  "cli3.usage.issue": "Usage: issue <name> [--profile client] [--server] [--days N] [--ca-generation N]",
   "cli3.usage.revoke": "Usage: revoke <name> [--reason R]",
   "cli3.usage.renew": "Usage: renew <name> [--profile client] [--server]",
   "cli3.usage.ca": "Usage: ca adopt|status|backup [--dir D]",
@@ -127,7 +127,7 @@
   "cli3.reason_missing": "--reason requires a value",
   "cli3.dir_missing": "--dir requires a value",
   "cli3.missing_command": "Missing command",
-  "cli3.help": "Commands: ca create|verify|restore|rotate, list/show/issue/revoke/renew/import/ca adopt|status|backup/status/reload/clients/connections/pools/crls/backup/help/exit",
+  "cli3.help": "Commands: ca create|verify; <platform> list/show/issue/revoke/renew/import/ca adopt|status|backup|restore|rotate/status/reload/clients/connections/pools/crls; backup/help/exit",
   "cli3.usage.backup": "Usage: backup create --out FILE | backup verify --file FILE | backup restore --file FILE --out DIR | --in-place --yes",
   "cli3.out_missing": "--out requires a value",
   "cli3.file_missing": "--file requires a value",
@@ -135,6 +135,8 @@
   "cli3.flag_missing": "%s requires a value",
   "cli3.usage.ca_create": "Usage: ca create --out DIR --cn NAME [--days N] [--key-bits B] --yes",
   "cli3.usage.ca_verify": "Usage: ca verify --dir DIR",
-  "cli3.usage.ca_restore": "Usage: ca restore --file BACKUP --platform ss|op --out DIR [--dry-run]",
-  "cli3.usage.ca_rotate": "Usage: ca rotate prepare|status|issue|crl --platform ss|op [--new-dir DIR] [--generation N] [--name NAME] [--yes]"
+  "cli3.usage.ca_restore": "Usage: <ss|op> ca restore --file BACKUP --out DIR [--dry-run]",
+  "cli3.usage.ca_rotate": "Usage: <ss|op> ca rotate prepare|status|crl [--new-dir DIR] [--generation N] [--yes]",
+  "cli3.flag_not_allowed": "%s is not valid for this command",
+  "cli3.ca_platform_hint": "Use neca <ss|op> ca restore|rotate instead of top-level ca"
 }

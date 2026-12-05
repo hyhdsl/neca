@@ -117,7 +117,7 @@
   "cli3.need_subcommand": "%s 需要子命令；一次性用法: neca %s <command>",
   "cli3.unknown_command": "未知命令 %s",
   "cli3.usage.show": "用法: show <name>",
-  "cli3.usage.issue": "用法: issue <name> [--profile client] [--server] [--days N]",
+  "cli3.usage.issue": "用法: issue <name> [--profile client] [--server] [--days N] [--ca-generation N]",
   "cli3.usage.revoke": "用法: revoke <name> [--reason R]",
   "cli3.usage.renew": "用法: renew <name> [--profile client] [--server]",
   "cli3.usage.ca": "用法: ca adopt|status|backup [--dir D]",
@@ -127,7 +127,7 @@
   "cli3.reason_missing": "--reason 缺少值",
   "cli3.dir_missing": "--dir 缺少值",
   "cli3.missing_command": "缺少命令",
-  "cli3.help": "命令: ca create|verify|restore|rotate, list/show/issue/revoke/renew/import/ca adopt|status|backup/status/reload/clients/connections/pools/crls/backup/help/exit",
+  "cli3.help": "命令: ca create|verify；<platform> list/show/issue/revoke/renew/import/ca adopt|status|backup|restore|rotate/status/reload/clients/connections/pools/crls；backup/help/exit",
   "cli3.usage.backup": "用法: backup create --out FILE | backup verify --file FILE | backup restore --file FILE --out DIR | --in-place --yes",
   "cli3.out_missing": "--out 缺少值",
   "cli3.file_missing": "--file 缺少值",
@@ -135,6 +135,8 @@
   "cli3.flag_missing": "%s 缺少值",
   "cli3.usage.ca_create": "用法: ca create --out DIR --cn NAME [--days N] [--key-bits B] --yes",
   "cli3.usage.ca_verify": "用法: ca verify --dir DIR",
-  "cli3.usage.ca_restore": "用法: ca restore --file BACKUP --platform ss|op --out DIR [--dry-run]",
-  "cli3.usage.ca_rotate": "用法: ca rotate prepare|status|issue|crl --platform ss|op [--new-dir DIR] [--generation N] [--name NAME] [--yes]"
+  "cli3.usage.ca_restore": "用法: <ss|op> ca restore --file BACKUP --out DIR [--dry-run]",
+  "cli3.usage.ca_rotate": "用法: <ss|op> ca rotate prepare|status|crl [--new-dir DIR] [--generation N] [--yes]",
+  "cli3.flag_not_allowed": "参数 --%s 不适用于该命令",
+  "cli3.ca_platform_hint": "请使用 neca <ss|op> ca restore|rotate，而不是顶层 ca"
 }

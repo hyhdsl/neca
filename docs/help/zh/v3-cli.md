@@ -155,8 +155,8 @@ neca <platform> <command> [flags]
 | `import --p12 FILE --password-file FILE [--name NAME]` | 外部 p12 导入（v3-dev） |
 | `ca create --out DIR --cn NAME --yes` | 离线创建 CA（v3-dev） |
 | `ca verify --dir DIR` | 校验 CA 目录（v3-dev） |
-| `ca restore --file BACKUP --platform ss\|op --out DIR` | 从备份 staged 恢复 CA（v3-dev） |
-| `ca rotate prepare/status/issue/crl` | 双 CA 轮换原型（v3-dev） |
+| `ss\|op ca restore --file BACKUP --out DIR` | 从备份 staged 恢复 CA（v3-dev） |
+| `ss\|op ca rotate prepare/status/crl` | 双 CA 轮换原型（v3-dev） |
 | `crls` | CRL 元数据 |
 | `backup create --out FILE` | 完整备份（配置/CA/SQLite/审计） |
 | `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
@@ -183,19 +183,20 @@ neca ss ca backup --dir /secure/neca-backup
 ~~~bash
 neca ca create --out /srv/ca --cn "Example CA" --days 3650 --key-bits 4096 --yes
 neca ca verify --dir /srv/ca
-neca ca restore --file /secure/neca-backup.tar.gz --platform ss --out /srv/ca-restored
+neca ss ca restore --file /secure/neca-backup.tar.gz --out /srv/ca-restored
 
-neca ca rotate prepare --platform ss --new-dir /srv/ca-new --yes
-neca ca rotate status --platform ss
-neca ca rotate issue --platform ss --generation 2 --name alice-new
-neca ca rotate crl --platform ss --generation 2
+neca ss ca rotate prepare --new-dir /srv/ca-new --yes
+neca ss ca rotate status
+neca ss issue alice-new --ca-generation 2
+neca ss ca rotate crl --generation 2
 ~~~
 
 - 离线生成，拒绝非空目录；创建后不自动 adopt；
 - key 0600、目录 0700；不写 SQLite，不联网；
 - `--dry-run` 只打印计划；`ca verify` 校验 key/cert/索引/序列/CRL 配置；
-- `ca restore` 从备份提取指定平台 CA 到空目录并校验，不自动 adopt；
-- `ca rotate` 原型：prepare 登记新旧 CA，issue 用指定代签发，crl 按代生成；不改平台配置、不自动切换/退役。
+- `ss|op ca restore` 从备份提取该平台 CA 到空目录并校验，不自动 adopt；
+- `ss|op ca rotate` 原型：prepare 登记新旧 CA，crl 按代生成；用 `ss|op issue --ca-generation N` 选择 CA 签发；不改平台配置、不自动切换/退役。
+- 平台一律来自命令路径，不再使用 `--platform`；跨平台参数会被拒绝。
 
 ### 3.2 签发与续期
 

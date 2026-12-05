@@ -189,6 +189,7 @@ grep -q "# neca:name carol" "$ROOT/wg0.conf"
 $BIN --config-dir "$ROOT" wg status
 $BIN --config-dir "$ROOT" wg revoke carol
 if grep -q "# neca:name carol" "$ROOT/wg0.conf"; then echo "wg revoke failed"; exit 1; fi
+$BIN --config-dir "$ROOT" wg issue dave
 
 echo "== full backup =="
 $BIN --config-dir "$ROOT" backup create --out "$ROOT/neca-backup.tar.gz"
@@ -210,6 +211,21 @@ echo "== in-place restore after config damage =="
 printf '{}' > "$ROOT/ss.json"
 $BIN --config-dir "$ROOT" backup restore --file "$ROOT/neca-backup.tar.gz" --in-place --yes
 $BIN --config-dir "$ROOT" ss list >/dev/null
+
+echo "== composite read-only =="
+$BIN --config-dir "$ROOT" ss+op+wg list --json > "$ROOT/composite.json"
+python3 - "$ROOT/composite.json" <<'PY'
+import json, sys
+d=json.load(open(sys.argv[1]))
+assert d["ok"] is True
+assert d["platforms"] == ["ss","op","wg"], d
+seen={row["platform"] for row in d["data"]}
+assert seen == {"ss","op","wg"}, d
+print("composite list:", sorted(seen), "rows", len(d["data"]))
+PY
+$BIN --config-dir "$ROOT" ss+op status >/dev/null
+if $BIN --config-dir "$ROOT" ss+op issue should-not-work >/dev/null 2>&1; then echo "composite write must fail"; exit 1; fi
+
 
 python3 - "$ROOT" <<'PY'
 import sqlite3, sys, os

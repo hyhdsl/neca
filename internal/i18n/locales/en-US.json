@@ -6,6 +6,8 @@
   "cli3.lang_missing": "--lang requires a value",
   "cli3.error.language": "Unsupported language: %s (available: %s)",
   "cli3.platform_missing": "Platform %s is not configured",
+  "cli3.composite_invalid": "Invalid platform combination: %s",
+  "cli3.composite_readonly": "Composite commands support only list/status (read-only)",
   "cli3.need_subcommand": "%s needs a subcommand; one-shot usage: neca %s <command>",
   "cli3.unknown_command": "Unknown command %s",
   "cli3.usage.show": "Usage: show <name>",

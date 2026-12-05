@@ -196,6 +196,7 @@ neca ss ca rotate crl --generation 2
 - `--dry-run` 只打印计划；`ca verify` 校验 key/cert/索引/序列/CRL 配置；
 - `ss|op ca restore` 从备份提取该平台 CA 到空目录并校验，不自动 adopt；
 - `ss|op ca rotate` 原型：prepare 登记新旧 CA，crl 按代生成；用 `ss|op issue --ca-generation N` 选择 CA 签发；不改平台配置、不自动切换/退役。
+- 轮换签发的证书会出现在 `list`；`revoke`/`renew` 按证书的 CA 指纹选择对应 generation。
 - 平台一律来自命令路径，不再使用 `--platform`；跨平台参数会被拒绝。
 
 ### 3.2 签发与续期

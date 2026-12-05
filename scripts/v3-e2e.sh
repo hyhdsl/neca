@@ -120,9 +120,14 @@ echo "== ss ca rotate prepare/status/crl + issue --ca-generation =="
 $BIN --config-dir "$ROOT" ss ca rotate prepare --new-dir "$ROOT/newca" --yes
 $BIN --config-dir "$ROOT" ss ca rotate status
 $BIN --config-dir "$ROOT" ss issue rotated --profile client --ca-generation 2
+$BIN --config-dir "$ROOT" ss list | grep -q rotated
 $BIN --config-dir "$ROOT" ss ca rotate crl --generation 2
 openssl x509 -in "$ROOT/clients/rotated.crt" -noout -issuer | grep -q "Neca New CA"
 test -f "$ROOT/newca/crl.pem"
+$BIN --config-dir "$ROOT" ss revoke rotated --reason superseded
+$BIN --config-dir "$ROOT" ss issue rotated2 --profile client --ca-generation 2
+$BIN --config-dir "$ROOT" ss renew rotated2 --profile client
+$BIN --config-dir "$ROOT" ss list | grep -q "rotated2-"
 echo "== ss renew =="
 OUT=$($BIN --config-dir "$ROOT" ss renew alice --profile client)
 echo "$OUT"

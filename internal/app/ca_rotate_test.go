@@ -45,6 +45,30 @@ func TestPrepareCARotation(t *testing.T) {
 	}
 }
 
+func TestListIncludesRotationCredential(t *testing.T) {
+	dir, _ := setup(t)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.UseDriver(fakeDriver{})
+	c := credential.Credential{ID: "ss/ikev2/rotated", Platform: "ss", InstanceID: "ikev2", Name: "rotated", Kind: credential.KindX509, Status: credential.StatusActive, CAFingerprint: "abc"}
+	if err := a.store.SaveCredential(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	creds, err := a.List(context.Background(), "ss")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range creds {
+		if got.Name == "rotated" {
+			return
+		}
+	}
+	t.Fatalf("rotation credential missing: %+v", creds)
+}
+
 func TestCredentialCAFingerprint(t *testing.T) {
 	dir, _ := setup(t)
 	a, err := Open(dir)

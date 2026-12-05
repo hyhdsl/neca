@@ -48,4 +48,4 @@ neca logs export --file /var/log/neca/audit.jsonl --out /secure/audit.log
 - 审计字段是机器契约，不翻译；
 - 不记录私钥、口令或完整凭据；
 - 审计文件权限必须受控；
-- 跨进程审计轮转尚未加强制锁。
+- 跨进程审计写入/轮转已加文件锁；锁竞争会等待，不丢事件。

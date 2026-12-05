@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/hyhdsl/neca/internal/lockfile"
 	_ "modernc.org/sqlite"
 )
 
@@ -42,6 +43,12 @@ func Open(path string) (*Store, error) {
 		_ = os.Chmod(path, 0o600)
 	}
 	s := &Store{db: db}
+	lock, err := lockfile.Acquire(path + ".migrate.lock")
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store.migrate_lock: %w", err)
+	}
+	defer lock.Close()
 	if err := s.migrate(ctx); err != nil {
 		_ = db.Close()
 		return nil, err

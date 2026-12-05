@@ -192,6 +192,8 @@ JSON 模式：
 
 ### 3.1 CA
 
+> 完整 CA 生命周期、轮换、信任部署与客户端制品见 [CA 操作](v3-ca.md)。
+
 ~~~bash
 neca ss ca adopt
 neca ss ca status

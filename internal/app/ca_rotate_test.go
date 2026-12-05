@@ -11,6 +11,7 @@ import (
 
 	capkg "github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/platform"
 )
 
 func TestPrepareCARotation(t *testing.T) {
@@ -74,6 +75,20 @@ func TestPrepareCARotation(t *testing.T) {
 	}
 	if all[0].Status != CAGenerationRetiring || all[1].Status != CAGenerationActive {
 		t.Fatalf("status after activate = %+v", all)
+	}
+	info, err := a.CAStatus(ctx, "ss")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Fingerprint != activated.Fingerprint {
+		t.Fatalf("ca status fingerprint = %s, want %s", info.Fingerprint, activated.Fingerprint)
+	}
+	issued, err := a.Issue(ctx, "ss", platform.IssueRequest{Name: "active-issued", Profile: "client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issued.Credential.CAFingerprint != activated.Fingerprint {
+		t.Fatalf("issue ca fingerprint = %s, want %s", issued.Credential.CAFingerprint, activated.Fingerprint)
 	}
 	trustDir := filepath.Join(t.TempDir(), "trust")
 	bundle, err := a.ExportCATrustBundle(ctx, "ss", trustDir)

@@ -83,7 +83,11 @@ func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platfor
 		},
 		Files: map[string]string{"key": keyPath, "cert": crtPath},
 	}
-	caPEM, err := os.ReadFile(caCert)
+	caPath := caCert
+	if bundle := d.cfg.Paths["clientCABundleFile"]; bundle != "" {
+		caPath = bundle
+	}
+	caPEM, err := os.ReadFile(caPath)
 	if err != nil {
 		return nil, fmt.Errorf("op.issue ca: %w", err)
 	}
@@ -196,6 +200,11 @@ func (d *Driver) Reload(ctx context.Context) error {
 		return fmt.Errorf("op.reload: %w", err)
 	}
 	return nil
+}
+
+// RenderOVPN 使用给定 CA/证书/私钥生成客户端 .ovpn 内容；供轮换客户端制品导出复用。
+func RenderOVPN(instance config.Instance, caPEM, certPEM, keyPEM, tlsCrypt []byte) string {
+	return buildOVPN(instance, caPEM, certPEM, keyPEM, tlsCrypt)
 }
 
 func buildOVPN(instance config.Instance, caPEM, certPEM, keyPEM, tlsCrypt []byte) string {

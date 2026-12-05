@@ -257,6 +257,15 @@ func (a *App) AdoptCA(ctx context.Context, platformName string) (*ca.CA, error) 
 
 // Issue 签发凭据并写入 store/审计。
 func (a *App) Issue(ctx context.Context, platformName string, req platform.IssueRequest) (*platform.IssueResult, error) {
+	if platformName != "wg" {
+		drv, gen, err := a.activeDriver(ctx, platformName)
+		if err != nil {
+			return nil, err
+		}
+		if drv != nil {
+			return a.issueWithDriver(ctx, platformName, drv, req, gen.Fingerprint, "cert.issue")
+		}
+	}
 	d, ok := a.drivers[platformName]
 	if !ok {
 		return nil, i18n.NewError("app.platform_not_configured", platformName)

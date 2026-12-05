@@ -3,7 +3,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,7 +78,7 @@ func (a *App) RestoreCA(ctx context.Context, archive, platform, out string, dryR
 		return nil, i18n.NewError("app.ca_restore.out_not_empty", abs)
 	}
 	if err := os.MkdirAll(abs, 0o700); err != nil {
-		return nil, fmt.Errorf("app.ca_restore: %w", err)
+		return nil, i18n.WrapError("app.ca_restore_failed", nil, err)
 	}
 	result := &CARestoreResult{Platform: platform, Out: abs, DryRun: false, Files: map[string]string{}}
 	for key, name := range caRestoreNames {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/platform"
 )
 
@@ -87,6 +88,18 @@ func (fakeDriver) Issue(context.Context, platform.IssueRequest) (*platform.Issue
 		Credential: credential.Credential{ID: "ss/ikev2/alice", Platform: "ss", InstanceID: "ikev2", Name: "alice", Kind: credential.KindX509, Status: credential.StatusActive},
 		Files:      map[string]string{"cert": "/tmp/alice.crt"},
 	}, nil
+}
+
+func TestBackupCARequiresDirCode(t *testing.T) {
+	dir, _ := setup(t)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := a.BackupCA(context.Background(), "ss", ""); err == nil || i18n.Code(err) != "app.ca_backup_need_dir" {
+		t.Fatalf("err = %v, code = %s", err, i18n.Code(err))
+	}
 }
 
 type failingAudit struct{}

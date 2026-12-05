@@ -9,6 +9,7 @@ import (
 
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/platform/indexfile"
 	"github.com/hyhdsl/neca/internal/runner"
@@ -28,7 +29,7 @@ func New(cfg *config.Config) (*Driver, error) {
 	switch cfg.Layout {
 	case config.LayoutSwanctl, config.LayoutIPSecD, config.LayoutEasyRSA3:
 	default:
-		return nil, fmt.Errorf("ss: 不支持的 layout %q", cfg.Layout)
+		return nil, i18n.NewError("platform.layout_unsupported", cfg.Layout)
 	}
 	r := runner.Runner{Prefix: cfg.Exec.Prefix}
 	if cfg.Exec.Timeout != "" {

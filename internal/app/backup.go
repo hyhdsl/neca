@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/hyhdsl/neca/internal/config"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/store"
 )
 
@@ -61,7 +61,7 @@ func (a *App) CreateBackup(ctx context.Context, out string) (string, error) {
 		out = filepath.Join(a.set.Global.Backup.Dir, "neca-backup-"+time.Now().UTC().Format("20060102-150405")+".tar.gz")
 	}
 	if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
-		return "", fmt.Errorf("app.backup: %w", err)
+		return "", i18n.WrapError("app.backup_failed", nil, err)
 	}
 	if _, err := os.Stat(out); err == nil {
 		return "", errf("backup_exists", out)
@@ -76,12 +76,12 @@ func (a *App) CreateBackup(ctx context.Context, out string) (string, error) {
 	}
 	tmpDB, err := os.CreateTemp("", "neca-backup-*.db")
 	if err != nil {
-		return "", fmt.Errorf("app.backup: %w", err)
+		return "", i18n.WrapError("app.backup_failed", nil, err)
 	}
 	dbPath := tmpDB.Name()
 	_ = tmpDB.Close()
 	if err := os.Remove(dbPath); err != nil {
-		return "", fmt.Errorf("app.backup: %w", err)
+		return "", i18n.WrapError("app.backup_failed", nil, err)
 	}
 	defer func() { _ = os.Remove(dbPath) }()
 	if a.store != nil {
@@ -94,7 +94,7 @@ func (a *App) CreateBackup(ctx context.Context, out string) (string, error) {
 	tmp := out + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
-		return "", fmt.Errorf("app.backup: %w", err)
+		return "", i18n.WrapError("app.backup_failed", nil, err)
 	}
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
@@ -110,7 +110,7 @@ func (a *App) CreateBackup(ctx context.Context, out string) (string, error) {
 			_ = gz.Close()
 			_ = f.Close()
 			_ = os.Remove(tmp)
-			return "", fmt.Errorf("app.backup: %w", err)
+			return "", i18n.WrapError("app.backup_failed", nil, err)
 		}
 		seen[src.archive] = true
 		if err := addTar(tw, src.archive, data); err != nil {
@@ -208,10 +208,10 @@ func (a *App) backupSources() []backupSource {
 func addTar(tw *tar.Writer, name string, data []byte) error {
 	hdr := &tar.Header{Name: name, Mode: 0o600, Size: int64(len(data)), ModTime: time.Now().UTC()}
 	if err := tw.WriteHeader(hdr); err != nil {
-		return fmt.Errorf("app.backup: %w", err)
+		return i18n.WrapError("app.backup_failed", nil, err)
 	}
 	if _, err := tw.Write(data); err != nil {
-		return fmt.Errorf("app.backup: %w", err)
+		return i18n.WrapError("app.backup_failed", nil, err)
 	}
 	return nil
 }
@@ -255,7 +255,7 @@ func readBackup(file string) (*fullBackupManifest, map[string][]byte, error) {
 		if hdr.Name == "manifest.json" {
 			var m fullBackupManifest
 			if err := json.Unmarshal(data, &m); err != nil {
-				return nil, nil, fmt.Errorf("app.backup: manifest: %w", err)
+				return nil, nil, i18n.WrapError("app.backup_failed", nil, err)
 			}
 			manifest = &m
 		}
@@ -328,13 +328,13 @@ func (a *App) RestoreBackup(ctx context.Context, file, out string, inPlace, yes,
 		}
 		if a.store != nil {
 			if err := a.store.Close(); err != nil {
-				return nil, fmt.Errorf("app.backup: 关闭数据库失败: %w", err)
+				return nil, i18n.WrapError("app.backup_failed", nil, err)
 			}
 			a.store = nil
 		}
 		pre, err := createPreRestoreSnapshot(manifest, file, backupDir)
 		if err != nil {
-			return nil, fmt.Errorf("app.backup: 恢复前快照失败: %w", err)
+			return nil, i18n.WrapError("app.backup_failed", nil, err)
 		}
 		result.Backup = pre
 		for _, entry := range manifest.Files {
@@ -356,7 +356,7 @@ func (a *App) RestoreBackup(ctx context.Context, file, out string, inPlace, yes,
 		}
 		st, err := store.Open(storePath)
 		if err != nil {
-			return result, fmt.Errorf("app.backup: 恢复后数据库校验失败: %w", err)
+			return result, i18n.WrapError("app.backup_failed", nil, err)
 		}
 		a.store = st
 		return result, nil
@@ -368,7 +368,7 @@ func (a *App) RestoreBackup(ctx context.Context, file, out string, inPlace, yes,
 		return nil, errf("backup_out_not_empty", out)
 	}
 	if err := os.MkdirAll(out, 0o700); err != nil {
-		return nil, fmt.Errorf("app.backup: %w", err)
+		return nil, i18n.WrapError("app.backup_failed", nil, err)
 	}
 	mapping := make([]fullBackupEntry, 0, len(manifest.Files))
 	for _, entry := range manifest.Files {
@@ -385,7 +385,7 @@ func (a *App) RestoreBackup(ctx context.Context, file, out string, inPlace, yes,
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(out, "restore-map.json"), append(body, byte(10)), 0o600); err != nil {
-		return nil, fmt.Errorf("app.backup: %w", err)
+		return nil, i18n.WrapError("app.backup_failed", nil, err)
 	}
 	return result, nil
 }
@@ -464,27 +464,27 @@ func createPreRestoreSnapshot(manifest *fullBackupManifest, archive, backupDir s
 
 func atomicWrite(target string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		return fmt.Errorf("app.backup: %w", err)
+		return i18n.WrapError("app.backup_failed", nil, err)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(target), ".neca-restore-*")
 	if err != nil {
-		return fmt.Errorf("app.backup: %w", err)
+		return i18n.WrapError("app.backup_failed", nil, err)
 	}
 	name := tmp.Name()
 	defer func() { _ = os.Remove(name) }()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("app.backup: %w", err)
+		return i18n.WrapError("app.backup_failed", nil, err)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("app.backup: %w", err)
+		return i18n.WrapError("app.backup_failed", nil, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("app.backup: %w", err)
+		return i18n.WrapError("app.backup_failed", nil, err)
 	}
 	if err := os.Rename(name, target); err != nil {
-		return fmt.Errorf("app.backup: %w", err)
+		return i18n.WrapError("app.backup_failed", nil, err)
 	}
 	_ = os.Chmod(target, 0o600)
 	return nil

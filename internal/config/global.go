@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -104,7 +103,7 @@ func LoadGlobal(file string) (*Global, error) {
 		return DefaultGlobal(), nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("读取全局配置 %s: %w", file, err)
+		return nil, newError("config.read_failed", file, err.Error())
 	}
 	return ParseGlobal(data)
 }

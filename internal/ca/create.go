@@ -223,17 +223,17 @@ extendedKeyUsage = clientAuth
 func Verify(dir string) (*CA, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return nil, err
+		return nil, &Error{Code: "ca.verify_failed", Detail: err.Error()}
 	}
 	if _, err := os.Stat(abs); err != nil {
-		return nil, err
+		return nil, &Error{Code: "ca.verify_failed", Detail: err.Error()}
 	}
 	return Adopt(PathsForDir(abs))
 }
 
 func writeFile(path string, data []byte, mode os.FileMode) error {
 	if err := os.WriteFile(path, data, mode); err != nil {
-		return fmt.Errorf("ca.create: %w", err)
+		return &Error{Code: "ca.create_io", Detail: err.Error()}
 	}
 	_ = os.Chmod(path, mode)
 	return nil

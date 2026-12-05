@@ -14,6 +14,7 @@ import (
 
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/lockfile"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/runner"
@@ -25,7 +26,7 @@ const nl = "\n"
 func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platform.IssueResult, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		return nil, fmt.Errorf("op.issue: name 为空")
+		return nil, i18n.NewError("platform.issue_name_empty")
 	}
 	lock, lockErr := d.lock()
 	if lockErr != nil {
@@ -188,7 +189,7 @@ func (d *Driver) Reload(ctx context.Context) error {
 		action = *d.cfg.Instances[0].Reload
 	}
 	if len(action.Argv) == 0 {
-		return fmt.Errorf("op.reload: 未配置 reload 动作")
+		return i18n.NewError("platform.reload_missing")
 	}
 	cmd := runner.Command{Argv: action.Argv, Host: action.Host}
 	if action.Timeout != "" {
@@ -281,7 +282,7 @@ func (d *Driver) instanceID() string {
 func (d *Driver) required(key string) (string, error) {
 	value := d.cfg.Paths[key]
 	if value == "" {
-		return "", fmt.Errorf("op: paths.%s 未配置", key)
+		return "", i18n.NewError("platform.path_missing", key)
 	}
 	return value, nil
 }

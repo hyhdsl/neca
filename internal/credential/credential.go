@@ -26,21 +26,22 @@ const (
 
 // Credential 是凭据元数据；不包含私钥或密码。
 type Credential struct {
-	ID          string
-	Platform    string
-	InstanceID  string
-	Name        string
-	Kind        Kind
-	Profile     string
-	Serial      string
-	Fingerprint string
-	Issuer      string
-	Status      Status
-	NotBefore   time.Time
-	NotAfter    time.Time
-	RenewedFrom string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID            string
+	Platform      string
+	InstanceID    string
+	Name          string
+	Kind          Kind
+	Profile       string
+	Serial        string
+	Fingerprint   string
+	Issuer        string
+	CAFingerprint string
+	Status        Status
+	NotBefore     time.Time
+	NotAfter      time.Time
+	RenewedFrom   string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // NewID 生成稳定 ID（platform/instance/name）。

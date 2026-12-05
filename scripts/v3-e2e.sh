@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 本脚本在测试机用临时 CA 验证 v3 CLI 的 ss/op 签发、吊销、CRL、.ovpn、store 与 audit。
+# 本脚本在测试机用临时 CA 验证 v3 CLI 的 ss/op/wg 签发、吊销、CRL、.ovpn、peer、store 与 audit。
 # 用法: BIN=/tmp/neca-v3 bash scripts/v3-e2e.sh
 set -euo pipefail
 BIN=${BIN:-/tmp/neca-v3}
 ROOT=$(mktemp -d /tmp/neca-e2e.XXXXXX)
 trap 'rm -rf "$ROOT"' EXIT
 cd "$ROOT"
-mkdir -p ca/newcerts clients opclients deploy opdeploy
+mkdir -p ca/newcerts clients opclients deploy opdeploy wgclients
 : > ca/index.txt
 printf '1000\n' > ca/serial
 printf '1000\n' > ca/crlnumber
@@ -51,7 +51,18 @@ JSON
 cat > op.json <<JSON
 {"schemaVersion":1,"platform":"op","name":"e2e-op","layout":"easyrsa3","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","indexFile":"$ROOT/ca/index.txt","clientsDir":"$ROOT/opclients","crlFile":"$ROOT/ca/op.crl.pem","deployCrlDir":"$ROOT/opdeploy","tlsCryptKey":"$ROOT/tls-crypt.key"},"instances":[{"id":"tcp","service":"openvpn-tcp","proto":"tcp","port":443,"remote":"127.0.0.1","dev":"tap"},{"id":"udp","service":"openvpn-udp","proto":"udp","port":1194,"remote":"127.0.0.1","dev":"tap"}],"profiles":{"client":{"days":1,"keyBits":2048}},"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
 JSON
-chmod 600 neca.json ss.json op.json
+cat > wg0.conf <<'CONF'
+[Interface]
+PrivateKey = SERVERPRIVATE
+Address = 10.66.0.1/24
+ListenPort = 51820
+CONF
+printf 'SERVERPUB\n' > server.pub
+chmod 600 wg0.conf server.pub
+cat > wg.json <<JSON
+{"schemaVersion":1,"platform":"wg","name":"e2e-wg","layout":"wg-quick","pool":"10.66.0.0/24","endpoint":"127.0.0.1:51820","dns":"1.1.1.1","keepalive":25,"paths":{"configFile":"$ROOT/wg0.conf","serverPublicKey":"$ROOT/server.pub","clientsDir":"$ROOT/wgclients"},"instances":[{"id":"wg0","service":"wg-quick@wg0"}],"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
+JSON
+chmod 600 neca.json ss.json op.json wg.json
 
 echo "== ss list (empty) =="
 $BIN --config-dir "$ROOT" ss list
@@ -80,6 +91,17 @@ $BIN --config-dir "$ROOT" op revoke bob --reason keyCompromise
 test -f "$ROOT/ca/op.crl.pem"
 test -f "$ROOT/opdeploy/crl.pem"
 
+echo "== wg list/issue =="
+$BIN --config-dir "$ROOT" wg list
+$BIN --config-dir "$ROOT" wg issue carol
+$BIN --config-dir "$ROOT" wg list
+test -f "$ROOT/wgclients/carol.conf"
+grep -q "Address = 10.66.0.2/32" "$ROOT/wgclients/carol.conf"
+grep -q "# neca:name carol" "$ROOT/wg0.conf"
+$BIN --config-dir "$ROOT" wg status
+$BIN --config-dir "$ROOT" wg revoke carol
+if grep -q "# neca:name carol" "$ROOT/wg0.conf"; then echo "wg revoke failed"; exit 1; fi
+
 python3 - "$ROOT" <<'PY'
 import sqlite3, sys, os
 root=sys.argv[1]
@@ -87,6 +109,7 @@ con=sqlite3.connect(os.path.join(root,"neca.db"))
 print("credentials:", con.execute("select name,status from credentials order by name").fetchall())
 print("artifacts:", con.execute("select type from artifacts order by type").fetchall())
 print("events:", con.execute("select count(*) from reload_events").fetchone()[0])
+print("wg_peers:", con.execute("select name,status,allowed_ip from wg_peers").fetchall())
 PY
 echo "audit-lines: $(wc -l < "$ROOT/audit.jsonl")"
 echo "PASS"

@@ -62,17 +62,27 @@ func (s *Store) migrate(ctx context.Context) error {
 		`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
 		return fmt.Errorf("store.migrate: %w", err)
 	}
-	if version >= 1 {
-		return nil
-	}
-	for _, stmt := range schemaV1 {
-		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+	if version < 1 {
+		for _, stmt := range schemaV1 {
+			if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("store.migrate: %w", err)
+			}
+		}
+		if _, err := s.db.ExecContext(ctx,
+			`INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?)`, time.Now().UTC().Format(time.RFC3339)); err != nil {
 			return fmt.Errorf("store.migrate: %w", err)
 		}
 	}
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?)`, time.Now().UTC().Format(time.RFC3339)); err != nil {
-		return fmt.Errorf("store.migrate: %w", err)
+	if version < 2 {
+		for _, stmt := range schemaV2 {
+			if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("store.migrate: %w", err)
+			}
+		}
+		if _, err := s.db.ExecContext(ctx,
+			`INSERT INTO schema_migrations(version, applied_at) VALUES(2, ?)`, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			return fmt.Errorf("store.migrate: %w", err)
+		}
 	}
 	return nil
 }
@@ -159,6 +169,21 @@ var schemaV1 = []string{
 		ok INTEGER NOT NULL,
 		detail TEXT
 	)`,
+}
+
+var schemaV2 = []string{
+	`CREATE TABLE IF NOT EXISTS wg_peers (
+		platform TEXT NOT NULL,
+		interface TEXT NOT NULL,
+		name TEXT NOT NULL,
+		public_key TEXT NOT NULL,
+		allowed_ip TEXT NOT NULL,
+		status TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		revoked_at TEXT,
+		PRIMARY KEY(platform, interface, name)
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_wg_peers_interface ON wg_peers(platform, interface)`,
 }
 
 func ts(t time.Time) any {

@@ -14,6 +14,7 @@ import (
 	"github.com/hyhdsl/neca/internal/platform"
 	opdriver "github.com/hyhdsl/neca/internal/platform/op"
 	ssdriver "github.com/hyhdsl/neca/internal/platform/ss"
+	wgdriver "github.com/hyhdsl/neca/internal/platform/wg"
 	"github.com/hyhdsl/neca/internal/store"
 )
 
@@ -74,6 +75,8 @@ func buildDriver(cfg *config.Config) (platform.Driver, error) {
 		return ssdriver.New(cfg)
 	case config.PlatformOP:
 		return opdriver.New(cfg)
+	case config.PlatformWG:
+		return wgdriver.New(cfg)
 	default:
 		return nil, fmt.Errorf("app: 不支持的平台 %s", cfg.Platform)
 	}
@@ -172,6 +175,11 @@ func (a *App) Issue(ctx context.Context, platformName string, req platform.Issue
 			return nil, err
 		}
 	}
+	if platformName == "wg" && res.Metadata != nil {
+		if err := a.store.SaveWGPeer(ctx, store.WGPeer{Platform: "wg", Interface: res.Credential.InstanceID, Name: res.Credential.Name, PublicKey: res.Metadata["publicKey"], AllowedIP: res.Metadata["allowedIp"], Status: "active", CreatedAt: res.Credential.CreatedAt}); err != nil {
+			return nil, err
+		}
+	}
 	a.log("cert.issue", audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
 	return res, nil
 }
@@ -192,6 +200,20 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 				creds[i].Status = credential.StatusRevoked
 				_ = a.store.SaveCredential(ctx, creds[i])
 			}
+		}
+	}
+	if platformName == "wg" {
+		instance := "wg0"
+		if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
+			instance = cfg.Instances[0].ID
+		}
+		if err := a.store.RevokeWGPeer(ctx, "wg", instance, ref.Name, time.Now().UTC()); err != nil {
+			return err
+		}
+		if cred, err := a.store.GetCredential(ctx, credential.NewID("wg", instance, ref.Name)); err == nil {
+			cred.Status = credential.StatusRevoked
+			cred.UpdatedAt = time.Now().UTC()
+			_ = a.store.SaveCredential(ctx, *cred)
 		}
 	}
 	a.log("cert.revoke", audit.OutcomeSuccess, platformName, ref.Name, nil)

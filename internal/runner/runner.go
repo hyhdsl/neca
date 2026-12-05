@@ -30,6 +30,7 @@ type Command struct {
 	Argv    []string
 	Host    bool
 	Timeout time.Duration
+	Stdin   string
 }
 
 // Result 是命令结果；DryRun 时 Command 为将要执行的 argv。
@@ -89,6 +90,9 @@ func (r Runner) Run(ctx context.Context, cmd Command) (*Result, error) {
 
 	started := time.Now()
 	proc := exec.CommandContext(runCtx, argv[0], argv[1:]...)
+	if cmd.Stdin != "" {
+		proc.Stdin = strings.NewReader(cmd.Stdin)
+	}
 	proc.Stdout = stdout
 	proc.Stderr = stderr
 	err = proc.Run()

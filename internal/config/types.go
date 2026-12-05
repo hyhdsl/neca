@@ -18,6 +18,7 @@ const (
 	LayoutOpenSSLCA Layout = "openssl-ca"
 	LayoutSwanctl   Layout = "swanctl"
 	LayoutIPSecD    Layout = "ipsecd"
+	LayoutWGQuick   Layout = "wg-quick"
 )
 
 // ToolSource 指定工具在宿主还是运行环境（容器）执行。
@@ -45,6 +46,11 @@ type Config struct {
 	Variables     map[string]string
 	Paths         map[string]string
 	Layout        Layout
+	Pool          string
+	Endpoint      string
+	DNS           string
+	Keepalive     int
+	AllowedIPs    string
 	Instances     []Instance
 	Tools         map[string]Tool
 	Exec          Exec

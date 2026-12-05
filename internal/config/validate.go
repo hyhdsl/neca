@@ -2,6 +2,7 @@
 package config
 
 import (
+	"net"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -26,8 +27,8 @@ func (c *Config) Validate() error {
 	if c.Layout != "" && !validLayout(c.Layout) {
 		return newError("config.invalid_layout", "layout", string(c.Layout))
 	}
-	if (c.Platform == PlatformSS || c.Platform == PlatformOP) && c.Layout == "" {
-		return newError("config.invalid_layout", "layout", "ss/op 必须声明 layout")
+	if (c.Platform == PlatformSS || c.Platform == PlatformOP || c.Platform == PlatformWG) && c.Layout == "" {
+		return newError("config.invalid_layout", "layout", "必须声明 layout")
 	}
 	if len(c.Paths) == 0 {
 		return newError("config.invalid_path", "paths", "至少需要一个路径")
@@ -56,7 +57,7 @@ func (c *Config) Validate() error {
 			return newError("config.invalid_exec", "instances."+inst.ID+".status", "argv 不能为空")
 		}
 	}
-	if len(c.Profiles) == 0 {
+	if c.Platform != PlatformWG && len(c.Profiles) == 0 {
 		return newError("config.no_profiles", "profiles", "至少需要一个 profile")
 	}
 	if c.Permissions.Mode != "" && !reMode.MatchString(c.Permissions.Mode) {
@@ -83,6 +84,28 @@ func (c *Config) Validate() error {
 			return newError("config.invalid_exec", "exec.actions."+name, "argv 不能为空")
 		}
 	}
+	if c.Platform == PlatformWG {
+		if strings.TrimSpace(c.Pool) == "" {
+			return newError("config.invalid_pool", "pool", "不能为空")
+		}
+		if _, _, err := net.ParseCIDR(c.Pool); err != nil {
+			return newError("config.invalid_pool", "pool", err.Error())
+		}
+		if strings.TrimSpace(c.Endpoint) == "" {
+			return newError("config.empty_endpoint", "endpoint", "不能为空")
+		}
+		if c.Keepalive < 0 {
+			return newError("config.invalid_keepalive", "keepalive", "不能为负")
+		}
+		for _, key := range []string{"configFile", "serverPublicKey", "clientsDir"} {
+			if strings.TrimSpace(c.Paths[key]) == "" {
+				return newError("config.invalid_path", "paths."+key, "wg 必须配置")
+			}
+		}
+		if len(c.Instances) != 1 {
+			return newError("config.instances", "instances", "wg 只允许一个接口实例")
+		}
+	}
 	return nil
 }
 
@@ -104,7 +127,7 @@ func validatePath(key, value string) error {
 
 func validLayout(l Layout) bool {
 	switch l {
-	case LayoutEasyRSA3, LayoutOpenSSLCA, LayoutSwanctl, LayoutIPSecD:
+	case LayoutEasyRSA3, LayoutOpenSSLCA, LayoutSwanctl, LayoutIPSecD, LayoutWGQuick:
 		return true
 	default:
 		return false

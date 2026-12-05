@@ -11,6 +11,7 @@ import (
 	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/config"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/runner"
 	"github.com/hyhdsl/neca/internal/store"
@@ -29,14 +30,14 @@ type CARotationResult struct {
 // PrepareCARotation 登记旧 CA（active）与新 CA（prepared）；不改平台配置。
 func (a *App) PrepareCARotation(ctx context.Context, platformName, newDir string, yes bool) (*CARotationResult, error) {
 	if !yes {
-		return nil, fmt.Errorf("app.ca_rotate: prepare 需要 --yes")
+		return nil, i18n.NewError("app.ca_rotate.yes_required")
 	}
 	cfg := a.set.Platforms[config.Platform(platformName)]
 	if cfg == nil {
-		return nil, fmt.Errorf("app.ca_rotate: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	if cfg.Platform != config.PlatformSS && cfg.Platform != config.PlatformOP {
-		return nil, fmt.Errorf("app.ca_rotate: 平台 %s 类型 %s 不支持", platformName, cfg.Platform)
+		return nil, i18n.NewError("app.ca_rotate.platform_unsupported", platformName, cfg.Platform)
 	}
 	crlPath := cfg.Paths["crlFile"]
 	if crlPath != "" {
@@ -51,14 +52,14 @@ func (a *App) PrepareCARotation(ctx context.Context, platformName, newDir string
 	}
 	oldCA, err := ca.Adopt(oldPaths)
 	if err != nil {
-		return nil, fmt.Errorf("app.ca_rotate: 旧 CA 校验失败: %w", err)
+		return nil, i18n.WrapError("app.ca_rotate.old_verify_failed", nil, err)
 	}
 	newCA, err := ca.Verify(newDir)
 	if err != nil {
-		return nil, fmt.Errorf("app.ca_rotate: 新 CA 校验失败: %w", err)
+		return nil, i18n.WrapError("app.ca_rotate.new_verify_failed", nil, err)
 	}
 	if oldCA.Fingerprint == newCA.Fingerprint {
-		return nil, fmt.Errorf("app.ca_rotate: 新旧 CA 指纹相同")
+		return nil, i18n.NewError("app.ca_rotate.same_fingerprint")
 	}
 	existing, err := a.store.ListCAGenerations(ctx, platformName)
 	if err != nil {
@@ -66,7 +67,7 @@ func (a *App) PrepareCARotation(ctx context.Context, platformName, newDir string
 	}
 	for _, g := range existing {
 		if g.Fingerprint == newCA.Fingerprint {
-			return nil, fmt.Errorf("app.ca_rotate: 新 CA 已登记为 generation %d", g.Generation)
+			return nil, i18n.NewError("app.ca_rotate.already_registered", g.Generation)
 		}
 	}
 	next, err := a.store.NextCAGeneration(ctx, platformName)
@@ -132,7 +133,7 @@ func (a *App) CARotationStatus(ctx context.Context, platformName string) ([]stor
 func (a *App) driverForCA(gen *store.CAGeneration) (platform.Driver, error) {
 	cfg := a.set.Platforms[config.Platform(gen.Platform)]
 	if cfg == nil {
-		return nil, fmt.Errorf("app.ca_rotate: 平台 %s 未配置", gen.Platform)
+		return nil, i18n.NewError("app.platform_not_configured", gen.Platform)
 	}
 	copyCfg := *cfg
 	copyCfg.Paths = make(map[string]string, len(cfg.Paths))
@@ -156,7 +157,7 @@ func (a *App) driverForCA(gen *store.CAGeneration) (platform.Driver, error) {
 func (a *App) driverForGeneration(ctx context.Context, platformName, fingerprint string) (platform.Driver, *store.CAGeneration, error) {
 	gen, err := a.store.FindCAGenerationByFingerprint(ctx, platformName, fingerprint)
 	if err != nil {
-		return nil, nil, fmt.Errorf("app.ca_rotate: 找不到 CA 代 %s: %w", fingerprint, err)
+		return nil, nil, i18n.WrapError("app.ca_rotate.generation_missing", nil, err)
 	}
 	drv, err := a.driverForCA(gen)
 	if err != nil {
@@ -169,7 +170,7 @@ func (a *App) driverForGeneration(ctx context.Context, platformName, fingerprint
 func (a *App) IssueCARotation(ctx context.Context, platformName string, generation int, req platform.IssueRequest) (*platform.IssueResult, error) {
 	gen, err := a.store.GetCAGeneration(ctx, platformName, generation)
 	if err != nil {
-		return nil, fmt.Errorf("app.ca_rotate: generation %d: %w", generation, err)
+		return nil, i18n.WrapError("app.ca_rotate.generation_invalid", []any{generation}, err)
 	}
 	drv, err := a.driverForCA(gen)
 	if err != nil {
@@ -182,7 +183,7 @@ func (a *App) IssueCARotation(ctx context.Context, platformName string, generati
 func (a *App) GenerateCARotationCRL(ctx context.Context, platformName string, generation int) (string, error) {
 	gen, err := a.store.GetCAGeneration(ctx, platformName, generation)
 	if err != nil {
-		return "", fmt.Errorf("app.ca_rotate: generation %d: %w", generation, err)
+		return "", i18n.WrapError("app.ca_rotate.generation_invalid", []any{generation}, err)
 	}
 	crlFile := gen.CRLFile
 	if crlFile == "" {
@@ -195,10 +196,10 @@ func (a *App) GenerateCARotationCRL(ctx context.Context, platformName string, ge
 	if _, err := run.Run(ctx, runner.Command{Argv: []string{
 		"openssl", "ca", "-config", gen.ConfigPath, "-gencrl", "-out", crlFile,
 	}}); err != nil {
-		return "", fmt.Errorf("app.ca_rotate crl: %w", err)
+		return "", i18n.WrapError("app.ca_rotate.crl_failed", nil, err)
 	}
 	if _, err := os.Stat(crlFile); err != nil {
-		return "", fmt.Errorf("app.ca_rotate crl: %w", err)
+		return "", i18n.WrapError("app.ca_rotate.crl_failed", nil, err)
 	}
 	_ = os.Chmod(crlFile, 0o644)
 	a.log("ca.rotate.crl", audit.OutcomeSuccess, platformName, "",

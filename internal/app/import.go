@@ -47,10 +47,10 @@ func (a *App) Import(ctx context.Context, platformName string, req ImportRequest
 	}()
 	cfg := a.set.Platforms[config.Platform(platformName)]
 	if cfg == nil {
-		return nil, fmt.Errorf("app.import: 平台 %s 未配置", platformName)
+		return nil, errf("platform_not_configured", platformName)
 	}
 	if cfg.Platform != config.PlatformSS && cfg.Platform != config.PlatformOP {
-		return nil, fmt.Errorf("app.import: 平台 %s 不支持外部证书导入", platformName)
+		return nil, errf("import_platform_unsupported", platformName)
 	}
 	var cert *x509.Certificate
 	var key crypto.PrivateKey
@@ -59,10 +59,10 @@ func (a *App) Import(ctx context.Context, platformName string, req ImportRequest
 	switch {
 	case req.P12File != "":
 		if req.CertFile != "" || req.KeyFile != "" {
-			return nil, fmt.Errorf("app.import: --p12 与 --cert/--key 不能同时使用")
+			return nil, errf("import_p12_conflict")
 		}
 		if req.PasswordFile == "" {
-			return nil, fmt.Errorf("app.import: --p12 需要 --password-file")
+			return nil, errf("import_p12_password_required")
 		}
 		p12Path, err := filepath.Abs(req.P12File)
 		if err != nil {
@@ -101,24 +101,24 @@ func (a *App) Import(ctx context.Context, platformName string, req ImportRequest
 		files["key"] = keyPath
 		format = "cert-key"
 	default:
-		return nil, fmt.Errorf("app.import: 需要 --cert/--key 或 --p12")
+		return nil, errf("import_source_required")
 	}
 	if err := keyMatchesCert(cert, key); err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC()
 	if now.After(cert.NotAfter) && !req.AllowExpired {
-		return nil, fmt.Errorf("app.import: 证书已过期（%s），如确需导入请加 --allow-expired", cert.NotAfter.UTC().Format(time.RFC3339))
+		return nil, errf("import_expired", cert.NotAfter.UTC().Format(time.RFC3339))
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		name = strings.TrimSpace(cert.Subject.CommonName)
 	}
 	if name == "" {
-		return nil, fmt.Errorf("app.import: 证书没有 CN，请用 --name 指定")
+		return nil, errf("import_cn_missing")
 	}
 	if len(name) > 64 || strings.ContainsAny(name, "/\\\x00") {
-		return nil, fmt.Errorf("app.import: 名称不合法")
+		return nil, errf("import_name_invalid")
 	}
 	serial := strings.ToUpper(cert.SerialNumber.Text(16))
 	if err := a.checkImportConflict(ctx, platformName, name, serial); err != nil {
@@ -159,7 +159,7 @@ func (a *App) checkImportConflict(ctx context.Context, platformName, name, seria
 			for _, c := range creds {
 				seen[c.Name] = true
 				if strings.EqualFold(c.Serial, serial) && serial != "" {
-					return fmt.Errorf("app.import: 序列号 %s 已存在（%s）", serial, c.Name)
+					return errf("import_serial_exists", serial, c.Name)
 				}
 			}
 		}
@@ -167,10 +167,10 @@ func (a *App) checkImportConflict(ctx context.Context, platformName, name, seria
 	if creds, err := a.store.ListCredentials(ctx, platformName); err == nil {
 		for _, c := range creds {
 			if c.Name == name {
-				return fmt.Errorf("app.import: 名称 %s 已存在", name)
+				return errf("import_name_exists", name)
 			}
 			if strings.EqualFold(c.Serial, serial) && serial != "" && !seen[c.Name] {
-				return fmt.Errorf("app.import: 序列号 %s 已存在（%s）", serial, c.Name)
+				return errf("import_serial_exists", serial, c.Name)
 			}
 		}
 	}
@@ -186,7 +186,7 @@ func checkSecretFile(path string) error {
 		return err
 	}
 	if info.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("app.import: %s 权限过宽，要求 0600", path)
+		return errf("import_permissions", path)
 	}
 	return nil
 }
@@ -198,7 +198,7 @@ func readCertKey(certPath, keyPath string) (*x509.Certificate, crypto.PrivateKey
 	}
 	block, _ := pem.Decode(certData)
 	if block == nil || block.Type != "CERTIFICATE" {
-		return nil, nil, fmt.Errorf("app.import: %s 不是 PEM 证书", certPath)
+		return nil, nil, errf("import_invalid_cert", certPath)
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
@@ -244,17 +244,17 @@ func readP12(ctx context.Context, p12Path, passPath string) (*x509.Certificate, 
 		}
 	}
 	if key == nil {
-		return nil, nil, fmt.Errorf("app.import p12: 未找到私钥")
+		return nil, nil, errf("import_p12_no_key")
 	}
 	if len(certs) == 0 {
-		return nil, nil, fmt.Errorf("app.import p12: 未找到证书")
+		return nil, nil, errf("import_p12_no_cert")
 	}
 	for _, cert := range certs {
 		if keyMatchesCert(cert, key) == nil {
 			return cert, key, nil
 		}
 	}
-	return nil, nil, fmt.Errorf("app.import p12: 证书与私钥不匹配")
+	return nil, nil, errf("import_key_mismatch")
 }
 
 func parsePrivateKey(data []byte) (crypto.PrivateKey, error) {
@@ -280,13 +280,13 @@ func parsePrivateKey(data []byte) (crypto.PrivateKey, error) {
 			}
 		}
 	}
-	return nil, fmt.Errorf("app.import: 未找到可解析的私钥")
+	return nil, errf("import_key_parse")
 }
 
 func keyMatchesCert(cert *x509.Certificate, key crypto.PrivateKey) error {
 	signer, ok := key.(crypto.Signer)
 	if !ok {
-		return fmt.Errorf("app.import: 私钥不支持签名")
+		return errf("import_key_signer")
 	}
 	certPub, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
 	if err != nil {
@@ -297,7 +297,7 @@ func keyMatchesCert(cert *x509.Certificate, key crypto.PrivateKey) error {
 		return fmt.Errorf("app.import: %w", err)
 	}
 	if !bytes.Equal(certPub, keyPub) {
-		return fmt.Errorf("app.import: 证书与私钥不匹配")
+		return errf("import_key_mismatch")
 	}
 	return nil
 }

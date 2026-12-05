@@ -32,6 +32,24 @@ sudo install -m 0600 examples/config/ss.json /etc/neca/ss.json
 - `variables` 中的变量名只能由字母/数字/下划线组成，值不能嵌套；
 - 不要把真实口令、私钥或生产主机信息写进样板文件。
 
+## WireGuard 重载 helper
+
+WireGuard 的 wg0.conf 含 Address 等 wg-quick 专用字段，不能直接交给 wg syncconf。使用 helper：
+
+~~~bash
+cat > /usr/local/sbin/neca-wg-reload <<'EOF'
+#!/bin/sh
+set -eu
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+wg-quick strip wg0 > "$tmp"
+wg syncconf wg0 "$tmp"
+EOF
+chmod 0755 /usr/local/sbin/neca-wg-reload
+~~~
+
+样例 wg.json 的 reload 指向该 helper。
+
 ## 重要
 
 neca **不会**在首次启动时自动生成这些文件。复制、修改、校验路径后再运行：

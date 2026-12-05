@@ -29,8 +29,14 @@ func TestMigrateV1ToV2(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 4 {
+	if version != 5 {
 		t.Fatalf("version = %d", version)
+	}
+	for _, column := range []string{"activated_at", "retired_at"} {
+		has, err := s.hasColumn(t.Context(), "ca_generations", column)
+		if err != nil || !has {
+			t.Fatalf("ca_generations.%s missing: %v", column, err)
+		}
 	}
 	for _, table := range []string{"wg_peers", "ca_authorities", "ca_generations"} {
 		var name string

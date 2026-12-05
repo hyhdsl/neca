@@ -3,6 +3,7 @@ package config
 
 import (
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -92,7 +93,7 @@ func validatePath(key, value string) error {
 	if strings.ContainsRune(value, 0) {
 		return newError("config.invalid_path", "paths."+key, "包含 NUL")
 	}
-	if !path.IsAbs(value) {
+	if !path.IsAbs(value) && !filepath.IsAbs(value) {
 		return newError("config.relative_path", "paths."+key, value)
 	}
 	if strings.Contains(value, "..") {

@@ -1,0 +1,254 @@
+// 本文件实现 v3 平台上下文 CLI（neca <platform> <cmd> 与交互 shell）。
+package cli3
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+
+	"golang.org/x/term"
+
+	"github.com/hyhdsl/neca/internal/app"
+	"github.com/hyhdsl/neca/internal/platform"
+	"github.com/hyhdsl/neca/internal/version"
+)
+
+// Run 是 v3 CLI 入口。
+func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 1 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
+		writeHelp(stdout)
+		return 0
+	}
+	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
+		fmt.Fprintln(stdout, version.Get().StringFor("neca"))
+		return 0
+	}
+	configDir := ""
+	rest := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--config-dir" {
+			if i+1 >= len(args) {
+				fmt.Fprintln(stderr, "[ERR]  --config-dir 缺少目录")
+				return 2
+			}
+			configDir = args[i+1]
+			i++
+			continue
+		}
+		rest = append(rest, args[i])
+	}
+	a, err := app.Open(configDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "[ERR]  %v\n", err)
+		return 3
+	}
+	defer func() { _ = a.Close() }()
+
+	if len(rest) == 0 {
+		fmt.Fprintln(stdout, "neca v3 —— 平台上下文")
+		fmt.Fprintln(stdout, "用法: neca <platform> [command]")
+		fmt.Fprintf(stdout, "已配置平台: %s\n", strings.Join(a.Platforms(), ", "))
+		return 0
+	}
+	platformName := rest[0]
+	if _, ok := a.Driver(platformName); !ok {
+		fmt.Fprintf(stderr, "[ERR]  平台 %s 未配置\n", platformName)
+		return 2
+	}
+	if len(rest) == 1 {
+		if f, ok := stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+			return interactive(a, platformName, stdin, stdout, stderr)
+		}
+		fmt.Fprintf(stderr, "[ERR]  %s 需要子命令；一次性用法: neca %s <command>\n", platformName, platformName)
+		return 2
+	}
+	return dispatch(a, platformName, rest[1:], stdout, stderr)
+}
+
+func interactive(a *app.App, platformName string, stdin io.Reader, stdout, stderr io.Writer) int {
+	scanner := bufio.NewScanner(stdin)
+	prompt := "neca/" + platformName + "> "
+	for {
+		fmt.Fprint(stdout, prompt)
+		if !scanner.Scan() {
+			fmt.Fprintln(stdout)
+			return 0
+		}
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if fields[0] == "exit" || fields[0] == "quit" {
+			return 0
+		}
+		_ = dispatch(a, platformName, fields, stdout, stderr)
+	}
+}
+
+func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.Writer) int {
+	pos, opt, err := parse(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "[ERR]  %v\n", err)
+		return 2
+	}
+	ctx := context.Background()
+	switch pos[0] {
+	case "help":
+		writeHelp(stdout)
+		return 0
+	case "list":
+		creds, err := a.List(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "list", "data": creds})
+		}
+		fmt.Fprintln(stdout, "NAME\tSTATUS\tSERIAL\tEXPIRES")
+		for _, c := range creds {
+			expires := ""
+			if !c.NotAfter.IsZero() {
+				expires = c.NotAfter.Format("2006-01-02")
+			}
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", c.Name, c.Status, c.Serial, expires)
+		}
+		return 0
+	case "show":
+		if len(pos) < 2 {
+			return usage(stderr, "show <name>")
+		}
+		c, err := a.Show(ctx, platformName, pos[1])
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "show", "data": c})
+		}
+		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", c.Name, c.Status, c.Serial, c.NotAfter.Format("2006-01-02"))
+		return 0
+	case "issue":
+		if len(pos) < 2 {
+			return usage(stderr, "issue <name> [--profile client] [--days N]")
+		}
+		res, err := a.Issue(ctx, platformName, platform.IssueRequest{Name: pos[1], Profile: opt.profile, Days: opt.days})
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "issue", "data": res})
+		}
+		fmt.Fprintf(stdout, "ISSUED\t%s\t%s\n", res.Credential.Name, res.Credential.Serial)
+		for kind, path := range res.Files {
+			fmt.Fprintf(stdout, "%s\t%s\n", kind, path)
+		}
+		return 0
+	case "revoke":
+		if len(pos) < 2 {
+			return usage(stderr, "revoke <name> [--reason R]")
+		}
+		if err := a.Revoke(ctx, platformName, platform.CredentialRef{Name: pos[1]}, opt.reason); err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "revoke"})
+		}
+		fmt.Fprintf(stdout, "REVOKED\t%s\n", pos[1])
+		return 0
+	case "status":
+		st, err := a.Status(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "status", "data": st})
+		}
+		fmt.Fprintf(stdout, "platform=%s layout=%s healthy=%v\n", st.Platform, st.Layout, st.Healthy)
+		for _, d := range st.Details {
+			fmt.Fprintf(stdout, "  %s\n", d)
+		}
+		return 0
+	case "reload":
+		if err := a.Reload(ctx, platformName); err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "reload"})
+		}
+		fmt.Fprintln(stdout, "RELOADED")
+		return 0
+	default:
+		fmt.Fprintf(stderr, "[ERR]  未知命令 %s\n", pos[0])
+		return 2
+	}
+}
+
+type options struct {
+	json    bool
+	profile string
+	days    int
+	reason  string
+}
+
+func parse(args []string) ([]string, options, error) {
+	var opt options
+	pos := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--json":
+			opt.json = true
+		case "--profile":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("--profile 缺少值")
+			}
+			opt.profile = args[i+1]
+			i++
+		case "--days":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("--days 缺少值")
+			}
+			days, err := strconv.Atoi(args[i+1])
+			if err != nil {
+				return nil, opt, fmt.Errorf("--days 必须是整数")
+			}
+			opt.days = days
+			i++
+		case "--reason":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("--reason 缺少值")
+			}
+			opt.reason = args[i+1]
+			i++
+		default:
+			pos = append(pos, args[i])
+		}
+	}
+	if len(pos) == 0 {
+		return nil, opt, fmt.Errorf("缺少命令")
+	}
+	return pos, opt, nil
+}
+
+func emitJSON(w io.Writer, value any) int {
+	_ = json.NewEncoder(w).Encode(value)
+	return 0
+}
+
+func fail(stderr io.Writer, err error) int {
+	fmt.Fprintf(stderr, "[ERR]  %v\n", err)
+	return 4
+}
+
+func usage(stderr io.Writer, text string) int {
+	fmt.Fprintf(stderr, "[ERR]  用法: %s\n", text)
+	return 2
+}
+
+func writeHelp(w io.Writer) {
+	fmt.Fprintln(w, "命令: list/show/issue/revoke/status/reload/help/exit")
+}

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 )
 
 // Audit 是审计日志配置。
@@ -27,9 +28,13 @@ type Backup struct {
 type Global struct {
 	SchemaVersion int
 	Language      string
+	StorePath     string
 	Audit         Audit
 	Backup        Backup
 }
+
+// DefaultStorePath 是元数据数据库默认路径。
+const DefaultStorePath = "/var/lib/neca/neca.db"
 
 // DefaultGlobal 返回缺失全局文件时的默认值。
 func DefaultGlobal() *Global {
@@ -66,10 +71,13 @@ func (g *Global) Validate() error {
 	if g.Audit.MaxBytes < 0 || g.Audit.Keep < 0 {
 		return newError("config.invalid_audit", "audit", "maxBytes/keep 不能为负")
 	}
-	if g.Audit.File != "" && !path.IsAbs(g.Audit.File) {
+	if g.Audit.File != "" && !path.IsAbs(g.Audit.File) && !filepath.IsAbs(g.Audit.File) {
 		return newError("config.relative_path", "audit.file", g.Audit.File)
 	}
-	if g.Backup.Dir != "" && !path.IsAbs(g.Backup.Dir) {
+	if g.StorePath != "" && !path.IsAbs(g.StorePath) && !filepath.IsAbs(g.StorePath) {
+		return newError("config.relative_path", "storePath", g.StorePath)
+	}
+	if g.Backup.Dir != "" && !path.IsAbs(g.Backup.Dir) && !filepath.IsAbs(g.Backup.Dir) {
 		return newError("config.relative_path", "backup.dir", g.Backup.Dir)
 	}
 	return nil

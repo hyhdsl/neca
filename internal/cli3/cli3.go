@@ -261,6 +261,26 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		}
 		fmt.Fprintf(stdout, "REVOKED\t%s\n", pos[1])
 		return 0
+	case "import":
+		res, err := a.Import(ctx, platformName, app.ImportRequest{
+			CertFile: opt.certFile, KeyFile: opt.keyFile, P12File: opt.p12File,
+			PasswordFile: opt.passwordFile, Name: opt.name, AllowExpired: opt.allowExpired, DryRun: opt.dryRun,
+		})
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "import", "data": res})
+		}
+		if res.DryRun {
+			fmt.Fprintf(stdout, "DRY-RUN\t%s\t%s\n", res.Credential.Name, res.Credential.Serial)
+		} else {
+			fmt.Fprintf(stdout, "IMPORTED\t%s\t%s\n", res.Credential.Name, res.Credential.Serial)
+		}
+		for kind, path := range res.Files {
+			fmt.Fprintf(stdout, "%s\t%s\n", kind, path)
+		}
+		return 0
 	case "ca":
 		if len(pos) < 2 {
 			return usage(stderr, i18n.T("cli3.usage.ca"))
@@ -415,18 +435,24 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 }
 
 type options struct {
-	json    bool
-	profile string
-	days    int
-	reason  string
-	server  bool
-	sync    bool
-	dir     string
-	out     string
-	file    string
-	inPlace bool
-	yes     bool
-	dryRun  bool
+	json         bool
+	profile      string
+	days         int
+	reason       string
+	server       bool
+	sync         bool
+	dir          string
+	out          string
+	file         string
+	inPlace      bool
+	yes          bool
+	dryRun       bool
+	certFile     string
+	keyFile      string
+	p12File      string
+	passwordFile string
+	name         string
+	allowExpired bool
 }
 
 func parse(args []string) ([]string, options, error) {
@@ -446,6 +472,38 @@ func parse(args []string) ([]string, options, error) {
 			opt.yes = true
 		case "--dry-run":
 			opt.dryRun = true
+		case "--allow-expired":
+			opt.allowExpired = true
+		case "--cert":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--cert")
+			}
+			opt.certFile = args[i+1]
+			i++
+		case "--key":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--key")
+			}
+			opt.keyFile = args[i+1]
+			i++
+		case "--p12":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--p12")
+			}
+			opt.p12File = args[i+1]
+			i++
+		case "--password-file":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--password-file")
+			}
+			opt.passwordFile = args[i+1]
+			i++
+		case "--name":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--name")
+			}
+			opt.name = args[i+1]
+			i++
 		case "--dir":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.dir_missing"))

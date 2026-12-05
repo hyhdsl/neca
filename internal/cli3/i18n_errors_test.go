@@ -3,6 +3,7 @@ package cli3
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -50,6 +51,51 @@ func TestExactLanguageName(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "en-US") {
 		t.Fatalf("error does not list available languages: %q", errOut.String())
+	}
+}
+
+func TestEnglishErrorMatrix(t *testing.T) {
+	dir := setup(t)
+	outCA := filepath.Join(t.TempDir(), "ca")
+	cases := []struct {
+		name string
+		args []string
+		code string
+	}{
+		{"ca-create", []string{"ca", "create", "--out", outCA, "--cn", ""}, "ca.create.cn_empty"},
+		{"ca-status", []string{"ss", "ca", "status"}, "ca.missing_path"},
+		{"runtime-sync", []string{"ss", "clients", "--sync"}, "app.clients_unsupported"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"--lang", "en-US", "--config-dir", dir}, tc.args...)
+			var out, errOut bytes.Buffer
+			if code := Run(args, strings.NewReader(""), &out, &errOut); code != 4 {
+				t.Fatalf("text code = %d err=%q", code, errOut.String())
+			}
+			if strings.Contains(errOut.String(), "平台") || strings.Contains(errOut.String(), "凭据") {
+				t.Fatalf("text error not localized: %q", errOut.String())
+			}
+			var env struct {
+				OK    bool `json:"ok"`
+				Error struct {
+					Code    string `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			jsonArgs := append([]string{"--lang", "en-US", "--config-dir", dir}, tc.args...)
+			jsonArgs = append(jsonArgs, "--json")
+			var jout, jerr bytes.Buffer
+			if code := Run(jsonArgs, strings.NewReader(""), &jout, &jerr); code != 4 {
+				t.Fatalf("json code = %d err=%q", code, jerr.String())
+			}
+			if err := json.Unmarshal(jerr.Bytes(), &env); err != nil {
+				t.Fatalf("invalid json: %v %q", err, jerr.String())
+			}
+			if env.OK || env.Error.Code != tc.code || env.Error.Message == "" {
+				t.Fatalf("envelope = %+v", env)
+			}
+		})
 	}
 }
 

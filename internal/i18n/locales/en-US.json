@@ -104,5 +104,22 @@
   "error.app.renew_imported": "Imported credential %s cannot be renewed",
   "error.app.renew_generation_missing": "The old certificate CA generation does not exist",
   "error.app.renew_revoke_failed": "New certificate %s was issued, but revoking the old certificate failed",
-  "error.app.revoke_imported": "Imported credential %s cannot be revoked by neca"
+  "error.app.revoke_imported": "Imported credential %s cannot be revoked by neca",
+  "error.app.clients_unsupported": "Platform %s does not support client snapshots",
+  "error.app.clients_failed": "Client snapshot failed (%s)",
+  "error.app.clients_parse_failed": "Client snapshot parse failed (%s)",
+  "error.app.clients_store_failed": "Client snapshot write failed",
+  "error.app.clients_no_status": "No usable status action or client",
+  "error.app.sync_unsupported": "Platform %s does not support %s sync",
+  "error.app.sync_action_missing": "exec.actions.%s is not configured",
+  "error.app.sync_failed": "%s sync failed",
+  "error.app.instance_missing": "Instance is missing",
+  "error.app.crl_invalid": "Not a PEM CRL",
+  "error.app.runtime_read_failed": "Failed to read runtime state",
+  "error.app.list_failed": "Failed to list credentials",
+  "error.app.issue_failed": "Issuance failed",
+  "error.app.revoke_failed": "Revocation failed",
+  "error.app.reload_failed": "Reload failed",
+  "error.app.status_failed": "Failed to read status",
+  "error.unknown": "Unknown error"
 }

@@ -36,6 +36,22 @@ type Coded interface {
 	ErrorCode() string
 }
 
+// Code 返回语义错误 ID；未知错误返回 error.unknown。
+func Code(err error) string {
+	if err == nil {
+		return "error.unknown"
+	}
+	var le *Error
+	if errors.As(err, &le) {
+		return le.Code
+	}
+	var coded Coded
+	if errors.As(err, &coded) {
+		return coded.ErrorCode()
+	}
+	return "error.unknown"
+}
+
 // Message 返回当前语言的错误文案；无翻译时回退 code 或原始错误。
 func Message(err error) string {
 	if err == nil {

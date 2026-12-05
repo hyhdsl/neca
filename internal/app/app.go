@@ -180,7 +180,7 @@ func (a *App) List(ctx context.Context, platformName string) ([]credential.Crede
 	}
 	creds, err := d.List(ctx)
 	if err != nil {
-		return nil, err
+		return nil, i18n.WrapError("app.list_failed", nil, err)
 	}
 	for i := range creds {
 		if creds[i].CreatedAt.IsZero() {
@@ -266,7 +266,7 @@ func (a *App) issueWithDriver(ctx context.Context, platformName string, d platfo
 	res, err := d.Issue(ctx, req)
 	if err != nil {
 		a.log(event, audit.OutcomeFailure, platformName, req.Name, map[string]string{"error": err.Error()})
-		return nil, err
+		return nil, i18n.WrapError("app.issue_failed", nil, err)
 	}
 	res.Credential.CAFingerprint = caFingerprint
 	res.Credential.CreatedAt = time.Now().UTC()
@@ -352,7 +352,7 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 func (a *App) revokeWithDriver(ctx context.Context, platformName string, d platform.Driver, ref platform.CredentialRef, reason string) error {
 	if err := d.Revoke(ctx, ref, reason); err != nil {
 		a.log("cert.revoke", audit.OutcomeFailure, platformName, ref.Name, map[string]string{"error": err.Error()})
-		return err
+		return i18n.WrapError("app.revoke_failed", nil, err)
 	}
 	instance := "pki"
 	if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
@@ -378,7 +378,7 @@ func (a *App) Reload(ctx context.Context, platformName string) error {
 	}
 	if err := d.Reload(ctx); err != nil {
 		a.log("reload", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
-		return err
+		return i18n.WrapError("app.reload_failed", nil, err)
 	}
 	instance := "pki"
 	if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
@@ -395,7 +395,11 @@ func (a *App) Status(ctx context.Context, platformName string) (*platform.Status
 	if !ok {
 		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
-	return d.Status(ctx)
+	st, err := d.Status(ctx)
+	if err != nil {
+		return nil, i18n.WrapError("app.status_failed", nil, err)
+	}
+	return st, nil
 }
 
 func (a *App) log(event string, outcome audit.Outcome, platformName, cred string, detail map[string]string) {

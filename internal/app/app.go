@@ -5,10 +5,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/hyhdsl/neca/internal/audit"
+	"github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
 	"github.com/hyhdsl/neca/internal/platform"
@@ -150,6 +153,29 @@ func (a *App) Show(ctx context.Context, platformName, name string) (*credential.
 	return nil, fmt.Errorf("app: 凭据 %s 不存在", name)
 }
 
+// AdoptCA 校验并采用既有 CA，不复制私钥。
+func (a *App) AdoptCA(ctx context.Context, platformName string) (*ca.CA, error) {
+	cfg := a.set.Platforms[config.Platform(platformName)]
+	if cfg == nil {
+		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+	}
+	crl := cfg.Paths["crlFile"]
+	if _, err := os.Stat(crl); err != nil {
+		crl = ""
+	}
+	paths := ca.Paths{
+		Cert: cfg.Paths["caCert"], Key: cfg.Paths["caKey"], Index: cfg.Paths["indexFile"],
+		Serial: cfg.Paths["serialFile"], CRLNumber: cfg.Paths["crlNumFile"], CRL: crl, Config: cfg.Paths["caConf"],
+	}
+	adopted, err := ca.Adopt(paths)
+	if err != nil {
+		a.log("ca.adopt", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
+		return nil, err
+	}
+	a.log("ca.adopt", audit.OutcomeSuccess, platformName, "", map[string]string{"subject": adopted.Subject})
+	return adopted, nil
+}
+
 // Issue 签发凭据并写入 store/审计。
 func (a *App) Issue(ctx context.Context, platformName string, req platform.IssueRequest) (*platform.IssueResult, error) {
 	d, ok := a.drivers[platformName]
@@ -181,6 +207,23 @@ func (a *App) Issue(ctx context.Context, platformName string, req platform.Issue
 		}
 	}
 	a.log("cert.issue", audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
+	return res, nil
+}
+
+// Renew 先签发新证书，成功后再吊销旧证书。
+func (a *App) Renew(ctx context.Context, platformName, name string, req platform.IssueRequest) (*platform.IssueResult, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("app.renew: name 为空")
+	}
+	req.Name = name + "-" + time.Now().UTC().Format("20060102-150405")
+	res, err := a.Issue(ctx, platformName, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.Revoke(ctx, platformName, platform.CredentialRef{Name: name}, "superseded"); err != nil {
+		return res, fmt.Errorf("app.renew: 新证书 %s 已签发，但旧证书吊销失败: %w", req.Name, err)
+	}
 	return res, nil
 }
 

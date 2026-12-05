@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 
@@ -134,9 +135,9 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		return 0
 	case "issue":
 		if len(pos) < 2 {
-			return usage(stderr, "issue <name> [--profile client] [--days N]")
+			return usage(stderr, "issue <name> [--profile client] [--server] [--days N]")
 		}
-		res, err := a.Issue(ctx, platformName, platform.IssueRequest{Name: pos[1], Profile: opt.profile, Days: opt.days})
+		res, err := a.Issue(ctx, platformName, platform.IssueRequest{Name: pos[1], Profile: opt.profile, Days: opt.days, Server: opt.server})
 		if err != nil {
 			return fail(stderr, err)
 		}
@@ -159,6 +160,35 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "revoke"})
 		}
 		fmt.Fprintf(stdout, "REVOKED\t%s\n", pos[1])
+		return 0
+	case "ca":
+		if len(pos) < 2 || pos[1] != "adopt" {
+			return usage(stderr, "ca adopt")
+		}
+		adopted, err := a.AdoptCA(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca adopt", "data": adopted})
+		}
+		fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", adopted.Subject, adopted.Fingerprint, adopted.NotAfter.Format(time.RFC3339))
+		return 0
+	case "renew":
+		if len(pos) < 2 {
+			return usage(stderr, "renew <name> [--profile client] [--server]")
+		}
+		res, err := a.Renew(ctx, platformName, pos[1], platform.IssueRequest{Profile: opt.profile, Days: opt.days, Server: opt.server})
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "renew", "data": res})
+		}
+		fmt.Fprintf(stdout, "RENEWED\t%s\t%s\told=%s\n", res.Credential.Name, res.Credential.Serial, pos[1])
+		for kind, path := range res.Files {
+			fmt.Fprintf(stdout, "%s\t%s\n", kind, path)
+		}
 		return 0
 	case "status":
 		st, err := a.Status(ctx, platformName)
@@ -193,6 +223,7 @@ type options struct {
 	profile string
 	days    int
 	reason  string
+	server  bool
 }
 
 func parse(args []string) ([]string, options, error) {
@@ -202,6 +233,8 @@ func parse(args []string) ([]string, options, error) {
 		switch args[i] {
 		case "--json":
 			opt.json = true
+		case "--server":
+			opt.server = true
 		case "--profile":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf("--profile 缺少值")
@@ -250,5 +283,5 @@ func usage(stderr io.Writer, text string) int {
 }
 
 func writeHelp(w io.Writer) {
-	fmt.Fprintln(w, "命令: list/show/issue/revoke/status/reload/help/exit")
+	fmt.Fprintln(w, "命令: list/show/issue/revoke/renew/ca adopt/status/reload/help/exit")
 }

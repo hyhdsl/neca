@@ -41,6 +41,7 @@ type IssueRequest struct {
 	Name    string
 	Profile string
 	Days    int
+	Server  bool
 }
 
 // IssueResult 是签发结果。

@@ -38,7 +38,7 @@ keyUsage = digitalSignature,keyEncipherment
 extendedKeyUsage = clientAuth
 CONF
 sed -i "s|__ROOT__|$ROOT|g" ca/openssl.cnf
-openssl req -x509 -newkey rsa:2048 -nodes -keyout ca/ca.key -out ca/ca.crt -days 2 -subj "/CN=Neca E2E CA"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout ca/ca.key -out ca/ca.crt -days 2 -subj "/CN=Neca E2E CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
 chmod 600 ca/ca.key ca/openssl.cnf
 printf 'TLS-CRYPT-E2E\n' > tls-crypt.key
 chmod 600 tls-crypt.key
@@ -46,10 +46,10 @@ cat > neca.json <<JSON
 {"schemaVersion":1,"storePath":"$ROOT/neca.db","audit":{"file":"$ROOT/audit.jsonl"},"language":"zh-CN"}
 JSON
 cat > ss.json <<JSON
-{"schemaVersion":1,"platform":"ss","name":"e2e-ss","layout":"swanctl","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","caKey":"$ROOT/ca/ca.key","indexFile":"$ROOT/ca/index.txt","clientsDir":"$ROOT/clients","crlFile":"$ROOT/ca/ca.crl.pem","deployCrlDir":"$ROOT/deploy"},"instances":[{"id":"ikev2","service":"strongswan"}],"profiles":{"client":{"days":1,"keyBits":2048}},"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
+{"schemaVersion":1,"platform":"ss","name":"e2e-ss","layout":"swanctl","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","caKey":"$ROOT/ca/ca.key","indexFile":"$ROOT/ca/index.txt","serialFile":"$ROOT/ca/serial","crlNumFile":"$ROOT/ca/crlnumber","clientsDir":"$ROOT/clients","crlFile":"$ROOT/ca/ca.crl.pem","deployCrlDir":"$ROOT/deploy"},"instances":[{"id":"ikev2","service":"strongswan"}],"profiles":{"client":{"days":1,"keyBits":2048},"server":{"days":1,"keyBits":2048,"san":["vpn.example","127.0.0.1"]}},"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
 JSON
 cat > op.json <<JSON
-{"schemaVersion":1,"platform":"op","name":"e2e-op","layout":"easyrsa3","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","indexFile":"$ROOT/ca/index.txt","clientsDir":"$ROOT/opclients","crlFile":"$ROOT/ca/op.crl.pem","deployCrlDir":"$ROOT/opdeploy","tlsCryptKey":"$ROOT/tls-crypt.key"},"instances":[{"id":"tcp","service":"openvpn-tcp","proto":"tcp","port":443,"remote":"127.0.0.1","dev":"tap"},{"id":"udp","service":"openvpn-udp","proto":"udp","port":1194,"remote":"127.0.0.1","dev":"tap"}],"profiles":{"client":{"days":1,"keyBits":2048}},"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
+{"schemaVersion":1,"platform":"op","name":"e2e-op","layout":"easyrsa3","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","indexFile":"$ROOT/ca/index.txt","serialFile":"$ROOT/ca/serial","crlNumFile":"$ROOT/ca/crlnumber","clientsDir":"$ROOT/opclients","crlFile":"$ROOT/ca/op.crl.pem","deployCrlDir":"$ROOT/opdeploy","tlsCryptKey":"$ROOT/tls-crypt.key"},"instances":[{"id":"tcp","service":"openvpn-tcp","proto":"tcp","port":443,"remote":"127.0.0.1","dev":"tap"},{"id":"udp","service":"openvpn-udp","proto":"udp","port":1194,"remote":"127.0.0.1","dev":"tap"}],"profiles":{"client":{"days":1,"keyBits":2048}},"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
 JSON
 cat > wg0.conf <<'CONF'
 [Interface]
@@ -64,17 +64,30 @@ cat > wg.json <<JSON
 JSON
 chmod 600 neca.json ss.json op.json wg.json
 
+echo "== ca adopt =="
+$BIN --config-dir "$ROOT" ss ca adopt
+
 echo "== ss list (empty) =="
 $BIN --config-dir "$ROOT" ss list
 echo "== ss issue =="
 $BIN --config-dir "$ROOT" ss issue alice --profile client --days 1
+echo "== ss server cert =="
+$BIN --config-dir "$ROOT" ss issue gateway --server
+openssl x509 -in "$ROOT/clients/gateway.crt" -noout -text | grep -q "TLS Web Server Authentication"
+openssl x509 -in "$ROOT/clients/gateway.crt" -noout -text | grep -q "DNS:vpn.example"
+echo "== ss renew =="
+OUT=$($BIN --config-dir "$ROOT" ss renew alice --profile client)
+echo "$OUT"
+NEW=$(echo "$OUT" | awk '$1=="RENEWED"{print $2}')
+test -n "$NEW"
+test -f "$ROOT/clients/$NEW.crt"
 echo "== ss list/show =="
 $BIN --config-dir "$ROOT" ss list
-$BIN --config-dir "$ROOT" ss show alice
+$BIN --config-dir "$ROOT" ss show "$NEW"
 echo "== ss status =="
 $BIN --config-dir "$ROOT" ss status
 echo "== ss revoke/reload =="
-$BIN --config-dir "$ROOT" ss revoke alice --reason keyCompromise
+$BIN --config-dir "$ROOT" ss revoke "$NEW" --reason keyCompromise
 $BIN --config-dir "$ROOT" ss reload
 test -f "$ROOT/ca/ca.crl.pem"
 test -f "$ROOT/deploy/ca.crl.pem"
@@ -86,8 +99,14 @@ ls -1 "$ROOT/opclients"
 grep -q '<tls-crypt>' "$ROOT/opclients/bob-tcp.ovpn"
 grep -q 'proto tcp' "$ROOT/opclients/bob-tcp.ovpn"
 grep -q 'proto udp' "$ROOT/opclients/bob-udp.ovpn"
+echo "== op renew =="
+OUT=$($BIN --config-dir "$ROOT" op renew bob --profile client)
+echo "$OUT"
+NEW=$(echo "$OUT" | awk '$1=="RENEWED"{print $2}')
+test -n "$NEW"
+test -f "$ROOT/opclients/$NEW-tcp.ovpn"
 echo "== op revoke =="
-$BIN --config-dir "$ROOT" op revoke bob --reason keyCompromise
+$BIN --config-dir "$ROOT" op revoke "$NEW" --reason keyCompromise
 test -f "$ROOT/ca/op.crl.pem"
 test -f "$ROOT/opdeploy/crl.pem"
 

@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "platform": "ss",
+  "name": "strongSwan",
+  "layout": "swanctl",
+  "variables": {
+    "swanctl": "/etc/swanctl",
+    "pki": "/etc/swanctl/pki"
+  },
+  "paths": {
+    "caConf": "{swanctl}/openssl.cnf",
+    "caCert": "{swanctl}/x509ca/ca.crt",
+    "caKey": "{swanctl}/private/ca.key",
+    "indexFile": "{pki}/index.txt",
+    "serialFile": "{pki}/serial",
+    "crlNumFile": "{pki}/crlnumber",
+    "clientsDir": "{swanctl}/clients",
+    "crlFile": "{swanctl}/x509crl/ca.crl.pem",
+    "deployCrlDir": "{swanctl}/x509crl",
+    "trustBundleFile": "{swanctl}/x509ca/ca-bundle.pem",
+    "trustCRLDir": "{swanctl}/x509crl",
+    "caPassphraseFile": "/etc/neca/ca-passphrase"
+  },
+  "instances": [
+    {
+      "id": "ikev2",
+      "service": "strongswan",
+      "reload": {
+        "argv": ["systemctl", "reload", "strongswan"],
+        "host": true,
+        "timeout": "30s"
+      },
+      "status": {
+        "argv": ["ipsec", "status"],
+        "host": true,
+        "timeout": "10s"
+      }
+    }
+  ],
+  "profiles": {
+    "client": {
+      "days": 825,
+      "keyBits": 2048,
+      "san": ["client.example"],
+      "eku": ["clientAuth"]
+    },
+    "server": {
+      "days": 825,
+      "keyBits": 4096,
+      "san": ["vpn.example", "203.0.113.10"],
+      "eku": ["serverAuth"]
+    }
+  },
+  "exec": {
+    "prefix": ["sudo", "-n"],
+    "timeout": "60s",
+    "actions": {
+      "reload": {
+        "argv": ["systemctl", "reload", "strongswan"],
+        "host": true,
+        "timeout": "30s"
+      },
+      "connections": {
+        "argv": ["swanctl", "--list-sas"],
+        "host": true,
+        "timeout": "15s"
+      },
+      "pools": {
+        "argv": ["swanctl", "--list-pools"],
+        "host": false,
+        "timeout": "15s"
+      }
+    }
+  }
+}

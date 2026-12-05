@@ -14,7 +14,7 @@
 - **v3.0.0**：稳定版；
 - **v3.1.0**：当前稳定版；
 - 仅 `neca` CLI，**不含 TUI/Web**；
-- 平台：`ss`、`op`、`wg`。
+- 平台：`ss`、`op`、`wg`；HSM/PKCS#11 **长期搁置**，不在当前路线。
 
 ## ✨ 能力
 
@@ -48,6 +48,28 @@ neca ss revoke alice --reason keyCompromise
 ~~~
 
 安装、配置、平台示例与 CA 操作见下方帮助文档。
+
+## 🧩 配置样板
+
+仓库提供可直接复制修改的泛例：
+
+- [`examples/config/neca.json`](examples/config/neca.json)
+- [`examples/config/ss.json`](examples/config/ss.json)
+- [`examples/config/op.json`](examples/config/op.json)
+- [`examples/config/wg.json`](examples/config/wg.json)
+
+**放置位置**：复制到默认配置目录 `/etc/neca/`（目录 0700、文件 0600）：
+
+~~~bash
+sudo install -d -m 0700 /etc/neca
+sudo install -m 0600 examples/config/neca.json /etc/neca/neca.json
+sudo install -m 0600 examples/config/ss.json /etc/neca/ss.json
+# 按需复制 op.json / wg.json
+~~~
+
+样板是**泛例**，不是生产配置；复制后必须替换路径、域名与实例名。neca **不会**在首次启动时自动生成配置文件。
+
+SQLite 由二进制内置，无需安装 SQLite 服务或 `libsqlite3`；仅需命令行检查时可参考 [安装文档](docs/help/zh/install.md)。
 
 ## 📚 文档
 

@@ -234,3 +234,11 @@ JSON 字段名是稳定契约，不随语言翻译。
 - 平台不能通过 `--platform` 跨平台指定。
 - 多平台只读命令不接受写 flag。
 - 命令执行失败时，标准错误输出人类文案；`--json` 时输出 JSON envelope。
+
+## 10. 当前边界
+
+- 仅 Linux；不含 TUI/Web。
+- HSM/PKCS#11 长期搁置，不在当前路线。
+- CA 双代轮换为 experimental；客户端信任分发不由 neca 推送。
+- 多平台聚合只读。
+- 本版本不提供 Windows 运行时支持。

@@ -14,7 +14,7 @@
   - 审计日志文件及目录（配置了 `audit.file` 时）；
   - CA 操作的目标目录（仅在你执行 CA 命令时）。
 
-所以第一次部署不能只运行 `neca` 就期待得到一套配置模板；请从本文示例复制并修改。
+所以第一次部署不能只运行 `neca` 就期待得到一套配置模板；仓库 `examples/config/` 提供完整泛例，复制到 `/etc/neca/` 后修改即可。本文末尾也给出完整示例。
 
 ## 2. 配置文件放在哪里？
 
@@ -90,6 +90,8 @@
 | `port` | op | 客户端连接端口。 |
 | `remote` | op | 客户端 `.ovpn` 中的连接地址；为空时不生成该实例的客户端配置。 |
 | `dev` | op | `tap` 或 `tun`，写入客户端配置。 |
+| `reload` | 全部 | 实例级 reload 动作；覆盖 `exec.actions.reload`。 |
+| `status` | op | 实例级状态命令；`clients --sync` 用它读取客户端快照。 |
 
 ### `profiles`
 
@@ -104,8 +106,19 @@
 
 ~~~json
 "exec": {
+  "prefix": ["sudo", "-n"],
+  "timeout": "60s",
   "actions": {
-    "reload": { "argv": ["systemctl", "reload", "strongswan"] }
+    "reload": {
+      "argv": ["systemctl", "reload", "strongswan"],
+      "host": true,
+      "timeout": "30s"
+    },
+    "pools": {
+      "argv": ["swanctl", "--list-pools"],
+      "host": false,
+      "timeout": "15s"
+    }
   }
 }
 ~~~
@@ -117,6 +130,24 @@
 | `timeout` | 该动作的超时时间，例如 `30s`。 |
 
 `reload` 必须可重复执行；neca 不默认重启服务，只执行你配置的动作。
+
+### `exec.prefix`、`exec.timeout` 与 `host`
+
+| 字段 | 含义 |
+|---|---|
+| `exec.prefix` | 命令前缀数组；运行时命令和 `host:false` 的动作会加在 `argv` 前。 |
+| `exec.timeout` | 默认超时；动作/实例动作的 `timeout` 优先。 |
+| `exec.actions.*.host` | `true` 时跳过 `exec.prefix`，直接执行 `argv`。 |
+| `exec.actions.*.timeout` | 单个动作超时，例如 `30s`。 |
+
+例：`prefix` 为 `["sudo","-n"]` 时，`host:false` 的 `["swanctl","--list-pools"]` 实际是 `sudo -n swanctl --list-pools`；`host:true` 的 `["systemctl","reload","strongswan"]` 不加强制前缀。
+
+### `variables`
+
+- 变量名必须匹配 `[A-Za-z_][A-Za-z0-9_]*`；
+- 值不能嵌套变量；
+- 在 `paths`、`exec.prefix`、动作 `argv`、实例动作、`profiles.san`/`eku` 和 `tools.argv` 中用 `{name}` 或 `${name}` 引用；
+- 未定义变量直接报 `config.unknown_variable`。
 
 ## 5. strongSwan `ss.json`
 
@@ -259,3 +290,251 @@ WireGuard 块外的手工 peer 不会被删除；neca 只修改标记块。
 - 出现 `config.invalid_json` 时，先用 `python3 -m json.tool 文件` 检查语法。
 - 出现 `config.insecure_permissions` 时，`chmod 600` 配置文件。
 - 出现 `platform.path_missing` 时，检查对应平台的 `paths` 键。
+
+## 9. 完整泛例（含 host、prefix、实例动作）
+
+以下三份是仓库 `examples/config/` 的完整泛例。它们覆盖：
+
+- 全局字段与可选路径；
+- `variables` 变量展开；
+- `exec.prefix`、`exec.timeout`；
+- `exec.actions` 的 `host` 与 `timeout`；
+- 实例级 `reload` / `status` 覆盖；
+- profile 的 `san` / `eku`。
+
+示例中的域名、IP、路径和口令文件都是占位值，必须替换或删除。
+
+### `exec.actions.host` 到底做什么？
+
+- `host: false`（默认）：命令前会加上 `exec.prefix`；
+- `host: true`：跳过 `exec.prefix`，直接执行 `argv`；
+- 实例的 `reload` / `status` 动作优先于全局同名动作；
+- `timeout` 可写在 `exec`、动作或实例动作上。
+
+例如：
+
+~~~json
+"exec": {
+  "prefix": ["sudo", "-n"],
+  "timeout": "60s",
+  "actions": {
+    "reload": {
+      "argv": ["systemctl", "reload", "strongswan"],
+      "host": true,
+      "timeout": "30s"
+    },
+    "pools": {
+      "argv": ["swanctl", "--list-pools"],
+      "host": false,
+      "timeout": "15s"
+    }
+  }
+}
+~~~
+
+上面 reload 实际执行 `systemctl reload strongswan`；pools 实际执行 `sudo -n swanctl --list-pools`。
+
+### strongSwan 完整泛例
+
+~~~json
+{
+  "schemaVersion": 1,
+  "platform": "ss",
+  "name": "strongSwan",
+  "layout": "swanctl",
+  "variables": {
+    "swanctl": "/etc/swanctl",
+    "pki": "/etc/swanctl/pki"
+  },
+  "paths": {
+    "caConf": "{swanctl}/openssl.cnf",
+    "caCert": "{swanctl}/x509ca/ca.crt",
+    "caKey": "{swanctl}/private/ca.key",
+    "indexFile": "{pki}/index.txt",
+    "serialFile": "{pki}/serial",
+    "crlNumFile": "{pki}/crlnumber",
+    "clientsDir": "{swanctl}/clients",
+    "crlFile": "{swanctl}/x509crl/ca.crl.pem",
+    "deployCrlDir": "{swanctl}/x509crl",
+    "trustBundleFile": "{swanctl}/x509ca/ca-bundle.pem",
+    "trustCRLDir": "{swanctl}/x509crl",
+    "caPassphraseFile": "/etc/neca/ca-passphrase"
+  },
+  "instances": [
+    {
+      "id": "ikev2",
+      "service": "strongswan",
+      "reload": {
+        "argv": ["systemctl", "reload", "strongswan"],
+        "host": true,
+        "timeout": "30s"
+      },
+      "status": {
+        "argv": ["ipsec", "status"],
+        "host": true,
+        "timeout": "10s"
+      }
+    }
+  ],
+  "profiles": {
+    "client": {
+      "days": 825,
+      "keyBits": 2048,
+      "san": ["client.example"],
+      "eku": ["clientAuth"]
+    },
+    "server": {
+      "days": 825,
+      "keyBits": 4096,
+      "san": ["vpn.example", "203.0.113.10"],
+      "eku": ["serverAuth"]
+    }
+  },
+  "exec": {
+    "prefix": ["sudo", "-n"],
+    "timeout": "60s",
+    "actions": {
+      "reload": {
+        "argv": ["systemctl", "reload", "strongswan"],
+        "host": true,
+        "timeout": "30s"
+      },
+      "connections": {
+        "argv": ["swanctl", "--list-sas"],
+        "host": true,
+        "timeout": "15s"
+      },
+      "pools": {
+        "argv": ["swanctl", "--list-pools"],
+        "host": false,
+        "timeout": "15s"
+      }
+    }
+  }
+}
+~~~
+
+### OpenVPN 完整泛例
+
+~~~json
+{
+  "schemaVersion": 1,
+  "platform": "op",
+  "name": "OpenVPN",
+  "layout": "easyrsa3",
+  "variables": {
+    "easyrsa": "/etc/openvpn/easy-rsa/pki",
+    "clients": "/etc/openvpn/clients"
+  },
+  "paths": {
+    "caConf": "{easyrsa}/openssl-easyrsa.cnf",
+    "caCert": "{easyrsa}/ca.crt",
+    "caKey": "{easyrsa}/private/ca.key",
+    "indexFile": "{easyrsa}/index.txt",
+    "serialFile": "{easyrsa}/serial",
+    "crlNumFile": "{easyrsa}/crlnumber",
+    "clientsDir": "{clients}",
+    "crlFile": "/etc/openvpn/crl.pem",
+    "tlsCryptKey": "/etc/openvpn/tls-crypt.key",
+    "deployCrlDir": "/etc/openvpn",
+    "trustBundleFile": "{easyrsa}/ca-bundle.pem",
+    "trustCRLDir": "/etc/openvpn/crl.d",
+    "clientCABundleFile": "{clients}/ca-bundle.pem",
+    "caPassphraseFile": "/etc/neca/ca-passphrase"
+  },
+  "instances": [
+    {
+      "id": "tcp",
+      "service": "openvpn-tcp",
+      "proto": "tcp",
+      "port": 443,
+      "remote": "vpn.example",
+      "dev": "tap",
+      "status": {
+        "argv": ["openvpn", "--status", "/run/openvpn/tcp.status"],
+        "host": true,
+        "timeout": "10s"
+      }
+    },
+    {
+      "id": "udp",
+      "service": "openvpn-udp",
+      "proto": "udp",
+      "port": 1194,
+      "remote": "vpn.example",
+      "dev": "tap",
+      "status": {
+        "argv": ["openvpn", "--status", "/run/openvpn/udp.status"],
+        "host": true,
+        "timeout": "10s"
+      }
+    }
+  ],
+  "profiles": {
+    "client": {
+      "days": 825,
+      "keyBits": 2048,
+      "san": ["client.example"],
+      "eku": ["clientAuth"]
+    }
+  },
+  "exec": {
+    "prefix": ["sudo", "-n"],
+    "timeout": "60s",
+    "actions": {
+      "reload": {
+        "argv": ["systemctl", "restart", "openvpn"],
+        "host": true,
+        "timeout": "30s"
+      }
+    }
+  }
+}
+~~~
+
+### WireGuard 完整泛例
+
+~~~json
+{
+  "schemaVersion": 1,
+  "platform": "wg",
+  "name": "WireGuard",
+  "layout": "wg-quick",
+  "variables": {
+    "wg": "/etc/wireguard",
+    "clients": "/etc/wireguard/clients"
+  },
+  "pool": "10.66.0.0/24",
+  "endpoint": "vpn.example:51820",
+  "dns": "1.1.1.1",
+  "keepalive": 25,
+  "allowedIPs": "10.66.0.0/24",
+  "paths": {
+    "configFile": "{wg}/wg0.conf",
+    "serverPublicKey": "{wg}/server.pub",
+    "clientsDir": "{clients}"
+  },
+  "instances": [
+    {
+      "id": "wg0",
+      "service": "wireguard",
+      "reload": {
+        "argv": ["wg", "syncconf", "wg0", "/etc/wireguard/wg0.conf"],
+        "host": true,
+        "timeout": "30s"
+      }
+    }
+  ],
+  "exec": {
+    "prefix": ["sudo", "-n"],
+    "timeout": "60s",
+    "actions": {
+      "reload": {
+        "argv": ["wg", "syncconf", "wg0", "/etc/wireguard/wg0.conf"],
+        "host": true,
+        "timeout": "30s"
+      }
+    }
+  }
+}
+~~~

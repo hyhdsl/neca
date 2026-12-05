@@ -8,10 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	capkg "github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/credential"
 	"github.com/hyhdsl/neca/internal/platform"
+	"github.com/hyhdsl/neca/internal/store"
 )
 
 func TestPrepareCARotation(t *testing.T) {
@@ -40,7 +42,27 @@ func TestPrepareCARotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	res, err := a.PrepareCARotation(context.Background(), "ss", newDir, true)
+	ctx := context.Background()
+	pre, err := a.Issue(ctx, "ss", platform.IssueRequest{Name: "pre-generation", Profile: "client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pre.Credential.CAFingerprint == "" {
+		t.Fatal("pre-generation issue did not record CA fingerprint")
+	}
+	pre.Credential.Status = credential.StatusRevoked
+	if err := a.store.SaveCredential(ctx, pre.Credential); err != nil {
+		t.Fatal(err)
+	}
+	legacy := credential.Credential{
+		ID: "ss/ikev2/legacy-empty", Platform: "ss", InstanceID: "ikev2",
+		Name: "legacy-empty", Kind: credential.KindX509, Profile: "client",
+		Status: credential.StatusActive,
+	}
+	if err := a.store.SaveCredential(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.PrepareCARotation(ctx, "ss", newDir, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +78,18 @@ func TestPrepareCARotation(t *testing.T) {
 	if res.Generations[1].CRLFile != filepath.Join(newDir, "crl.pem") {
 		t.Fatalf("new crl = %q", res.Generations[1].CRLFile)
 	}
-	ctx := context.Background()
+	storedLegacy, err := a.store.GetCredential(ctx, legacy.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if storedLegacy.CAFingerprint != res.Generations[0].Fingerprint {
+		t.Fatalf("legacy fingerprint = %q, want %q", storedLegacy.CAFingerprint, res.Generations[0].Fingerprint)
+	}
+	legacy.CAFingerprint = storedLegacy.CAFingerprint
+	legacy.Status = credential.StatusRevoked
+	if err := a.store.SaveCredential(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
 	for _, gen := range []int{1, 2} {
 		if _, err := a.GenerateCARotationCRL(ctx, "ss", gen); err != nil {
 			t.Fatalf("generate crl %d: %v", gen, err)
@@ -82,6 +115,9 @@ func TestPrepareCARotation(t *testing.T) {
 	}
 	if info.Fingerprint != activated.Fingerprint {
 		t.Fatalf("ca status fingerprint = %s, want %s", info.Fingerprint, activated.Fingerprint)
+	}
+	if info.CRLPath == "" {
+		t.Fatal("activated generation did not sync CRL metadata")
 	}
 	issued, err := a.Issue(ctx, "ss", platform.IssueRequest{Name: "active-issued", Profile: "client"})
 	if err != nil {
@@ -185,5 +221,33 @@ func TestCredentialCAFingerprint(t *testing.T) {
 	got, err := a.store.GetCredential(context.Background(), c.ID)
 	if err != nil || got.CAFingerprint != "abc" {
 		t.Fatalf("got = %+v err=%v", got, err)
+	}
+}
+
+func TestRetireRejectsUnassignedCredentials(t *testing.T) {
+	dir, _ := setup(t)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	ctx := context.Background()
+	gen := store.CAGeneration{
+		Platform: "ss", Generation: 1, Status: CAGenerationRetiring,
+		Fingerprint: "old-ca", CreatedAt: time.Now().UTC(),
+	}
+	if err := a.store.SaveCAGeneration(ctx, gen); err != nil {
+		t.Fatal(err)
+	}
+	legacy := credential.Credential{
+		ID: "ss/ikev2/legacy", Platform: "ss", InstanceID: "ikev2",
+		Name: "legacy", Kind: credential.KindX509, Profile: "client",
+		Status: credential.StatusActive,
+	}
+	if err := a.store.SaveCredential(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.RetireCAGeneration(ctx, "ss", 1, true); err == nil {
+		t.Fatal("retire must reject active credentials without CA fingerprint")
 	}
 }

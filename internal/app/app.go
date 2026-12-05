@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"os"
@@ -278,12 +279,46 @@ func (a *App) Issue(ctx context.Context, platformName string, req platform.Issue
 		if drv != nil {
 			return a.issueWithDriver(ctx, platformName, drv, req, gen.Fingerprint, "cert.issue")
 		}
+		fingerprint, err := a.caFingerprintForIssue(ctx, platformName)
+		if err != nil {
+			return nil, err
+		}
+		d, ok := a.drivers[platformName]
+		if !ok {
+			return nil, i18n.NewError("app.platform_not_configured", platformName)
+		}
+		return a.issueWithDriver(ctx, platformName, d, req, fingerprint, "cert.issue")
 	}
 	d, ok := a.drivers[platformName]
 	if !ok {
 		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	return a.issueWithDriver(ctx, platformName, d, req, "", "cert.issue")
+}
+
+// caFingerprintForIssue 返回当前应写入凭据的 CA 指纹。
+// 优先使用 active 代；没有代时回退到已采用的 CA，最后从平台配置即时校验。
+func (a *App) caFingerprintForIssue(ctx context.Context, platformName string) (string, error) {
+	if gen, err := a.activeCAGeneration(ctx, platformName); err != nil {
+		return "", err
+	} else if gen != nil {
+		return gen.Fingerprint, nil
+	}
+	if stored, err := a.store.GetCA(ctx, platformName); err == nil {
+		return stored.Fingerprint, nil
+	} else if err != sql.ErrNoRows {
+		return "", i18n.WrapError("app.store_read_failed", nil, err)
+	}
+	cfg := a.set.Platforms[config.Platform(platformName)]
+	if cfg == nil || cfg.Paths["caCert"] == "" || cfg.Paths["caKey"] == "" {
+		return "", nil
+	}
+	adopted, err := ca.Adopt(caPaths(cfg))
+	if err != nil {
+		// 没有可用 CA 时仍让驱动返回具体签发错误；只有成功采用的 CA 才写指纹。
+		return "", nil
+	}
+	return adopted.Fingerprint, nil
 }
 
 func (a *App) issueWithDriver(ctx context.Context, platformName string, d platform.Driver, req platform.IssueRequest, caFingerprint, event string) (*platform.IssueResult, error) {

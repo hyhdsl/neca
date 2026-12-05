@@ -50,7 +50,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if langFlag != "" {
 		lang, err := i18n.Resolve(langFlag)
 		if err != nil {
-			fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.error.language", langFlag))
+			fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.error.language", langFlag, strings.Join(i18n.Languages(), " / ")))
 			return 2
 		}
 		_ = i18n.SetLanguage(lang)

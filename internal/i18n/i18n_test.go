@@ -20,15 +20,10 @@ func TestLocaleKeysAligned(t *testing.T) {
 
 func TestNormalizeAndSelect(t *testing.T) {
 	cases := map[string]string{
-		"":        "zh-CN",
-		"zh":      "zh-CN",
-		"zh_CN":   "zh-CN",
-		"zh-Hans": "zh-CN",
-		"zh-TW":   "zh-TW",
-		"zh_TW":   "zh-TW",
-		"zh-Hant": "zh-TW",
-		"en":      "en-US",
-		"en_US":   "en-US",
+		"":      "zh-CN",
+		"zh-CN": "zh-CN",
+		"zh-TW": "zh-TW",
+		"en-US": "en-US",
 	}
 	for raw, want := range cases {
 		got, err := NormalizeLanguage(raw)
@@ -36,8 +31,14 @@ func TestNormalizeAndSelect(t *testing.T) {
 			t.Fatalf("NormalizeLanguage(%q) = %q, %v; want %q", raw, got, err, want)
 		}
 	}
-	if _, err := NormalizeLanguage("fr"); err == nil {
-		t.Fatal("unsupported language should fail")
+	for _, raw := range []string{"zh", "zh_CN", "zh-Hans", "zh_TW", "zh-Hant", "en", "en_US", "en-us", "fr"} {
+		if _, err := NormalizeLanguage(raw); err == nil {
+			t.Fatalf("expected %q to be rejected", raw)
+		}
+	}
+	want := []string{"en-US", "zh-CN", "zh-TW"}
+	if got := Languages(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Languages() = %v, want %v", got, want)
 	}
 }
 

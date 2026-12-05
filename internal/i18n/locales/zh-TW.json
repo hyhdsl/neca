@@ -4,7 +4,7 @@
   "cli3.platforms": "已設定平台: %s",
   "cli3.config_dir_missing": "--config-dir 缺少目錄",
   "cli3.lang_missing": "--lang 缺少值",
-  "cli3.error.language": "不支援的語言：%s（可選 zh-CN / zh-TW / en-US）",
+  "cli3.error.language": "不支援的語言：%s（可選：%s）",
   "cli3.platform_missing": "平台 %s 未設定",
   "cli3.need_subcommand": "%s 需要子指令；一次性用法: neca %s <command>",
   "cli3.unknown_command": "未知指令 %s",

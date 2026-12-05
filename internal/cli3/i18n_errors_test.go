@@ -43,6 +43,16 @@ func TestEnglishCAError(t *testing.T) {
 	}
 }
 
+func TestExactLanguageName(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := Run([]string{"--lang", "en"}, strings.NewReader(""), &out, &errOut); code != 2 {
+		t.Fatalf("code = %d", code)
+	}
+	if !strings.Contains(errOut.String(), "en-US") {
+		t.Fatalf("error does not list available languages: %q", errOut.String())
+	}
+}
+
 func TestImportUsage(t *testing.T) {
 	dir := setup(t)
 	var out, errOut bytes.Buffer

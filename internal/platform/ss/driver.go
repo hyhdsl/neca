@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
@@ -29,7 +30,13 @@ func New(cfg *config.Config) (*Driver, error) {
 	default:
 		return nil, fmt.Errorf("ss: 不支持的 layout %q", cfg.Layout)
 	}
-	return &Driver{cfg: cfg, run: runner.Runner{}}, nil
+	r := runner.Runner{Prefix: cfg.Exec.Prefix}
+	if cfg.Exec.Timeout != "" {
+		if parsed, err := time.ParseDuration(cfg.Exec.Timeout); err == nil {
+			r.Timeout = parsed
+		}
+	}
+	return &Driver{cfg: cfg, run: r}, nil
 }
 
 // NewWithRunner 使用注入的执行器构造驱动（测试用）。
@@ -47,7 +54,10 @@ func (d *Driver) Platform() string { return string(config.PlatformSS) }
 
 // Capabilities 返回只读能力。
 func (d *Driver) Capabilities() platform.Capabilities {
-	return platform.Capabilities{platform.CapList: true, platform.CapStatus: true}
+	return platform.Capabilities{
+		platform.CapList: true, platform.CapStatus: true,
+		platform.CapIssue: true, platform.CapRevoke: true, platform.CapReload: true,
+	}
 }
 
 // Validate 检查 index 路径。

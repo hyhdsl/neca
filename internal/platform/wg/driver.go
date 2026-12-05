@@ -12,6 +12,7 @@ import (
 
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/lockfile"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/runner"
 )
@@ -109,6 +110,11 @@ func (d *Driver) Issue(_ context.Context, req platform.IssueRequest) (*platform.
 	if !reName.MatchString(name) {
 		return nil, fmt.Errorf("wg.issue: 名称不合法")
 	}
+	lock, err := lockfile.Acquire(d.cfg.Paths["configFile"] + ".neca.lock")
+	if err != nil {
+		return nil, fmt.Errorf("wg.issue lock: %w", err)
+	}
+	defer lock.Close()
 	configPath := d.cfg.Paths["configFile"]
 	m, err := readManaged(configPath)
 	if err != nil {
@@ -159,6 +165,11 @@ func (d *Driver) Issue(_ context.Context, req platform.IssueRequest) (*platform.
 // Revoke 从管理块移除 peer 并热加载。
 func (d *Driver) Revoke(ctx context.Context, ref platform.CredentialRef, _ string) error {
 	name := strings.TrimSpace(ref.Name)
+	lock, err := lockfile.Acquire(d.cfg.Paths["configFile"] + ".neca.lock")
+	if err != nil {
+		return fmt.Errorf("wg.revoke lock: %w", err)
+	}
+	defer lock.Close()
 	m, err := readManaged(d.cfg.Paths["configFile"])
 	if err != nil {
 		return err

@@ -65,7 +65,7 @@ JSON
 chmod 600 neca.json ss.json op.json wg.json
 
 echo "== ca adopt =="
-$BIN --config-dir "$ROOT" ss ca adopt
+NECA_CONFIG_DIR="$ROOT" $BIN ss ca adopt
 
 echo "== ss list (empty) =="
 $BIN --config-dir "$ROOT" ss list

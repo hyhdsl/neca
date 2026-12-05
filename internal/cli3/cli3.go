@@ -86,7 +86,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
-	if len(rest) >= 2 && rest[0] == "ca" && (rest[1] == "create" || rest[1] == "verify" || rest[1] == "restore") {
+	if len(rest) >= 2 && rest[0] == "ca" && (rest[1] == "create" || rest[1] == "verify" || rest[1] == "restore" || rest[1] == "rotate") {
 		return dispatchCA(a, rest[1:], stdout, stderr)
 	}
 	if len(rest) > 0 && rest[0] == "backup" {
@@ -111,6 +111,73 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return dispatch(a, platformName, rest[1:], stdout, stderr)
+}
+
+func dispatchCARotate(a *app.App, args []string, opt options, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		return usage(stderr, i18n.T("cli3.usage.ca_rotate"))
+	}
+	ctx := context.Background()
+	switch args[0] {
+	case "prepare":
+		if opt.platform == "" || opt.newDir == "" {
+			return usage(stderr, i18n.T("cli3.usage.ca_rotate"))
+		}
+		res, err := a.PrepareCARotation(ctx, opt.platform, opt.newDir, opt.yes)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate prepare", "data": res})
+		}
+		for _, g := range res.Generations {
+			fmt.Fprintf(stdout, "GEN\t%d\t%s\t%s\t%s\n", g.Generation, g.Status, g.Fingerprint, g.Subject)
+		}
+		return 0
+	case "status":
+		if opt.platform == "" {
+			return usage(stderr, i18n.T("cli3.usage.ca_rotate"))
+		}
+		gens, err := a.CARotationStatus(ctx, opt.platform)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate status", "data": gens})
+		}
+		for _, g := range gens {
+			fmt.Fprintf(stdout, "GEN\t%d\t%s\t%s\t%s\n", g.Generation, g.Status, g.Fingerprint, g.Subject)
+		}
+		return 0
+	case "issue":
+		if opt.platform == "" || opt.generation == 0 || opt.name == "" {
+			return usage(stderr, i18n.T("cli3.usage.ca_rotate"))
+		}
+		res, err := a.IssueCARotation(ctx, opt.platform, opt.generation, platform.IssueRequest{Name: opt.name, Profile: opt.profile, Server: opt.server})
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate issue", "data": res})
+		}
+		fmt.Fprintf(stdout, "ISSUED\t%s\t%s\tca=%s\n", res.Credential.Name, res.Credential.Serial, res.Credential.CAFingerprint)
+		return 0
+	case "crl":
+		if opt.platform == "" || opt.generation == 0 {
+			return usage(stderr, i18n.T("cli3.usage.ca_rotate"))
+		}
+		path, err := a.GenerateCARotationCRL(ctx, opt.platform, opt.generation)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate crl", "data": map[string]string{"path": path}})
+		}
+		fmt.Fprintf(stdout, "CRL\t%s\n", path)
+		return 0
+	default:
+		return usage(stderr, i18n.T("cli3.usage.ca_rotate"))
+	}
 }
 
 func dispatchCA(a *app.App, args []string, stdout, stderr io.Writer) int {
@@ -142,6 +209,8 @@ func dispatchCA(a *app.App, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", res.Subject, res.Fingerprint, res.NotAfter.Format(time.RFC3339))
 		fmt.Fprintf(stdout, "DIR\t%s\n", res.Dir)
 		return 0
+	case "rotate":
+		return dispatchCARotate(a, pos[1:], opt, stdout, stderr)
 	case "restore":
 		if opt.file == "" || opt.platform == "" || opt.out == "" {
 			return usage(stderr, i18n.T("cli3.usage.ca_restore"))
@@ -528,6 +597,8 @@ type options struct {
 	name         string
 	allowExpired bool
 	platform     string
+	newDir       string
+	generation   int
 }
 
 func parse(args []string) ([]string, options, error) {
@@ -549,6 +620,22 @@ func parse(args []string) ([]string, options, error) {
 			opt.dryRun = true
 		case "--allow-expired":
 			opt.allowExpired = true
+		case "--new-dir":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--new-dir")
+			}
+			opt.newDir = args[i+1]
+			i++
+		case "--generation":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--generation")
+			}
+			g, err := strconv.Atoi(args[i+1])
+			if err != nil || g <= 0 {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--generation")
+			}
+			opt.generation = g
+			i++
 		case "--platform":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--platform")

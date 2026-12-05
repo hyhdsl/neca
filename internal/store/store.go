@@ -95,7 +95,85 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("store.migrate: %w", err)
 		}
 	}
+	if version < 4 {
+		hasCred, err := s.hasTable(ctx, "credentials")
+		if err != nil {
+			return fmt.Errorf("store.migrate: %w", err)
+		}
+		if hasCred {
+			hasCol, err := s.hasColumn(ctx, "credentials", "ca_fingerprint")
+			if err != nil {
+				return fmt.Errorf("store.migrate: %w", err)
+			}
+			if !hasCol {
+				if _, err := s.db.ExecContext(ctx, `ALTER TABLE credentials ADD COLUMN ca_fingerprint TEXT`); err != nil {
+					return fmt.Errorf("store.migrate: %w", err)
+				}
+			}
+		}
+		for _, stmt := range schemaV4 {
+			if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("store.migrate: %w", err)
+			}
+		}
+		if _, err := s.db.ExecContext(ctx,
+			`INSERT INTO schema_migrations(version, applied_at) VALUES(4, ?)`, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			return fmt.Errorf("store.migrate: %w", err)
+		}
+	}
 	return nil
+}
+
+func (s *Store) hasTable(ctx context.Context, name string) (bool, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+func (s *Store) hasColumn(ctx context.Context, table, column string) (bool, error) {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+var schemaV4 = []string{
+	`CREATE TABLE IF NOT EXISTS ca_generations (
+		platform TEXT NOT NULL,
+		generation INTEGER NOT NULL,
+		dir TEXT NOT NULL,
+		cert_path TEXT NOT NULL,
+		key_path TEXT NOT NULL,
+		config_path TEXT NOT NULL,
+		index_file TEXT NOT NULL,
+		serial_file TEXT NOT NULL,
+		crlnumber_file TEXT NOT NULL,
+		crl_file TEXT,
+		fingerprint TEXT NOT NULL,
+		subject TEXT,
+		not_before TEXT,
+		not_after TEXT,
+		status TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		PRIMARY KEY(platform, generation),
+		UNIQUE(platform, fingerprint)
+	)`,
 }
 
 var schemaV1 = []string{

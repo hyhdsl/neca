@@ -116,6 +116,13 @@ $BIN ca verify --dir "$ROOT/newca"
 openssl x509 -in "$ROOT/newca/ca.crt" -noout -text | grep -q "CA:TRUE"
 $BIN ca create --out "$ROOT/newca-dry" --cn "Dry CA" --days 2 --key-bits 2048 --dry-run
 test ! -d "$ROOT/newca-dry"
+echo "== ca rotate prepare/status/issue/crl =="
+$BIN --config-dir "$ROOT" ca rotate prepare --platform ss --new-dir "$ROOT/newca" --yes
+$BIN --config-dir "$ROOT" ca rotate status --platform ss
+$BIN --config-dir "$ROOT" ca rotate issue --platform ss --generation 2 --name rotated --profile client
+$BIN --config-dir "$ROOT" ca rotate crl --platform ss --generation 2
+openssl x509 -in "$ROOT/clients/rotated.crt" -noout -issuer | grep -q "Neca New CA"
+test -f "$ROOT/newca/crl.pem"
 echo "== ss renew =="
 OUT=$($BIN --config-dir "$ROOT" ss renew alice --profile client)
 echo "$OUT"

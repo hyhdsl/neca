@@ -1,0 +1,63 @@
+// 本文件测试双 CA 准备与元数据。
+package app
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"testing"
+
+	capkg "github.com/hyhdsl/neca/internal/ca"
+	"github.com/hyhdsl/neca/internal/credential"
+)
+
+func TestPrepareCARotation(t *testing.T) {
+	oldDir := filepath.Join(t.TempDir(), "oldca")
+	newDir := filepath.Join(t.TempDir(), "newca")
+	if _, err := capkg.Create(capkg.CreateRequest{Dir: oldDir, CommonName: "Old CA", Days: 30, KeyBits: 2048, Yes: true, AllowNonRoot: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := capkg.Create(capkg.CreateRequest{Dir: newDir, CommonName: "New CA", Days: 30, KeyBits: 2048, Yes: true, AllowNonRoot: true}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "neca.json"), fmt.Sprintf(`{"schemaVersion":1,"storePath":"%s"}`, jesc(filepath.Join(dir, "neca.db"))))
+	ss := fmt.Sprintf(`{"schemaVersion":1,"platform":"ss","name":"ss","layout":"swanctl","paths":{"caCert":"%s","caKey":"%s","caConf":"%s","indexFile":"%s","serialFile":"%s","crlNumFile":"%s","clientsDir":"%s"},"instances":[{"id":"ikev2","service":"strongswan"}],"profiles":{"client":{"days":1,"keyBits":2048}}}`,
+		jesc(filepath.Join(oldDir, "ca.crt")), jesc(filepath.Join(oldDir, "ca.key")),
+		jesc(filepath.Join(oldDir, "openssl.cnf")), jesc(filepath.Join(oldDir, "index.txt")),
+		jesc(filepath.Join(oldDir, "serial")), jesc(filepath.Join(oldDir, "crlnumber")),
+		jesc(filepath.Join(dir, "clients")))
+	writeFile(t, filepath.Join(dir, "ss.json"), ss)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	res, err := a.PrepareCARotation(context.Background(), "ss", newDir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generations) != 2 {
+		t.Fatalf("generations = %+v", res.Generations)
+	}
+	if res.Generations[0].Status != CAGenerationActive || res.Generations[1].Status != CAGenerationPrepared {
+		t.Fatalf("status = %+v", res.Generations)
+	}
+}
+
+func TestCredentialCAFingerprint(t *testing.T) {
+	dir, _ := setup(t)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	c := credential.Credential{ID: "ss/ikev2/x", Platform: "ss", InstanceID: "ikev2", Name: "x", Kind: credential.KindX509, Status: credential.StatusActive, CAFingerprint: "abc"}
+	if err := a.store.SaveCredential(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.store.GetCredential(context.Background(), c.ID)
+	if err != nil || got.CAFingerprint != "abc" {
+		t.Fatalf("got = %+v err=%v", got, err)
+	}
+}

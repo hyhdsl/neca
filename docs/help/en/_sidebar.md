@@ -8,5 +8,5 @@
 
 ---
 
-- Version: v3.1.0-preview.1
+- Version: v3.1.0
 - [Repository](https://github.com/hyhdsl/neca)

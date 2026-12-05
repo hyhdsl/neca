@@ -12,7 +12,7 @@
 **neca v3** 是面向**已部署 VPN** 的凭据管理 CLI：接管既有 CA，管理 strongSwan、OpenVPN 与 WireGuard 的证书/peer，维护 CRL、审计与 SQLite 元数据。
 
 - **v3.0.0**：稳定版；
-- **v3.1.0-preview.1**：当前预览版；
+- **v3.1.0**：当前稳定版；
 - 仅 `neca` CLI，**不含 TUI/Web**；
 - 平台：`ss`、`op`、`wg`。
 
@@ -85,7 +85,7 @@ make dev
 ## 📦 发布
 
 - 稳定版：<https://github.com/hyhdsl/neca/releases>
-- 预览版：v3.1.0-preview.1（仅 CLI 资产）
+- 当前稳定版：v3.1.0（Linux CLI 资产）
 - 历史 v2 Release 仍可查看，但不再受支持。
 
 ## ⚖️ 许可与致谢

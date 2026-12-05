@@ -31,7 +31,7 @@
 | 完整备份与 staged/in-place 恢复 | 支持 |
 | 多平台只读聚合 `ss+op`、`ss+op+wg` | 支持 |
 | TUI / Web | 不包含 |
-| HSM/PKCS#11 | 未实现 |
+| HSM/PKCS#11 | 长期搁置，不在当前路线 |
 
 ## 安全提醒
 

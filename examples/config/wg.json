@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "platform": "wg",
+  "name": "WireGuard",
+  "layout": "wg-quick",
+  "variables": {
+    "wg": "/etc/wireguard",
+    "clients": "/etc/wireguard/clients"
+  },
+  "pool": "10.66.0.0/24",
+  "endpoint": "vpn.example:51820",
+  "dns": "1.1.1.1",
+  "keepalive": 25,
+  "allowedIPs": "10.66.0.0/24",
+  "paths": {
+    "configFile": "{wg}/wg0.conf",
+    "serverPublicKey": "{wg}/server.pub",
+    "clientsDir": "{clients}"
+  },
+  "instances": [
+    {
+      "id": "wg0",
+      "service": "wireguard",
+      "reload": {
+        "argv": ["wg", "syncconf", "wg0", "/etc/wireguard/wg0.conf"],
+        "host": true,
+        "timeout": "30s"
+      }
+    }
+  ],
+  "exec": {
+    "prefix": ["sudo", "-n"],
+    "timeout": "60s",
+    "actions": {
+      "reload": {
+        "argv": ["wg", "syncconf", "wg0", "/etc/wireguard/wg0.conf"],
+        "host": true,
+        "timeout": "30s"
+      }
+    }
+  }
+}

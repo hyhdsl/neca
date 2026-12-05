@@ -47,6 +47,7 @@ type IssueRequest struct {
 type IssueResult struct {
 	Credential credential.Credential
 	Files      map[string]string
+	Metadata   map[string]string
 }
 
 // CredentialRef 指向一条凭据。

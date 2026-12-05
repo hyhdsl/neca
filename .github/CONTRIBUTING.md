@@ -26,7 +26,8 @@
 ## PR 规则
 
 - 所有变更经 Pull Request 合并；禁止直接 push `main` 或 `v3-dev`。
-- 新功能/修复 PR base 为 `v3-dev`；squash merge；合并后删除 head 分支。
+- 新功能/修复 PR base 为 `v3-dev`；V3 起以保留线性历史为主：默认 **rebase merge**（分支需 rebase 到最新 v3-dev、无 merge commit）；提交噪声大或需单提交回滚时用 squash；禁止 merge commit。合并后删除 head 分支。
+- 发布提升 `v3-dev` → `main`：先 rebase 到 main，优先 fast-forward；无法 fast-forward 时用 rebase merge，随后将 v3-dev 重置到 main（需用户明确授权 force push）。
 - 必需检查：`构建与测试 / build-and-test` 与 `Docker 冒烟 / docker-smoke`（ci-v3）。
 - PR 标题 `type(scope): 中文 / English`；正文写明范围、验证、风险与回滚、未做项。
 - 本地预检：`go build ./...`、`go vet ./...`、`go test ./...`、`python3 scripts/check-commit-policy.py --message-file .git/NECA_COMMIT_MSG`。
@@ -38,7 +39,7 @@
 - 稳定 tag 只能从 `main` 创建；preview/RC 可从 `v3-dev` 创建。
 - tag 使用 GPG 签名的 annotated tag；发布后不可移动、不可复用、不可强推。
 - **Preview**：`v3-dev` CI 绿 → 签名 tag → draft **prerelease** Release（仅 neca 资产）→ 核对双语说明 → 用户批准后发布；不推送 Docker 镜像。
-- **Stable**：`v3-dev` CI 绿 → 合入 `main` → main CI 绿 → 签名 tag → draft Release → 核对双语说明 → 发布。
+- **Stable**：`v3-dev` CI 绿 → rebase 到 `main` → 优先 fast-forward 提升 main → main CI 绿 → 签名 tag → draft Release → 核对双语说明 → 发布。
 - **标题**：stable 只用 `vX.Y.Z`；preview/rc 标题等于其 tag（如 `v3.0.0-preview.1`）。
 - **Preview 清理**：稳定版发布后，`preview-archive.yml` 删除同版本 `-preview.*` / `-rc.*` Release；**git tag 保留，Release 资产不保留**（不使用 `--cleanup-tag`）。
 

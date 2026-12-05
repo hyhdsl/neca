@@ -162,18 +162,47 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		fmt.Fprintf(stdout, "REVOKED\t%s\n", pos[1])
 		return 0
 	case "ca":
-		if len(pos) < 2 || pos[1] != "adopt" {
-			return usage(stderr, "ca adopt")
+		if len(pos) < 2 {
+			return usage(stderr, "ca adopt|status|backup [--dir D]")
 		}
-		adopted, err := a.AdoptCA(ctx, platformName)
-		if err != nil {
-			return fail(stderr, err)
+		switch pos[1] {
+		case "adopt":
+			adopted, err := a.AdoptCA(ctx, platformName)
+			if err != nil {
+				return fail(stderr, err)
+			}
+			if opt.json {
+				return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca adopt", "data": adopted})
+			}
+			fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", adopted.Subject, adopted.Fingerprint, adopted.NotAfter.Format(time.RFC3339))
+			return 0
+		case "status":
+			info, err := a.CAStatus(ctx, platformName)
+			if err != nil {
+				return fail(stderr, err)
+			}
+			if opt.json {
+				return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca status", "data": info})
+			}
+			fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", info.Subject, info.Fingerprint, info.NotAfter.Format(time.RFC3339))
+			fmt.Fprintf(stdout, "ADOPTED\t%s\n", info.AdoptedAt.Format(time.RFC3339))
+			if info.CRLPath != "" {
+				fmt.Fprintf(stdout, "CRL\t%s\t%s\n", info.CRLPath, info.CRLNextUpdate.Format("2006-01-02"))
+			}
+			return 0
+		case "backup":
+			path, err := a.BackupCA(ctx, platformName, opt.dir)
+			if err != nil {
+				return fail(stderr, err)
+			}
+			if opt.json {
+				return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca backup", "data": map[string]string{"path": path}})
+			}
+			fmt.Fprintf(stdout, "BACKUP\t%s\n", path)
+			return 0
+		default:
+			return usage(stderr, "ca adopt|status|backup [--dir D]")
 		}
-		if opt.json {
-			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca adopt", "data": adopted})
-		}
-		fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", adopted.Subject, adopted.Fingerprint, adopted.NotAfter.Format(time.RFC3339))
-		return 0
 	case "renew":
 		if len(pos) < 2 {
 			return usage(stderr, "renew <name> [--profile client] [--server]")
@@ -292,6 +321,7 @@ type options struct {
 	reason  string
 	server  bool
 	sync    bool
+	dir     string
 }
 
 func parse(args []string) ([]string, options, error) {
@@ -305,6 +335,12 @@ func parse(args []string) ([]string, options, error) {
 			opt.server = true
 		case "--sync":
 			opt.sync = true
+		case "--dir":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("--dir 缺少值")
+			}
+			opt.dir = args[i+1]
+			i++
 		case "--profile":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf("--profile 缺少值")
@@ -353,5 +389,5 @@ func usage(stderr io.Writer, text string) int {
 }
 
 func writeHelp(w io.Writer) {
-	fmt.Fprintln(w, "命令: list/show/issue/revoke/renew/ca adopt/status/reload/clients/connections/pools/crls/help/exit")
+	fmt.Fprintln(w, "命令: list/show/issue/revoke/renew/ca adopt|status|backup/status/reload/clients/connections/pools/crls/help/exit")
 }

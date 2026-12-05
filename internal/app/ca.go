@@ -1,0 +1,157 @@
+// 本文件实现 CA 状态与文件备份。
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/hyhdsl/neca/internal/ca"
+	"github.com/hyhdsl/neca/internal/config"
+	"github.com/hyhdsl/neca/internal/store"
+)
+
+// CAInfo 是 ca status 的展示结构。
+type CAInfo struct {
+	Platform      string
+	Subject       string
+	Fingerprint   string
+	CertPath      string
+	KeyPath       string
+	NotBefore     time.Time
+	NotAfter      time.Time
+	AdoptedAt     time.Time
+	CRLPath       string
+	CRLNextUpdate time.Time
+	CRLSHA256     string
+}
+
+func caPaths(cfg *config.Config) ca.Paths {
+	p := ca.Paths{
+		Cert: cfg.Paths["caCert"], Key: cfg.Paths["caKey"], Index: cfg.Paths["indexFile"],
+		Serial: cfg.Paths["serialFile"], CRLNumber: cfg.Paths["crlNumFile"],
+		CRL: cfg.Paths["crlFile"], Config: cfg.Paths["caConf"],
+	}
+	if _, err := os.Stat(p.CRL); err != nil {
+		p.CRL = ""
+	}
+	return p
+}
+
+// CAStatus 校验并返回 CA 状态；未采用过的 CA 会写入元数据。
+func (a *App) CAStatus(ctx context.Context, platformName string) (*CAInfo, error) {
+	cfg := a.set.Platforms[config.Platform(platformName)]
+	if cfg == nil {
+		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+	}
+	adopted, err := ca.Adopt(caPaths(cfg))
+	if err != nil {
+		return nil, err
+	}
+	info := &CAInfo{
+		Platform: string(cfg.Platform), Subject: adopted.Subject, Fingerprint: adopted.Fingerprint,
+		CertPath: cfg.Paths["caCert"], KeyPath: cfg.Paths["caKey"],
+		NotBefore: adopted.NotBefore, NotAfter: adopted.NotAfter,
+	}
+	stored, err := a.store.GetCA(ctx, platformName)
+	if err == sql.ErrNoRows {
+		now := time.Now().UTC()
+		if err := a.store.SaveCA(ctx, store.CA{
+			Platform: platformName, CertPath: info.CertPath, KeyPath: info.KeyPath,
+			Subject: info.Subject, Fingerprint: info.Fingerprint, NotBefore: info.NotBefore,
+			NotAfter: info.NotAfter, AdoptedAt: now,
+		}); err != nil {
+			return nil, err
+		}
+		info.AdoptedAt = now
+	} else if err != nil {
+		return nil, err
+	} else {
+		info.AdoptedAt = stored.AdoptedAt
+	}
+	if crls, err := a.store.ListCRLs(ctx); err == nil {
+		for _, c := range crls {
+			if c.Issuer == adopted.Subject {
+				info.CRLPath = c.Path
+				info.CRLNextUpdate = c.NextUpdate
+				info.CRLSHA256 = c.SHA256
+			}
+		}
+	}
+	return info, nil
+}
+
+type backupFile struct {
+	Path   string
+	SHA256 string
+	Bytes  int
+}
+
+type backupManifest struct {
+	Platform    string
+	CreatedAt   string
+	Subject     string
+	Fingerprint string
+	Files       map[string]backupFile
+}
+
+// BackupCA 将 CA 相关文件复制到带时间戳的目录；不包含恢复操作。
+func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, error) {
+	cfg := a.set.Platforms[config.Platform(platformName)]
+	if cfg == nil {
+		return "", fmt.Errorf("app: 平台 %s 未配置", platformName)
+	}
+	if dir == "" {
+		dir = a.set.Global.Backup.Dir
+	}
+	if dir == "" {
+		return "", fmt.Errorf("app: 需要 --dir 或全局 backup.dir")
+	}
+	adopted, err := ca.Adopt(caPaths(cfg))
+	if err != nil {
+		return "", err
+	}
+	target := filepath.Join(dir, fmt.Sprintf("%s-ca-%s", platformName, time.Now().UTC().Format("20060102-150405")))
+	if err := os.MkdirAll(target, 0o700); err != nil {
+		return "", fmt.Errorf("app.ca_backup: %w", err)
+	}
+	files := map[string]string{
+		"caCert": cfg.Paths["caCert"], "caKey": cfg.Paths["caKey"], "caConf": cfg.Paths["caConf"],
+		"indexFile": cfg.Paths["indexFile"], "serialFile": cfg.Paths["serialFile"],
+		"crlNumFile": cfg.Paths["crlNumFile"], "crlFile": cfg.Paths["crlFile"],
+	}
+	manifest := backupManifest{Platform: platformName, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		Subject: adopted.Subject, Fingerprint: adopted.Fingerprint, Files: map[string]backupFile{}}
+	for key, path := range files {
+		if path == "" {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			if os.IsNotExist(err) && key == "crlFile" {
+				continue
+			}
+			return "", fmt.Errorf("app.ca_backup: %w", err)
+		}
+		name := filepath.Base(path)
+		if err := os.WriteFile(filepath.Join(target, name), data, 0o600); err != nil {
+			return "", fmt.Errorf("app.ca_backup: %w", err)
+		}
+		sum := sha256.Sum256(data)
+		manifest.Files[key] = backupFile{Path: name, SHA256: hex.EncodeToString(sum[:]), Bytes: len(data)}
+	}
+	body, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(target, "manifest.json"), append(body, byte(10)), 0o600); err != nil {
+		return "", fmt.Errorf("app.ca_backup: %w", err)
+	}
+	return target, nil
+}

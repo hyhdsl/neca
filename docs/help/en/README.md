@@ -1,6 +1,6 @@
 # neca Help Center
 
-> **Current**: v3.0.0 stable; v3.1.0-preview.1 preview. v2 is EOL.
+> **Current**: v3.1.0 stable. v2 is EOL.
 
 neca v3 is a credential-management CLI for deployed VPN services (strongSwan, OpenVPN, WireGuard). It is **CLI-only**; TUI/Web are not included.
 

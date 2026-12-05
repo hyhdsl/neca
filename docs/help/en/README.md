@@ -11,5 +11,6 @@ The v3 documentation is Chinese-first:
 - [Credentials (Chinese)](/zh/credentials.md)
 - [CA operations (Chinese)](/zh/ca.md)
 - [Command reference (Chinese)](/zh/reference.md)
+- [SQLite storage](sqlite.md)
 - [Chinese help center](/zh/)
 - [v2 archive (EOL)](/archive/v2/en/)

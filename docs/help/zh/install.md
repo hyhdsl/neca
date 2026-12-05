@@ -32,6 +32,8 @@ Release 页面同时提供签名与公钥；按发布说明核验。
 
 ## SQLite 安装与检查
 
+完整的数据库表、字段和备份说明见 [SQLite 存储](sqlite.md)。
+
 ### neca 需要安装 SQLite 吗？
 
 不需要安装 SQLite 服务，也不需要 `libsqlite3`。neca 使用纯 Go 的 `modernc.org/sqlite` 并编译进二进制，`CGO_ENABLED=0` 构建也能正常使用。

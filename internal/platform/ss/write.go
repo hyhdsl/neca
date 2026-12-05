@@ -24,6 +24,9 @@ func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platfor
 	if name == "" {
 		return nil, fmt.Errorf("ss.issue: name 为空")
 	}
+	if req.Server {
+		return d.issueServer(ctx, req)
+	}
 	caConf, err := d.requiredPath("caConf")
 	if err != nil {
 		return nil, err

@@ -24,6 +24,7 @@ import (
 type fakeRunner struct {
 	commands []runner.Command
 	cert     []byte
+	ext      string
 }
 
 func (f *fakeRunner) Run(_ context.Context, cmd runner.Command) (*runner.Result, error) {
@@ -32,6 +33,10 @@ func (f *fakeRunner) Run(_ context.Context, cmd runner.Command) (*runner.Result,
 		switch cmd.Argv[i] {
 		case "-keyout":
 			_ = os.WriteFile(cmd.Argv[i+1], []byte("dummy"), 0o600)
+		case "-extfile":
+			if data, err := os.ReadFile(cmd.Argv[i+1]); err == nil {
+				f.ext = string(data)
+			}
 		}
 	}
 	if len(cmd.Argv) > 2 && cmd.Argv[1] == "ca" {

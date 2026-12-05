@@ -184,15 +184,28 @@ func (a *App) List(ctx context.Context, platformName string) ([]credential.Crede
 	if err != nil {
 		return nil, i18n.WrapError("app.list_failed", nil, err)
 	}
+	stored, err := a.store.ListCredentials(ctx, platformName)
+	if err != nil {
+		return nil, err
+	}
+	existing := make(map[string]credential.Credential, len(stored))
+	for _, c := range stored {
+		existing[c.ID] = c
+	}
 	for i := range creds {
 		if creds[i].CreatedAt.IsZero() {
 			creds[i].CreatedAt = time.Now().UTC()
+		}
+		if old, ok := existing[creds[i].ID]; ok && old.Status == creds[i].Status &&
+			old.Serial == creds[i].Serial && old.Fingerprint == creds[i].Fingerprint &&
+			old.NotAfter.Equal(creds[i].NotAfter) {
+			continue
 		}
 		if err := a.store.SaveCredential(ctx, creds[i]); err != nil {
 			return nil, err
 		}
 	}
-	stored, err := a.store.ListCredentials(ctx, platformName)
+	stored, err = a.store.ListCredentials(ctx, platformName)
 	if err == nil {
 		seen := make(map[string]bool, len(creds))
 		for _, c := range creds {

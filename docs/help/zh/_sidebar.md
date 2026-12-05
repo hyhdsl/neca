@@ -3,6 +3,7 @@
 - [繁體中文](/zh-TW/ ':ignore :target=_self')
 - [🏠 帮助中心](README.md)
 - [⚡ 快速开始](getting-started.md)
+- [🚀 v3 CLI（预览）](v3-cli.md)
 - [📦 安装、升级与回滚](install.md)
 - [🔏 GPG 验证](gpg.md)
 - [🧭 常用命令速查](cheatsheet.md)
@@ -22,6 +23,6 @@
 
 ---
 
-- 版本：v2.2.1
+- 版本：v3.0.0-preview（开发中） / v2.2.1（历史）
 - [项目仓库](https://github.com/hyhdsl/neca)
 - [问题反馈](https://github.com/hyhdsl/neca/issues)

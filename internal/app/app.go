@@ -103,6 +103,14 @@ func (a *App) Close() error {
 	return first
 }
 
+// Language 返回全局配置的语言。
+func (a *App) Language() string {
+	if a.set == nil || a.set.Global == nil {
+		return ""
+	}
+	return a.set.Global.Language
+}
+
 // Platforms 返回已配置的平台名。
 func (a *App) Platforms() []string {
 	names := make([]string, 0, len(a.drivers))

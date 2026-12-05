@@ -43,6 +43,28 @@ func (s *Store) SaveCredential(ctx context.Context, c credential.Credential) err
 	return nil
 }
 
+// BackfillCAFingerprint 为平台上尚未关联 CA 指纹的活动凭据回填指纹。
+// 导入的凭据不参与回填，避免把外部证书错误归到当前 CA。
+func (s *Store) BackfillCAFingerprint(ctx context.Context, platform, fingerprint string) (int64, error) {
+	if fingerprint == "" {
+		return 0, nil
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE credentials
+SET ca_fingerprint=?, updated_at=?
+WHERE platform=? AND status=? AND (ca_fingerprint IS NULL OR ca_fingerprint='')
+  AND COALESCE(profile,'') <> 'imported'`,
+		fingerprint, time.Now().UTC().Format(time.RFC3339), platform, string(credential.StatusActive))
+	if err != nil {
+		return 0, fmt.Errorf("store.backfill_ca_fingerprint: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store.backfill_ca_fingerprint: %w", err)
+	}
+	return n, nil
+}
+
 const credentialColumns = `
 id, platform, instance_id, name, kind, profile, serial, fingerprint, issuer, ca_fingerprint,
 status, not_before, not_after, renewed_from, created_at, updated_at`

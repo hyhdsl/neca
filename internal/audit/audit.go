@@ -14,7 +14,7 @@ import (
 )
 
 // SchemaVersion 是审计事件结构的版本；字段变更必须递增。
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // Outcome 表示安全操作的最终结果。
 type Outcome string
@@ -27,18 +27,21 @@ const (
 
 // Event 是一行 JSONL 审计事件。敏感值不得写入 Actor、Factor 或 Detail。
 type Event struct {
-	Schema    int               `json:"schema"`
-	Timestamp string            `json:"ts"`
-	Service   string            `json:"service"`
-	Event     string            `json:"event"`
-	Outcome   Outcome           `json:"outcome,omitempty"`
-	Actor     Actor             `json:"actor"`
-	Method    string            `json:"method,omitempty"`
-	Factor    *Factor           `json:"factor,omitempty"`
-	Source    Source            `json:"source"`
-	Target    *Target           `json:"target,omitempty"`
-	Reason    string            `json:"reason,omitempty"`
-	Detail    map[string]string `json:"detail,omitempty"`
+	Schema     int               `json:"schema"`
+	Timestamp  string            `json:"ts"`
+	Service    string            `json:"service"`
+	Event      string            `json:"event"`
+	Outcome    Outcome           `json:"outcome,omitempty"`
+	Actor      Actor             `json:"actor"`
+	Method     string            `json:"method,omitempty"`
+	Factor     *Factor           `json:"factor,omitempty"`
+	Source     Source            `json:"source"`
+	Platform   string            `json:"platform,omitempty"`
+	Instance   string            `json:"instance,omitempty"`
+	Credential string            `json:"credential,omitempty"`
+	Target     *Target           `json:"target,omitempty"`
+	Reason     string            `json:"reason,omitempty"`
+	Detail     map[string]string `json:"detail,omitempty"`
 }
 
 // Actor 标识操作者；ClientCN 来自反向代理证书时可为空。

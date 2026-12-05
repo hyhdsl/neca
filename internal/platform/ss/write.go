@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,15 +57,46 @@ func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platfor
 	if _, err := d.run.Run(ctx, reqCmd); err != nil {
 		return nil, fmt.Errorf("ss.issue req: %w", err)
 	}
-	signCmd := runner.Command{Argv: []string{
+	extPath := ""
+	if ext, err := clientExtensions(d.cfg.Profiles[profileName(req.Profile)], name); err != nil {
+		_ = os.Remove(keyPath)
+		_ = os.Remove(csrPath)
+		return nil, err
+	} else if ext != "" {
+		extFile, err := os.CreateTemp(clientsDir, ".neca-client-*.ext")
+		if err != nil {
+			_ = os.Remove(keyPath)
+			_ = os.Remove(csrPath)
+			return nil, fmt.Errorf("ss.issue ext: %w", err)
+		}
+		extPath = extFile.Name()
+		if _, err := extFile.WriteString(ext); err != nil {
+			_ = extFile.Close()
+			_ = os.Remove(extPath)
+			_ = os.Remove(keyPath)
+			_ = os.Remove(csrPath)
+			return nil, fmt.Errorf("ss.issue ext: %w", err)
+		}
+		_ = extFile.Close()
+		_ = os.Chmod(extPath, 0o600)
+	}
+	signArgs := []string{
 		"openssl", "ca", "-config", caConf, "-batch", "-notext",
 		"-in", csrPath, "-out", crtPath, "-days", fmt.Sprintf("%d", days),
-	}}
-	if _, err := d.run.Run(ctx, signCmd); err != nil {
+	}
+	if extPath != "" {
+		signArgs = append(signArgs, "-extfile", extPath, "-extensions", "neca_client")
+	}
+	signCmd := runner.Command{Argv: signArgs}
+	_, signErr := d.run.Run(ctx, signCmd)
+	if extPath != "" {
+		_ = os.Remove(extPath)
+	}
+	if signErr != nil {
 		_ = os.Remove(keyPath)
 		_ = os.Remove(csrPath)
 		_ = os.Remove(crtPath)
-		return nil, fmt.Errorf("ss.issue sign: %w", err)
+		return nil, fmt.Errorf("ss.issue sign: %w", signErr)
 	}
 	_ = os.Remove(csrPath)
 	if err := os.Chmod(keyPath, 0o600); err != nil {
@@ -78,7 +110,7 @@ func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platfor
 	return &platform.IssueResult{
 		Credential: credential.Credential{
 			ID: credential.NewID(d.Platform(), inst, name), Platform: d.Platform(),
-			InstanceID: inst, Name: name, Kind: credential.KindX509, Profile: req.Profile,
+			InstanceID: inst, Name: name, Kind: credential.KindX509, Profile: profileName(req.Profile),
 			Serial: serial, Status: credential.StatusActive, NotAfter: notAfter,
 		},
 		Files: map[string]string{"key": keyPath, "cert": crtPath},
@@ -173,8 +205,16 @@ func (d *Driver) Reload(ctx context.Context) error {
 	return nil
 }
 
+func profileName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "client"
+	}
+	return name
+}
+
 func (d *Driver) profile(name string, days int) (int, int) {
-	p := d.cfg.Profiles[name]
+	p := d.cfg.Profiles[profileName(name)]
 	if days <= 0 {
 		days = p.Days
 	}
@@ -186,6 +226,39 @@ func (d *Driver) profile(name string, days int) (int, int) {
 		bits = 4096
 	}
 	return days, bits
+}
+
+func clientExtensions(profile config.Profile, name string) (string, error) {
+	if len(profile.SAN) == 0 && len(profile.EKU) == 0 {
+		return "", nil
+	}
+	eku := "clientAuth"
+	if len(profile.EKU) > 0 {
+		eku = strings.Join(profile.EKU, ",")
+	}
+	ext := "[neca_client]\n" +
+		"basicConstraints = CA:FALSE\n" +
+		"keyUsage = digitalSignature,keyEncipherment\n" +
+		"extendedKeyUsage = " + eku + "\n"
+	if len(profile.SAN) > 0 {
+		san := make([]string, 0, len(profile.SAN))
+		for _, entry := range profile.SAN {
+			entry = strings.TrimSpace(entry)
+			if entry == "" {
+				continue
+			}
+			if net.ParseIP(entry) != nil {
+				san = append(san, "IP:"+entry)
+			} else {
+				san = append(san, "DNS:"+entry)
+			}
+		}
+		if len(san) == 0 {
+			return "", fmt.Errorf("ss.issue client: SAN 为空")
+		}
+		ext += "subjectAltName = " + strings.Join(san, ",") + "\n"
+	}
+	return ext, nil
 }
 
 func (d *Driver) instanceID() string {

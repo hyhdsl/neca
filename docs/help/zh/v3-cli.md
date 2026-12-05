@@ -232,6 +232,7 @@ neca ss revoke alice --reason keyCompromise
 ~~~
 
 - 服务端证书 SAN 来自 `profiles.server.san`，EKU 默认 `serverAuth`。
+- `issue` 未指定 `--profile` 时默认使用 `client`；`profiles.client.san`/`eku` 可选，用于 strongSwan IKE 客户端证书。
 - `renew` 生成 `<name>-YYYYMMDD-HHMMSS` 新证书，成功后才吊销旧证书。
 - OpenVPN 续期会为新名称重新生成双实例 `.ovpn`。
 

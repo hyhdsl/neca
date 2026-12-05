@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/platform"
 	opdriver "github.com/hyhdsl/neca/internal/platform/op"
 	ssdriver "github.com/hyhdsl/neca/internal/platform/ss"
@@ -58,6 +60,7 @@ func Open(dir string) (*App, error) {
 			_ = st.Close()
 			return nil, err
 		}
+		fl.SetRetention(set.Global.Audit.MaxAgeDays, set.Global.Audit.MaxTotalBytes)
 		sink = fl
 		closer = fl
 	}
@@ -82,7 +85,7 @@ func buildDriver(cfg *config.Config) (platform.Driver, error) {
 	case config.PlatformWG:
 		return wgdriver.New(cfg)
 	default:
-		return nil, fmt.Errorf("app: 不支持的平台 %s", cfg.Platform)
+		return nil, errf("unsupported_platform", cfg.Platform)
 	}
 }
 
@@ -101,6 +104,50 @@ func (a *App) Close() error {
 		}
 	}
 	return first
+}
+
+// OpenRestore 为恢复命令打开最小 App：配置/数据库损坏时仍可运行。
+func OpenRestore(dir string) (*App, error) {
+	dir = config.ResolveDir(dir)
+	global, err := config.LoadGlobalSecure(filepath.Join(dir, "neca.json"))
+	if err != nil {
+		global = config.DefaultGlobal()
+	}
+	platforms := map[config.Platform]*config.Config{}
+	for _, p := range []config.Platform{config.PlatformSS, config.PlatformOP, config.PlatformWG} {
+		if cfg, err := config.LoadFileSecure(filepath.Join(dir, string(p)+".json")); err == nil {
+			platforms[p] = cfg
+		}
+	}
+	set := &config.Set{Dir: dir, Global: global, Platforms: platforms}
+	storePath := global.StorePath
+	if storePath == "" {
+		storePath = config.DefaultStorePath
+	}
+	st, _ := store.Open(storePath)
+	return &App{set: set, store: st, audit: audit.NewLogger(nil), drivers: map[string]platform.Driver{}}, nil
+}
+
+// OpenCA 为顶层 CA 创建/校验打开最小 App（不依赖平台配置与数据库）。
+func OpenCA(dir string) (*App, error) {
+	dir = config.ResolveDir(dir)
+	global, err := config.LoadGlobalSecure(filepath.Join(dir, "neca.json"))
+	if err != nil {
+		global = config.DefaultGlobal()
+	}
+	var sink Logger = audit.NewLogger(nil)
+	var closer io.Closer
+	if global.Audit.File != "" {
+		if fl, err := audit.OpenFile(global.Audit.File, global.Audit.MaxBytes, global.Audit.Keep); err == nil {
+			fl.SetRetention(global.Audit.MaxAgeDays, global.Audit.MaxTotalBytes)
+			sink = fl
+			closer = fl
+		}
+	}
+	return &App{
+		set:   &config.Set{Dir: dir, Global: global, Platforms: map[config.Platform]*config.Config{}},
+		audit: sink, closer: closer, drivers: map[string]platform.Driver{},
+	}, nil
 }
 
 // Language 返回全局配置的语言。
@@ -131,18 +178,43 @@ func (a *App) Driver(name string) (platform.Driver, bool) {
 func (a *App) List(ctx context.Context, platformName string) ([]credential.Credential, error) {
 	d, ok := a.drivers[platformName]
 	if !ok {
-		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	creds, err := d.List(ctx)
 	if err != nil {
-		return nil, err
+		return nil, platformError("app.list_failed", err)
+	}
+	stored, err := a.store.ListCredentials(ctx, platformName)
+	if err != nil {
+		return nil, i18n.WrapError("app.store_read_failed", nil, err)
+	}
+	existing := make(map[string]credential.Credential, len(stored))
+	for _, c := range stored {
+		existing[c.ID] = c
 	}
 	for i := range creds {
 		if creds[i].CreatedAt.IsZero() {
 			creds[i].CreatedAt = time.Now().UTC()
 		}
+		if old, ok := existing[creds[i].ID]; ok && old.Status == creds[i].Status &&
+			old.Serial == creds[i].Serial && old.Fingerprint == creds[i].Fingerprint &&
+			old.NotAfter.Equal(creds[i].NotAfter) {
+			continue
+		}
 		if err := a.store.SaveCredential(ctx, creds[i]); err != nil {
-			return nil, err
+			return nil, i18n.WrapError("app.store_write_failed", nil, err)
+		}
+	}
+	stored, err = a.store.ListCredentials(ctx, platformName)
+	if err == nil {
+		seen := make(map[string]bool, len(creds))
+		for _, c := range creds {
+			seen[c.Name] = true
+		}
+		for _, c := range stored {
+			if (c.Profile == "imported" || c.CAFingerprint != "") && !seen[c.Name] {
+				creds = append(creds, c)
+			}
 		}
 	}
 	return creds, nil
@@ -150,6 +222,9 @@ func (a *App) List(ctx context.Context, platformName string) ([]credential.Crede
 
 // Show 按名称查找凭据。
 func (a *App) Show(ctx context.Context, platformName, name string) (*credential.Credential, error) {
+	if c, err := a.store.FindCredentialByName(ctx, platformName, name); err == nil {
+		return c, nil
+	}
 	creds, err := a.List(ctx, platformName)
 	if err != nil {
 		return nil, err
@@ -159,14 +234,14 @@ func (a *App) Show(ctx context.Context, platformName, name string) (*credential.
 			return &creds[i], nil
 		}
 	}
-	return nil, fmt.Errorf("app: 凭据 %s 不存在", name)
+	return nil, i18n.NewError("app.credential_not_found", name)
 }
 
 // AdoptCA 校验并采用既有 CA，不复制私钥。
 func (a *App) AdoptCA(ctx context.Context, platformName string) (*ca.CA, error) {
 	cfg := a.set.Platforms[config.Platform(platformName)]
 	if cfg == nil {
-		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
 	crl := cfg.Paths["crlFile"]
 	if _, err := os.Stat(crl); err != nil {
@@ -195,15 +270,29 @@ func (a *App) AdoptCA(ctx context.Context, platformName string) (*ca.CA, error) 
 
 // Issue 签发凭据并写入 store/审计。
 func (a *App) Issue(ctx context.Context, platformName string, req platform.IssueRequest) (*platform.IssueResult, error) {
+	if platformName != "wg" {
+		drv, gen, err := a.activeDriver(ctx, platformName)
+		if err != nil {
+			return nil, err
+		}
+		if drv != nil {
+			return a.issueWithDriver(ctx, platformName, drv, req, gen.Fingerprint, "cert.issue")
+		}
+	}
 	d, ok := a.drivers[platformName]
 	if !ok {
-		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
+	return a.issueWithDriver(ctx, platformName, d, req, "", "cert.issue")
+}
+
+func (a *App) issueWithDriver(ctx context.Context, platformName string, d platform.Driver, req platform.IssueRequest, caFingerprint, event string) (*platform.IssueResult, error) {
 	res, err := d.Issue(ctx, req)
 	if err != nil {
-		a.log("cert.issue", audit.OutcomeFailure, platformName, req.Name, map[string]string{"error": err.Error()})
-		return nil, err
+		a.log(event, audit.OutcomeFailure, platformName, req.Name, map[string]string{"error": err.Error()})
+		return nil, platformError("app.issue_failed", err)
 	}
+	res.Credential.CAFingerprint = caFingerprint
 	res.Credential.CreatedAt = time.Now().UTC()
 	arts := make([]credential.Artifact, 0, len(res.Files))
 	for kind, path := range res.Files {
@@ -218,9 +307,9 @@ func (a *App) Issue(ctx context.Context, platformName string, req platform.Issue
 		peer = &store.WGPeer{Platform: "wg", Interface: res.Credential.InstanceID, Name: res.Credential.Name, PublicKey: res.Metadata["publicKey"], AllowedIP: res.Metadata["allowedIp"], Status: "active", CreatedAt: res.Credential.CreatedAt}
 	}
 	if err := a.store.SaveIssueBundle(ctx, res.Credential, arts, peer); err != nil {
-		return nil, err
+		return nil, i18n.WrapError("app.store_write_failed", nil, err)
 	}
-	a.log("cert.issue", audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
+	a.log(event, audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
 	return res, nil
 }
 
@@ -228,15 +317,29 @@ func (a *App) Issue(ctx context.Context, platformName string, req platform.Issue
 func (a *App) Renew(ctx context.Context, platformName, name string, req platform.IssueRequest) (*platform.IssueResult, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, fmt.Errorf("app.renew: name 为空")
+		return nil, errf("renew_name_empty")
+	}
+	old, oldErr := a.store.FindCredentialByName(ctx, platformName, name)
+	if oldErr == nil && old.Profile == "imported" {
+		return nil, errf("renew_imported", name)
 	}
 	req.Name = name + "-" + time.Now().UTC().Format("20060102-150405")
-	res, err := a.Issue(ctx, platformName, req)
+	var res *platform.IssueResult
+	var err error
+	if oldErr == nil && old.CAFingerprint != "" {
+		gen, gerr := a.store.FindCAGenerationByFingerprint(ctx, platformName, old.CAFingerprint)
+		if gerr != nil {
+			return nil, i18n.WrapError("app.renew_generation_missing", nil, gerr)
+		}
+		res, err = a.IssueCARotation(ctx, platformName, gen.Generation, req)
+	} else {
+		res, err = a.Issue(ctx, platformName, req)
+	}
 	if err != nil {
 		return nil, err
 	}
 	if err := a.Revoke(ctx, platformName, platform.CredentialRef{Name: name}, "superseded"); err != nil {
-		return res, fmt.Errorf("app.renew: 新证书 %s 已签发，但旧证书吊销失败: %w", req.Name, err)
+		return res, i18n.WrapError("app.renew_revoke_failed", []any{req.Name}, err)
 	}
 	return res, nil
 }
@@ -245,11 +348,35 @@ func (a *App) Renew(ctx context.Context, platformName, name string, req platform
 func (a *App) Revoke(ctx context.Context, platformName string, ref platform.CredentialRef, reason string) error {
 	d, ok := a.drivers[platformName]
 	if !ok {
-		return fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return i18n.NewError("app.platform_not_configured", platformName)
 	}
+	c, err := a.store.FindCredentialByName(ctx, platformName, ref.Name)
+	if err == nil && c.Profile == "imported" {
+		return errf("revoke_imported", ref.Name)
+	}
+	if err == nil && c.CAFingerprint != "" {
+		drv, gen, derr := a.driverForGeneration(ctx, platformName, c.CAFingerprint)
+		if derr != nil {
+			return derr
+		}
+		if rerr := a.revokeWithDriver(ctx, platformName, drv, ref, reason); rerr != nil {
+			return rerr
+		}
+		a.log("ca.rotate.revoke", audit.OutcomeSuccess, platformName, ref.Name,
+			map[string]string{"generation": fmt.Sprint(gen.Generation), "ca": gen.Fingerprint})
+		return nil
+	}
+	if err := a.revokeWithDriver(ctx, platformName, d, ref, reason); err != nil {
+		return err
+	}
+	_ = a.syncCRL(ctx, platformName)
+	return nil
+}
+
+func (a *App) revokeWithDriver(ctx context.Context, platformName string, d platform.Driver, ref platform.CredentialRef, reason string) error {
 	if err := d.Revoke(ctx, ref, reason); err != nil {
 		a.log("cert.revoke", audit.OutcomeFailure, platformName, ref.Name, map[string]string{"error": err.Error()})
-		return err
+		return platformError("app.revoke_failed", err)
 	}
 	instance := "pki"
 	if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
@@ -261,9 +388,8 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 		peer = &store.WGPeer{Platform: "wg", Interface: instance, Name: ref.Name, Status: "revoked", RevokedAt: now}
 	}
 	if err := a.store.MarkRevoked(ctx, credential.NewID(platformName, instance, ref.Name), now, peer); err != nil {
-		return err
+		return i18n.WrapError("app.store_write_failed", nil, err)
 	}
-	_ = a.syncCRL(ctx, platformName)
 	a.log("cert.revoke", audit.OutcomeSuccess, platformName, ref.Name, nil)
 	return nil
 }
@@ -272,11 +398,11 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 func (a *App) Reload(ctx context.Context, platformName string) error {
 	d, ok := a.drivers[platformName]
 	if !ok {
-		return fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return i18n.NewError("app.platform_not_configured", platformName)
 	}
 	if err := d.Reload(ctx); err != nil {
 		a.log("reload", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
-		return err
+		return platformError("app.reload_failed", err)
 	}
 	instance := "pki"
 	if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
@@ -291,9 +417,13 @@ func (a *App) Reload(ctx context.Context, platformName string) error {
 func (a *App) Status(ctx context.Context, platformName string) (*platform.Status, error) {
 	d, ok := a.drivers[platformName]
 	if !ok {
-		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
-	return d.Status(ctx)
+	st, err := d.Status(ctx)
+	if err != nil {
+		return nil, platformError("app.status_failed", err)
+	}
+	return st, nil
 }
 
 func (a *App) log(event string, outcome audit.Outcome, platformName, cred string, detail map[string]string) {

@@ -38,6 +38,9 @@ type Error struct {
 	Detail string
 }
 
+// ErrorCode 返回语义错误 ID。
+func (e *Error) ErrorCode() string { return e.Code }
+
 func (e *Error) Error() string { return e.Code + ": " + e.Detail }
 
 // Adopt 校验并采用既有 CA；只读取证书，不复制私钥。

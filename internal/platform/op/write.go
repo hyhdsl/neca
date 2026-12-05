@@ -14,6 +14,7 @@ import (
 
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/lockfile"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/runner"
@@ -25,7 +26,7 @@ const nl = "\n"
 func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platform.IssueResult, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		return nil, fmt.Errorf("op.issue: name 为空")
+		return nil, i18n.NewError("platform.issue_name_empty")
 	}
 	lock, lockErr := d.lock()
 	if lockErr != nil {
@@ -57,10 +58,10 @@ func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platfor
 	}}); err != nil {
 		return nil, fmt.Errorf("op.issue req: %w", err)
 	}
-	if _, err := d.run.Run(ctx, runner.Command{Argv: []string{
+	if _, err := d.run.Run(ctx, runner.Command{Argv: append([]string{
 		"openssl", "ca", "-config", caConf, "-batch", "-notext",
 		"-in", csrPath, "-out", crtPath, "-days", fmt.Sprintf("%d", days),
-	}}); err != nil {
+	}, d.passinArgs()...)}); err != nil {
 		_ = os.Remove(keyPath)
 		_ = os.Remove(csrPath)
 		_ = os.Remove(crtPath)
@@ -83,7 +84,11 @@ func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platfor
 		},
 		Files: map[string]string{"key": keyPath, "cert": crtPath},
 	}
-	caPEM, err := os.ReadFile(caCert)
+	caPath := caCert
+	if bundle := d.cfg.Paths["clientCABundleFile"]; bundle != "" {
+		caPath = bundle
+	}
+	caPEM, err := os.ReadFile(caPath)
 	if err != nil {
 		return nil, fmt.Errorf("op.issue ca: %w", err)
 	}
@@ -132,7 +137,7 @@ func (d *Driver) Revoke(ctx context.Context, ref platform.CredentialRef, reason 
 		}
 		crt = filepath.Join(clientsDir, ref.Name+".crt")
 	}
-	args := []string{"openssl", "ca", "-config", caConf, "-batch", "-revoke", crt}
+	args := append([]string{"openssl", "ca", "-config", caConf, "-batch", "-revoke", crt}, d.passinArgs()...)
 	if strings.TrimSpace(reason) != "" {
 		args = append(args, "-crl_reason", reason)
 	}
@@ -164,9 +169,9 @@ func (d *Driver) genCRL(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := d.run.Run(ctx, runner.Command{Argv: []string{
+	if _, err := d.run.Run(ctx, runner.Command{Argv: append([]string{
 		"openssl", "ca", "-config", caConf, "-gencrl", "-out", crlFile,
-	}}); err != nil {
+	}, d.passinArgs()...)}); err != nil {
 		return "", fmt.Errorf("op.gencrl: %w", err)
 	}
 	if deployDir := d.cfg.Paths["deployCrlDir"]; deployDir != "" {
@@ -184,7 +189,7 @@ func (d *Driver) Reload(ctx context.Context) error {
 		action = *d.cfg.Instances[0].Reload
 	}
 	if len(action.Argv) == 0 {
-		return fmt.Errorf("op.reload: 未配置 reload 动作")
+		return i18n.NewError("platform.reload_missing")
 	}
 	cmd := runner.Command{Argv: action.Argv, Host: action.Host}
 	if action.Timeout != "" {
@@ -196,6 +201,11 @@ func (d *Driver) Reload(ctx context.Context) error {
 		return fmt.Errorf("op.reload: %w", err)
 	}
 	return nil
+}
+
+// RenderOVPN 使用给定 CA/证书/私钥生成客户端 .ovpn 内容；供轮换客户端制品导出复用。
+func RenderOVPN(instance config.Instance, caPEM, certPEM, keyPEM, tlsCrypt []byte) string {
+	return buildOVPN(instance, caPEM, certPEM, keyPEM, tlsCrypt)
 }
 
 func buildOVPN(instance config.Instance, caPEM, certPEM, keyPEM, tlsCrypt []byte) string {
@@ -272,7 +282,7 @@ func (d *Driver) instanceID() string {
 func (d *Driver) required(key string) (string, error) {
 	value := d.cfg.Paths[key]
 	if value == "" {
-		return "", fmt.Errorf("op: paths.%s 未配置", key)
+		return "", i18n.NewError("platform.path_missing", key)
 	}
 	return value, nil
 }
@@ -291,6 +301,13 @@ func readCert(path string) (string, time.Time, error) {
 		return "", time.Time{}, fmt.Errorf("op.cert: %w", err)
 	}
 	return strings.ToUpper(cert.SerialNumber.Text(16)), cert.NotAfter, nil
+}
+
+func (d *Driver) passinArgs() []string {
+	if path := d.cfg.Paths["caPassphraseFile"]; path != "" {
+		return []string{"-passin", "file:" + path}
+	}
+	return nil
 }
 
 func (d *Driver) lock() (*lockfile.Lock, error) {

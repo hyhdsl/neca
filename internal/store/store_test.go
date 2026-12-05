@@ -4,6 +4,8 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +20,32 @@ func openTest(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	return s
+}
+
+func TestOpenConcurrent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("neca is Linux-only; Windows lock is non-blocking")
+	}
+	path := filepath.Join(t.TempDir(), "neca.db")
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, err := Open(path)
+			if err != nil {
+				errs <- err
+				return
+			}
+			_ = s.Close()
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
 }
 
 func TestCredentialAndArtifact(t *testing.T) {

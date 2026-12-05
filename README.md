@@ -5,43 +5,28 @@
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
 > [!CAUTION]
-> **v2 已停止支持（EOL）**：v2.x 不再提供修复。v2.3.0 存在已知问题，不建议生产；继续使用 v2.2.1 也不再受支持。仓库正在重写为 v3（破坏性变更，不兼容 v2）；v3 不提供自动迁移工具。
-
-> [!NOTE]
-> 本文件为**中文主版本**，已更新到 v3 预览。`README_zh-TW.md` 与 `README_EN.md` 仍为 v2.2.1 历史版本，尚未同步。
-
-> [!WARNING]
-> **AI 披露（使用前必读）**：本项目的代码、调试、测试、CI/构建/部署脚本、文档和帮助站内容主要由 AI 编程助手完成；人类维护者负责需求、审查、功能验收与生产操作。完整边界见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)。
+> **v2 已 EOL**：v2.x 不再提供修复，不建议生产使用；v3 为破坏性重写，不提供自动迁移。
 >
-> **安全边界**：安全性测试尚不完整，不建议用于商业用途或高风险生产环境；如使用，请自行完成独立安全评审、备份与回滚验证。
->
-> **责任限制**：软件按“现状”提供，不提供明示或默示担保；在适用法律允许的范围内，作者与 AI 工具提供方不对使用或误用造成的损失承担责任。
+> **AI 与安全披露**：代码、测试、CI/构建/部署脚本与文档主要由 AI 编程助手完成，人类维护者负责需求、审查、功能验收与生产操作。安全性测试尚不完整，不建议直接用于高风险生产环境；使用前请自行完成安全评审、备份与回滚验证。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md) 与 [SECURITY.md](SECURITY.md)。
 
-**neca v3** 是面向**已部署 VPN** 的凭据管理 CLI：接管既有 CA，管理 strongSwan、OpenVPN 与 WireGuard 的客户端/peer 凭据，维护 CRL、审计与 SQLite 元数据。
+**neca v3** 是面向**已部署 VPN** 的凭据管理 CLI：接管既有 CA，管理 strongSwan、OpenVPN 与 WireGuard 的证书/peer，维护 CRL、审计与 SQLite 元数据。
 
-**v3.0.0 已发布**：<https://github.com/hyhdsl/neca/releases/tag/v3.0.0>。当前状态：
+- **v3.0.0**：稳定版；
+- **v3.1.0**：当前稳定版；
+- 仅 `neca` CLI，**不含 TUI/Web**；
+- 平台：`ss`、`op`、`wg`。
 
-- 仅 `neca` CLI；**不含 TUI/Web**；
-- 平台：`ss`（strongSwan）、`op`（OpenVPN）、`wg`（WireGuard）；
-- 管理对象是**凭据**，不是证书文件本身；
-- v2 已 EOL，无自动迁移。
+## ✨ 能力
 
-## ✨ v3 能力
-
-- **平台上下文 CLI**：`neca <platform> <cmd>`，TTY 下可进入 `neca/ss>` 交互 shell。
-- **配置发现**：`--config-dir` > `NECA_CONFIG_DIR` > `/etc/neca`；平台配置为 `ss.json` / `op.json` / `wg.json`。
-- **CA**：`ca adopt` 校验既有 CA（证书/私钥/索引/序列/CRL 配置），`ca status` 查看，`ca backup` 生成带 sha256 manifest 的备份；**不创建/轮换/恢复 CA**。
-- **strongSwan**：list/status、客户端与服务端证书签发、吊销、CRL、部署与 reload。
-- **OpenVPN**：list/status、签发、双实例 `.ovpn`（内联 ca/cert/key/tls-crypt）、吊销、CRL、reload。
-- **WireGuard**：peer 签发/吊销/热加载、IP 池分配、客户端 `.conf`；只管理标记块，块外手工 peer 保留。
-- **运行态**：`clients/connections/pools/crls` 读取 SQLite；`--sync` 从 status/命令输出刷新。
-- **续期**：`renew` 先签新证书，成功后再吊销旧证书。
-- **审计与元数据**：JSONL 审计（轮转/脱敏）、SQLite（凭据/产物/运行态/CA）、事务化写入。
-- **安全**：argv-only 执行、文件锁、错误脱敏、配置文件权限校验。
+- 平台上下文 CLI：`neca <ss|op|wg> <cmd>`；TTY 下可进入交互 shell。
+- 凭据：list/show/issue/revoke/renew、外部 cert/key 与 p12 导入。
+- CA：adopt/status/backup/restore、create/verify、双代轮换、信任部署、OpenVPN 双 CA 客户端制品。
+- 运行态：clients/connections/pools/crls，`--sync` 刷新快照。
+- 多平台只读聚合：`ss+op`、`ss+op+wg` 的 `list/status`。
+- 备份/恢复、JSONL 审计、i18n、语义错误 code、SQLite 事务。
+- 安全：argv-only 执行、文件锁、权限校验、错误脱敏；CA 私钥可选口令加密。
 
 ## 🚀 快速开始
-
-### 构建
 
 ~~~bash
 git clone https://github.com/hyhdsl/neca.git
@@ -51,104 +36,68 @@ sudo install -m 0755 neca /usr/local/bin/neca
 neca --version
 ~~~
 
-### 配置
-
-全局配置 `/etc/neca/neca.json`（0600，root 运行）：
-
-~~~json
-{
-  "schemaVersion": 1,
-  "storePath": "/var/lib/neca/neca.db",
-  "audit": { "file": "/var/log/neca/audit.jsonl" },
-  "language": "zh-CN"
-}
-~~~
-
-平台配置示例 `/etc/neca/ss.json`（路径按实际部署替换）：
-
-~~~json
-{
-  "schemaVersion": 1,
-  "platform": "ss",
-  "name": "ss",
-  "layout": "swanctl",
-  "paths": {
-    "caConf": "/etc/swanctl/openssl.cnf",
-    "caCert": "/etc/swanctl/x509ca/ca.crt",
-    "caKey": "/etc/swanctl/private/ca.key",
-    "indexFile": "/etc/swanctl/pki/index.txt",
-    "serialFile": "/etc/swanctl/pki/serial",
-    "crlNumFile": "/etc/swanctl/pki/crlnumber",
-    "clientsDir": "/etc/swanctl/clients",
-    "crlFile": "/etc/swanctl/x509crl/ca.crl.pem",
-    "deployCrlDir": "/etc/swanctl/x509crl"
-  },
-  "instances": [{ "id": "ikev2", "service": "strongswan" }],
-  "profiles": {
-    "client": { "days": 825, "keyBits": 2048 },
-    "server": { "days": 825, "keyBits": 2048, "san": ["vpn.example"] }
-  },
-  "exec": {
-    "actions": { "reload": { "argv": ["systemctl", "reload", "strongswan"] } }
-  }
-}
-~~~
-
-OpenVPN 与 WireGuard 的完整示例、字段说明与限制见 [v3 CLI 帮助](docs/help/zh/v3-cli.md)。
-
-### 常用命令
+准备 `/etc/neca/neca.json` 与平台配置后：
 
 ~~~bash
-neca ss list
 neca ss ca adopt
 neca ss ca status
 neca ss issue alice --profile client
-neca ss issue gateway --server
+neca ss list
 neca ss renew alice --profile client
 neca ss revoke alice --reason keyCompromise
-neca op issue bob --profile client
-neca wg issue carol
-
-neca ss clients --sync
-neca ss connections --sync
-neca ss pools --sync
-neca ss crls
-
-neca backup create --out /secure/neca-backup.tar.gz
-neca backup verify --file /secure/neca-backup.tar.gz
 ~~~
 
-一次性命令与交互 shell 共享同一套子命令；`--json` 输出结构化结果。
+安装、配置、平台示例与 CA 操作见下方帮助文档。
+
+## 📚 文档
+
+- [帮助中心](docs/help/zh/README.md)
+- [快速开始](docs/help/zh/quickstart.md)
+- [安装](docs/help/zh/install.md)
+- [配置](docs/help/zh/config.md)
+- [凭据管理](docs/help/zh/credentials.md)
+- [CA 操作](docs/help/zh/ca.md)
+- [备份与恢复](docs/help/zh/backup.md)
+- [审计日志](docs/help/zh/logs.md)
+- [命令参考](docs/help/zh/reference.md)
+- [故障排查](docs/help/zh/troubleshooting.md)
 
 ## 🔐 安全边界
 
-1. `ca.key` 是最高敏感资产，保持 `0600 root:root`；不要提交到仓库或放入不可信容器。
-2. `ca backup` 目录包含 CA 私钥，必须放在受控位置（目录 0700、文件 0600）。
-3. 本版本**不创建/轮换/恢复 CA**；CA 生命周期变更需单独评审与人工流程。
+1. CA 私钥是最高敏感资产：目录 0700、私钥 0600；不要提交 Git 或放入不可信容器。
+2. 备份包含 CA 私钥，必须放在受控位置。
+3. CA 轮换为实验性；客户端信任分发与旧 CA 退役需人工确认。
 4. 生产写操作前先备份 CA/索引/CRL，并在测试环境验证。
 5. 不要在 Issue/PR/文档中写入真实主机、端口、凭据或生产路径。
-6. 项目以 **AGPL-3.0-only** 发布；二次开发与网络服务须履行源码公开义务。
 
-## 🛠️ 开发与测试
+## 🛠️ 开发
+
+标准校验在 neca-dev 容器内执行：
 
 ~~~bash
-go build ./...
-go test ./...
-make all          # 格式、vet、i18n、文档、fixtures、测试与交叉编译
+docker compose run --rm dev make all
+docker compose run --rm dev make test
+make dev
 ~~~
 
-- 集成测试：`make test-integration`（需要 openssl）。
-- 测试机 E2E：`BIN=/path/to/neca bash scripts/v3-e2e.sh`。
-- 真实 WireGuard：`BIN=/path/to/neca bash scripts/v3-wg-real.sh`（root + wireguard 模块）。
-- 开发约定见 [CONTRIBUTING](.github/CONTRIBUTING.md) 与 [docs/SECONDARY-DEVELOPMENT.md](docs/SECONDARY-DEVELOPMENT.md)。
+直接 `make all` 使用宿主 Go，不是隔离环境。开发约定见 [CONTRIBUTING](.github/CONTRIBUTING.md)。
 
 ## 📦 发布
 
-v3.0.0 已发布；Release 说明、checksums 与签名校验见对应 Release。历史 v2 Release 仍可查看，但不再受支持。
+- 稳定版：<https://github.com/hyhdsl/neca/releases>
+- 当前稳定版：v3.1.0（Linux CLI 资产）
+- 历史 v2 Release 仍可查看，但不再受支持。
 
 ## ⚖️ 许可与致谢
 
-- 许可：[AGPL-3.0-only](LICENSE)
-- 安全政策：[SECURITY.md](SECURITY.md)
-- AI 披露：[AI-DISCLOSURE.md](AI-DISCLOSURE.md)
-- 项目：<https://github.com/hyhdsl/neca>
+本项目以 **AGPL-3.0-only** 发布；分发或网络服务须按 AGPL 公开对应源码。详见 [LICENSE](LICENSE)、[NOTICE](NOTICE) 与 [二次开发政策](docs/SECONDARY-DEVELOPMENT.md)。
+
+主要上游项目：
+
+- [Go](https://github.com/golang/go) 与 `golang.org/x/crypto`（[golang/crypto](https://github.com/golang/crypto)）、`golang.org/x/sys`（[golang/sys](https://github.com/golang/sys)）；
+- [strongSwan](https://github.com/strongswan/strongswan)、[OpenSSL](https://github.com/openssl/openssl)，为 IKEv2、证书与 PKCS#12 提供基础；
+- [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite)；
+- [Docker Engine](https://github.com/moby/moby)、[GitHub Actions](https://github.com/actions/runner)；
+- [Docsify](https://github.com/docsifyjs/docsify)、[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，以及所有提交 Issue、测试和建议的使用者。
+
+上游项目的许可证与版权归其各自作者所有。

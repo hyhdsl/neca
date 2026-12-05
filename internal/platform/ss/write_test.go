@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,6 +94,9 @@ func TestIssue(t *testing.T) {
 	if len(fr.commands) != 2 {
 		t.Fatalf("commands = %d", len(fr.commands))
 	}
+	if !strings.Contains(strings.Join(fr.commands[0].Argv, " "), "rsa:2048") {
+		t.Fatalf("default profile not applied: %v", fr.commands[0].Argv)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "alice.key")); err != nil {
 		t.Fatalf("key missing: %v", err)
 	}
@@ -104,6 +108,27 @@ func TestIssue(t *testing.T) {
 		if info.Mode().Perm() != 0o600 {
 			t.Fatalf("key mode = %o", info.Mode().Perm())
 		}
+	}
+}
+
+func TestIssueClientSAN(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &config.Config{
+		Platform: config.PlatformSS, Layout: config.LayoutSwanctl,
+		Paths:    map[string]string{"caConf": filepath.Join(dir, "openssl.cnf"), "clientsDir": dir},
+		Profiles: map[string]config.Profile{"client": {Days: 30, KeyBits: 2048, SAN: []string{"client.example", "10.0.0.2"}}},
+	}
+	_ = os.WriteFile(cfg.Paths["caConf"], []byte("[ ca ]"), 0o600)
+	fr := &fakeRunner{cert: testCertPEM(t)}
+	d, err := NewWithRunner(cfg, fr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Issue(context.Background(), platform.IssueRequest{Name: "alice", Profile: "client"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fr.ext, "subjectAltName = DNS:client.example,IP:10.0.0.2") {
+		t.Fatalf("ext = %q", fr.ext)
 	}
 }
 

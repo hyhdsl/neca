@@ -110,6 +110,46 @@ func TestIssueWithOVPN(t *testing.T) {
 	}
 }
 
+func TestIssueWithClientCABundle(t *testing.T) {
+	dir := t.TempDir()
+	caCert := filepath.Join(dir, "ca.crt")
+	bundle := filepath.Join(dir, "client-bundle.pem")
+	tlsKey := filepath.Join(dir, "tls-crypt.key")
+	cert := testCertPEM(t)
+	_ = os.WriteFile(caCert, cert, 0o644)
+	_ = os.WriteFile(bundle, append(append([]byte{}, cert...), cert...), 0o600)
+	_ = os.WriteFile(tlsKey, []byte("TLSKEY"), 0o600)
+	cfg := &config.Config{
+		Platform: config.PlatformOP,
+		Layout:   config.LayoutEasyRSA3,
+		Paths: map[string]string{
+			"caConf":             filepath.Join(dir, "openssl.cnf"),
+			"caCert":             caCert,
+			"clientCABundleFile": bundle,
+			"clientsDir":         filepath.Join(dir, "clients"),
+			"tlsCryptKey":        tlsKey,
+		},
+		Instances: []config.Instance{{ID: "tcp", Service: "openvpn-tcp", Proto: "tcp", Port: 443, Remote: "vpn.example", Dev: "tap"}},
+		Profiles:  map[string]config.Profile{"client": {Days: 1, KeyBits: 2048}},
+	}
+	_ = os.WriteFile(cfg.Paths["caConf"], []byte("[ ca ]"), 0o600)
+	d, err := NewWithRunner(cfg, &fakeRunner{cert: cert})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := d.Issue(context.Background(), platform.IssueRequest{Name: "alice", Profile: "client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(res.Files["tcp.ovpn"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(body), "BEGIN CERTIFICATE"); got != 3 {
+		t.Fatalf("certificate count = %d, want 3", got)
+	}
+}
+
 func TestRevokeAndDeploy(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{

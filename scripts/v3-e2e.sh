@@ -95,6 +95,46 @@ echo "== ss server cert =="
 $BIN --config-dir "$ROOT" ss issue gateway --server
 openssl x509 -in "$ROOT/clients/gateway.crt" -noout -text | grep -q "TLS Web Server Authentication"
 openssl x509 -in "$ROOT/clients/gateway.crt" -noout -text | grep -q "DNS:vpn.example"
+echo "== external import =="
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$ROOT/ext.key" -out "$ROOT/ext.crt" -days 1 -subj "/CN=ext" >/dev/null 2>&1
+chmod 600 "$ROOT/ext.key"
+$BIN --config-dir "$ROOT" ss import --cert "$ROOT/ext.crt" --key "$ROOT/ext.key"
+$BIN --config-dir "$ROOT" ss show ext >/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$ROOT/ext2.key" -out "$ROOT/ext2.crt" -days 1 -subj "/CN=ext2" >/dev/null 2>&1
+chmod 600 "$ROOT/ext2.key"
+printf "testpass\n" > "$ROOT/pass.txt"
+chmod 600 "$ROOT/pass.txt"
+openssl pkcs12 -export -in "$ROOT/ext2.crt" -inkey "$ROOT/ext2.key" -out "$ROOT/ext2.p12" -passout file:"$ROOT/pass.txt" >/dev/null 2>&1
+$BIN --config-dir "$ROOT" ss import --p12 "$ROOT/ext2.p12" --password-file "$ROOT/pass.txt" --name extp12
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$ROOT/ext3.key" -out "$ROOT/ext3.crt" -days 1 -subj "/CN=ext3" >/dev/null 2>&1
+chmod 600 "$ROOT/ext3.key"
+$BIN --config-dir "$ROOT" ss import --cert "$ROOT/ext3.crt" --key "$ROOT/ext3.key" --name dryext --dry-run
+if $BIN --config-dir "$ROOT" ss revoke ext >/dev/null 2>&1; then echo "imported revoke should fail"; exit 1; fi
+echo "== ca create/verify =="
+$BIN ca create --out "$ROOT/newca" --cn "Neca New CA" --days 2 --key-bits 2048 --yes
+$BIN ca verify --dir "$ROOT/newca"
+openssl x509 -in "$ROOT/newca/ca.crt" -noout -text | grep -q "CA:TRUE"
+$BIN ca create --out "$ROOT/newca-dry" --cn "Dry CA" --days 2 --key-bits 2048 --dry-run
+test ! -d "$ROOT/newca-dry"
+echo "== ss ca rotate prepare/status/crl + issue --ca-generation =="
+$BIN --config-dir "$ROOT" ss ca rotate prepare --new-dir "$ROOT/newca" --yes
+$BIN --config-dir "$ROOT" ss ca rotate status
+$BIN --config-dir "$ROOT" ss issue rotated --profile client --ca-generation 2
+$BIN --config-dir "$ROOT" ss list | grep -q rotated
+openssl verify -CAfile "$ROOT/newca/ca.crt" "$ROOT/clients/rotated.crt"
+if openssl verify -CAfile "$ROOT/ca/ca.crt" "$ROOT/clients/rotated.crt" >/dev/null 2>&1; then echo "new cert verified by old CA"; exit 1; fi
+$BIN --config-dir "$ROOT" ss ca rotate crl --generation 1
+OLD_CRL_HASH=$(sha256sum "$ROOT/ca/ca.crl.pem" | awk '{print $1}')
+$BIN --config-dir "$ROOT" ss ca rotate crl --generation 2
+openssl x509 -in "$ROOT/clients/rotated.crt" -noout -issuer | grep -q "Neca New CA"
+test -f "$ROOT/newca/crl.pem"
+$BIN --config-dir "$ROOT" ss revoke rotated --reason superseded
+SERIAL=$(openssl x509 -in "$ROOT/clients/rotated.crt" -noout -serial | cut -d= -f2)
+openssl crl -in "$ROOT/newca/crl.pem" -noout -text | grep -qi "$SERIAL"
+test "$OLD_CRL_HASH" = "$(sha256sum "$ROOT/ca/ca.crl.pem" | awk '{print $1}')"
+$BIN --config-dir "$ROOT" ss issue rotated2 --profile client --ca-generation 2
+$BIN --config-dir "$ROOT" ss renew rotated2 --profile client
+$BIN --config-dir "$ROOT" ss list | grep -q "rotated2-"
 echo "== ss renew =="
 OUT=$($BIN --config-dir "$ROOT" ss renew alice --profile client)
 echo "$OUT"
@@ -149,11 +189,43 @@ grep -q "# neca:name carol" "$ROOT/wg0.conf"
 $BIN --config-dir "$ROOT" wg status
 $BIN --config-dir "$ROOT" wg revoke carol
 if grep -q "# neca:name carol" "$ROOT/wg0.conf"; then echo "wg revoke failed"; exit 1; fi
+$BIN --config-dir "$ROOT" wg issue dave
 
 echo "== full backup =="
 $BIN --config-dir "$ROOT" backup create --out "$ROOT/neca-backup.tar.gz"
 $BIN --config-dir "$ROOT" backup verify --file "$ROOT/neca-backup.tar.gz"
 test -s "$ROOT/neca-backup.tar.gz"
+
+echo "== ca staged restore =="
+$BIN --config-dir "$ROOT" ss ca restore --file "$ROOT/neca-backup.tar.gz" --out "$ROOT/restored-ca"
+$BIN ca verify --dir "$ROOT/restored-ca"
+test -f "$ROOT/restored-ca/ca.crt"
+test -f "$ROOT/restored-ca/ca.key"
+
+echo "== staged restore =="
+$BIN --config-dir "$ROOT" backup restore --file "$ROOT/neca-backup.tar.gz" --out "$ROOT/restored"
+test -f "$ROOT/restored/config/ss.json"
+test -f "$ROOT/restored/restore-map.json"
+
+echo "== in-place restore after config damage =="
+printf '{}' > "$ROOT/ss.json"
+$BIN --config-dir "$ROOT" backup restore --file "$ROOT/neca-backup.tar.gz" --in-place --yes
+$BIN --config-dir "$ROOT" ss list >/dev/null
+
+echo "== composite read-only =="
+$BIN --config-dir "$ROOT" ss+op+wg list --json > "$ROOT/composite.json"
+python3 - "$ROOT/composite.json" <<'PY'
+import json, sys
+d=json.load(open(sys.argv[1]))
+assert d["ok"] is True
+assert d["platforms"] == ["ss","op","wg"], d
+seen={row["platform"] for row in d["data"]}
+assert seen == {"ss","op","wg"}, d
+print("composite list:", sorted(seen), "rows", len(d["data"]))
+PY
+$BIN --config-dir "$ROOT" ss+op status >/dev/null
+if $BIN --config-dir "$ROOT" ss+op issue should-not-work >/dev/null 2>&1; then echo "composite write must fail"; exit 1; fi
+
 
 python3 - "$ROOT" <<'PY'
 import sqlite3, sys, os
@@ -166,4 +238,11 @@ print("wg_peers:", con.execute("select name,status,allowed_ip from wg_peers").fe
 print("ca_authorities:", con.execute("select platform,subject from ca_authorities").fetchall())
 PY
 echo "audit-lines: $(wc -l < "$ROOT/audit.jsonl")"
+$BIN logs convert --file "$ROOT/audit.jsonl" --color never > "$ROOT/logs.txt"
+grep -q '\[INFO\]' "$ROOT/logs.txt"
+echo "logs-convert: $(wc -l < "$ROOT/logs.txt")"
+$BIN logs export --file "$ROOT/audit.jsonl" --out "$ROOT/audit.log"
+grep -q '\[INFO\]' "$ROOT/audit.log"
+test "$(stat -c %a "$ROOT/audit.log")" = "600"
+echo "logs-export: $(wc -l < "$ROOT/audit.log")"
 echo "PASS"

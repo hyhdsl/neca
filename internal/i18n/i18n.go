@@ -1,7 +1,8 @@
 // Package i18n 加载内置语言文件，提供 CLI 文本翻译。
 //
-// 语言文件位于 locales/<lang>.json，随 embed 编入二进制；输出前缀
-// [OK]/[INFO]/[WARN]/[ERR] 不翻译，保持下游契约（开发文档 §8.11）。
+// 内置语言文件位于 locales/<lang>.json，随 embed 编入二进制；启动时还会
+// 从 NECA_LOCALE_DIR（默认 /opt/neca/locales）补充内置未提供的语言。
+// 输出前缀 [OK]/[INFO]/[WARN]/[ERR] 不翻译，保持下游契约（开发文档 §8.11）。
 package i18n
 
 import (
@@ -9,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +20,11 @@ import (
 var localeFS embed.FS
 
 const defaultLanguage = "zh-CN"
+
+// DefaultExternalDir 是外部语言目录的默认位置；NECA_LOCALE_DIR 可覆盖。
+const DefaultExternalDir = "/opt/neca/locales"
+
+const maxLocaleBytes = 1 << 20
 
 var (
 	mu       sync.RWMutex
@@ -49,26 +56,66 @@ func init() {
 	if _, ok := catalogs[defaultLanguage]; !ok {
 		panic("i18n: missing " + defaultLanguage)
 	}
+	_ = loadExternalLocales()
 	current = defaultLanguage
 }
 
-// NormalizeLanguage 把常见写法归一为 zh-CN / zh-TW / en-US。
+func externalDir() string {
+	if dir := strings.TrimSpace(os.Getenv("NECA_LOCALE_DIR")); dir != "" {
+		return dir
+	}
+	return DefaultExternalDir
+}
+
+// loadExternalLocales 加载外部目录；内置同名语言优先。失败时静默忽略。
+func loadExternalLocales() error {
+	return loadExternalDir(externalDir())
+}
+
+func loadExternalDir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, ".") {
+			continue
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || info.Size() <= 0 || info.Size() > maxLocaleBytes {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		var catalog map[string]string
+		if err := json.Unmarshal(data, &catalog); err != nil || len(catalog) == 0 {
+			continue
+		}
+		lang := strings.TrimSuffix(name, ".json")
+		if _, exists := catalogs[lang]; exists {
+			continue
+		}
+		catalogs[lang] = catalog
+	}
+	return nil
+}
+
+// NormalizeLanguage 按 locales/ 文件名精确匹配语言，不做别名或大小写归一。
 func NormalizeLanguage(raw string) (string, error) {
-	raw = strings.TrimSpace(strings.ToLower(raw))
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return defaultLanguage, nil
 	}
-	raw = strings.ReplaceAll(raw, "_", "-")
-	switch {
-	case raw == "zh-tw" || strings.HasPrefix(raw, "zh-hant"):
-		return "zh-TW", nil
-	case raw == "zh" || strings.HasPrefix(raw, "zh-"):
-		return "zh-CN", nil
-	case raw == "en" || strings.HasPrefix(raw, "en-"):
-		return "en-US", nil
-	default:
-		return "", fmt.Errorf("unsupported language: %s", raw)
+	if _, ok := catalogs[raw]; ok {
+		return raw, nil
 	}
+	return "", fmt.Errorf("unsupported language: %s", raw)
 }
 
 // Resolve 按 --lang > NECA_LANG > LC_ALL/LANG > zh-CN 选择语言。

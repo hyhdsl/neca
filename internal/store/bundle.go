@@ -32,7 +32,7 @@ func (s *Store) SaveIssueBundle(ctx context.Context, c credential.Credential, ar
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, saveCredentialSQL,
 		c.ID, c.Platform, c.InstanceID, c.Name, string(c.Kind), c.Profile, c.Serial,
-		c.Fingerprint, c.Issuer, string(c.Status), ts(c.NotBefore), ts(c.NotAfter),
+		c.Fingerprint, c.Issuer, c.CAFingerprint, string(c.Status), ts(c.NotBefore), ts(c.NotAfter),
 		c.RenewedFrom, c.CreatedAt.UTC().Format(time.RFC3339), c.UpdatedAt.UTC().Format(time.RFC3339)); err != nil {
 		return fmt.Errorf("store.issue_bundle: %w", err)
 	}

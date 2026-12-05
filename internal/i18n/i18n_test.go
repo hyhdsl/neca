@@ -20,15 +20,10 @@ func TestLocaleKeysAligned(t *testing.T) {
 
 func TestNormalizeAndSelect(t *testing.T) {
 	cases := map[string]string{
-		"":        "zh-CN",
-		"zh":      "zh-CN",
-		"zh_CN":   "zh-CN",
-		"zh-Hans": "zh-CN",
-		"zh-TW":   "zh-TW",
-		"zh_TW":   "zh-TW",
-		"zh-Hant": "zh-TW",
-		"en":      "en-US",
-		"en_US":   "en-US",
+		"":      "zh-CN",
+		"zh-CN": "zh-CN",
+		"zh-TW": "zh-TW",
+		"en-US": "en-US",
 	}
 	for raw, want := range cases {
 		got, err := NormalizeLanguage(raw)
@@ -36,8 +31,21 @@ func TestNormalizeAndSelect(t *testing.T) {
 			t.Fatalf("NormalizeLanguage(%q) = %q, %v; want %q", raw, got, err, want)
 		}
 	}
-	if _, err := NormalizeLanguage("fr"); err == nil {
-		t.Fatal("unsupported language should fail")
+	for _, raw := range []string{"zh", "zh_CN", "zh-Hans", "zh_TW", "zh-Hant", "en", "en_US", "en-us", "fr"} {
+		if _, err := NormalizeLanguage(raw); err == nil {
+			t.Fatalf("expected %q to be rejected", raw)
+		}
+	}
+	want := []string{"en-US", "zh-CN", "zh-TW"}
+	gotLangs := Languages()
+	seen := map[string]bool{}
+	for _, lang := range gotLangs {
+		seen[lang] = true
+	}
+	for _, lang := range want {
+		if !seen[lang] {
+			t.Fatalf("Languages() = %v, missing %s", gotLangs, lang)
+		}
 	}
 }
 
@@ -47,8 +55,8 @@ func TestTranslateAndFallback(t *testing.T) {
 	if err := SetLanguage("en-US"); err != nil {
 		t.Fatal(err)
 	}
-	if got := T("app.usage"); got != "Usage:" {
-		t.Fatalf("T(app.usage) = %q", got)
+	if got := T("cli3.usage.ca_verify"); got != "Usage: ca verify --dir DIR" {
+		t.Fatalf("T(cli3.usage.ca_verify) = %q", got)
 	}
 	if got := T("missing.key"); got != "missing.key" {
 		t.Fatalf("missing key fallback = %q", got)
@@ -56,7 +64,7 @@ func TestTranslateAndFallback(t *testing.T) {
 	if err := SetLanguage("zh-CN"); err != nil {
 		t.Fatal(err)
 	}
-	if got := T("app.usage"); got != "用法：" {
-		t.Fatalf("T(app.usage) zh = %q", got)
+	if got := T("cli3.usage.ca_verify"); got != "用法: ca verify --dir DIR" {
+		t.Fatalf("T(cli3.usage.ca_verify) zh = %q", got)
 	}
 }

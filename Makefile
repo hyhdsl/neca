@@ -78,8 +78,9 @@ check-ascii: ## 校验平台脚本模板为纯 ASCII（文档 §9 硬规则 1）
 check-locales: ## 校验 CLI 内置语言包 key 集合一致（文档 §8.11）
 	$(GO) test ./internal/i18n -run TestLocaleKeysAligned -count=1
 
-check-i18n: ## 以 zh-CN 为参考校验 CLI 语言包无漏译
+check-i18n: ## 以 zh-CN 为参考校验 CLI 语言包无漏译，并扫描裸错误
 	python3 scripts/check-i18n.py
+	python3 scripts/check-i18n-raw.py
 
 check-fixtures: ## 校验平台配置 fixtures（P0.2）
 	$(GO) test ./internal/config -run TestFixtures -count=1

@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/platform"
 )
 
@@ -80,12 +82,64 @@ func (fakeDriver) Status(context.Context) (*platform.Status, error) {
 func (fakeDriver) Revoke(context.Context, platform.CredentialRef, string) error {
 	return nil
 }
-func (fakeDriver) Reload(context.Context) error { return nil }
+func (fakeDriver) Reload(context.Context) error           { return nil }
+func (fakeDriver) GenCRL(context.Context) (string, error) { return "/tmp/test.crl.pem", nil }
 func (fakeDriver) Issue(context.Context, platform.IssueRequest) (*platform.IssueResult, error) {
 	return &platform.IssueResult{
 		Credential: credential.Credential{ID: "ss/ikev2/alice", Platform: "ss", InstanceID: "ikev2", Name: "alice", Kind: credential.KindX509, Status: credential.StatusActive},
 		Files:      map[string]string{"cert": "/tmp/alice.crt"},
 	}, nil
+}
+
+func TestBackupCARequiresDirCode(t *testing.T) {
+	dir, _ := setup(t)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := a.BackupCA(context.Background(), "ss", ""); err == nil || i18n.Code(err) != "app.ca_backup_need_dir" {
+		t.Fatalf("err = %v, code = %s", err, i18n.Code(err))
+	}
+}
+
+type failingAudit struct{}
+
+func (failingAudit) Log(audit.Event) error { return fmt.Errorf("audit unavailable") }
+
+func TestIssueSurvivesAuditFailure(t *testing.T) {
+	dir, _ := setup(t)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.UseDriver(fakeDriver{})
+	a.audit = failingAudit{}
+	res, err := a.Issue(context.Background(), "ss", platform.IssueRequest{Name: "alice"})
+	if err != nil {
+		t.Fatalf("issue should succeed despite audit failure: %v", err)
+	}
+	if _, err := a.store.GetCredential(context.Background(), res.Credential.ID); err != nil {
+		t.Fatalf("credential not saved: %v", err)
+	}
+}
+
+func TestRefreshCRL(t *testing.T) {
+	dir, _ := setup(t)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.UseDriver(fakeDriver{})
+	path, err := a.RefreshCRL(context.Background(), "ss")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path == "" {
+		t.Fatal("empty CRL path")
+	}
 }
 
 func TestIssueWritesStoreAndAudit(t *testing.T) {

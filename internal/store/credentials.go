@@ -12,13 +12,13 @@ import (
 
 const saveCredentialSQL = `
 INSERT INTO credentials(
-	id, platform, instance_id, name, kind, profile, serial, fingerprint, issuer,
+	id, platform, instance_id, name, kind, profile, serial, fingerprint, issuer, ca_fingerprint,
 	status, not_before, not_after, renewed_from, created_at, updated_at
-) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET
 	platform=excluded.platform, instance_id=excluded.instance_id, name=excluded.name,
 	kind=excluded.kind, profile=excluded.profile, serial=excluded.serial,
-	fingerprint=excluded.fingerprint, issuer=excluded.issuer, status=excluded.status,
+	fingerprint=excluded.fingerprint, issuer=excluded.issuer, ca_fingerprint=excluded.ca_fingerprint, status=excluded.status,
 	not_before=excluded.not_before, not_after=excluded.not_after,
 	renewed_from=excluded.renewed_from, updated_at=excluded.updated_at`
 
@@ -34,7 +34,7 @@ func (s *Store) SaveCredential(ctx context.Context, c credential.Credential) err
 	}
 	_, err := s.db.ExecContext(ctx, saveCredentialSQL,
 		c.ID, c.Platform, c.InstanceID, c.Name, string(c.Kind), c.Profile, c.Serial,
-		c.Fingerprint, c.Issuer, string(c.Status), ts(c.NotBefore), ts(c.NotAfter),
+		c.Fingerprint, c.Issuer, c.CAFingerprint, string(c.Status), ts(c.NotBefore), ts(c.NotAfter),
 		c.RenewedFrom, c.CreatedAt.UTC().Format(time.RFC3339), c.UpdatedAt.UTC().Format(time.RFC3339),
 	)
 	if err != nil {
@@ -44,8 +44,14 @@ func (s *Store) SaveCredential(ctx context.Context, c credential.Credential) err
 }
 
 const credentialColumns = `
-id, platform, instance_id, name, kind, profile, serial, fingerprint, issuer,
+id, platform, instance_id, name, kind, profile, serial, fingerprint, issuer, ca_fingerprint,
 status, not_before, not_after, renewed_from, created_at, updated_at`
+
+// FindCredentialByName 按平台与名称查找凭据；不存在返回 sql.ErrNoRows。
+func (s *Store) FindCredentialByName(ctx context.Context, platform, name string) (*credential.Credential, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+credentialColumns+` FROM credentials WHERE platform=? AND name=?`, platform, name)
+	return scanCredential(row)
+}
 
 // GetCredential 按 ID 读取凭据；不存在返回 sql.ErrNoRows。
 func (s *Store) GetCredential(ctx context.Context, id string) (*credential.Credential, error) {
@@ -83,10 +89,10 @@ type scanner interface {
 
 func scanCredential(row scanner) (*credential.Credential, error) {
 	var c credential.Credential
-	var profile, serial, fingerprint, issuer, renewed, nb, na sql.NullString
+	var profile, serial, fingerprint, issuer, caFingerprint, renewed, nb, na sql.NullString
 	var created, updated string
 	err := row.Scan(&c.ID, &c.Platform, &c.InstanceID, &c.Name, &c.Kind, &profile, &serial,
-		&fingerprint, &issuer, &c.Status, &nb, &na, &renewed, &created, &updated)
+		&fingerprint, &issuer, &caFingerprint, &c.Status, &nb, &na, &renewed, &created, &updated)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +100,7 @@ func scanCredential(row scanner) (*credential.Credential, error) {
 	c.Serial = serial.String
 	c.Fingerprint = fingerprint.String
 	c.Issuer = issuer.String
+	c.CAFingerprint = caFingerprint.String
 	c.RenewedFrom = renewed.String
 	c.NotBefore = parseTS(nb)
 	c.NotAfter = parseTS(na)

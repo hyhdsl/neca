@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/config"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/store"
 )
 
@@ -48,15 +50,23 @@ func caPaths(cfg *config.Config) ca.Paths {
 func (a *App) CAStatus(ctx context.Context, platformName string) (*CAInfo, error) {
 	cfg := a.set.Platforms[config.Platform(platformName)]
 	if cfg == nil {
-		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
-	adopted, err := ca.Adopt(caPaths(cfg))
+	paths := caPaths(cfg)
+	certPath, keyPath := cfg.Paths["caCert"], cfg.Paths["caKey"]
+	if gen, gerr := a.activeCAGeneration(ctx, platformName); gerr != nil {
+		return nil, gerr
+	} else if gen != nil {
+		paths = caPathsForGeneration(gen)
+		certPath, keyPath = gen.CertPath, gen.KeyPath
+	}
+	adopted, err := ca.Adopt(paths)
 	if err != nil {
 		return nil, err
 	}
 	info := &CAInfo{
 		Platform: string(cfg.Platform), Subject: adopted.Subject, Fingerprint: adopted.Fingerprint,
-		CertPath: cfg.Paths["caCert"], KeyPath: cfg.Paths["caKey"],
+		CertPath: certPath, KeyPath: keyPath,
 		NotBefore: adopted.NotBefore, NotAfter: adopted.NotAfter,
 	}
 	stored, err := a.store.GetCA(ctx, platformName)
@@ -67,11 +77,11 @@ func (a *App) CAStatus(ctx context.Context, platformName string) (*CAInfo, error
 			Subject: info.Subject, Fingerprint: info.Fingerprint, NotBefore: info.NotBefore,
 			NotAfter: info.NotAfter, AdoptedAt: now,
 		}); err != nil {
-			return nil, err
+			return nil, i18n.WrapError("app.store_write_failed", nil, err)
 		}
 		info.AdoptedAt = now
 	} else if err != nil {
-		return nil, err
+		return nil, i18n.WrapError("app.store_read_failed", nil, err)
 	} else {
 		info.AdoptedAt = stored.AdoptedAt
 	}
@@ -101,30 +111,69 @@ type backupManifest struct {
 	Files       map[string]backupFile
 }
 
+type crlRefresher interface {
+	GenCRL(context.Context) (string, error)
+}
+
+// RefreshCRL 重新生成并部署当前平台/active CA 的 CRL，然后 reload。
+func (a *App) RefreshCRL(ctx context.Context, platformName string) (string, error) {
+	d, ok := a.drivers[platformName]
+	if !ok {
+		return "", i18n.NewError("app.platform_not_configured", platformName)
+	}
+	if gen, err := a.activeCAGeneration(ctx, platformName); err != nil {
+		return "", err
+	} else if gen != nil {
+		var derr error
+		d, derr = a.driverForCA(gen)
+		if derr != nil {
+			return "", derr
+		}
+	}
+	refresher, ok := d.(crlRefresher)
+	if !ok {
+		return "", i18n.NewError("app.crl_refresh_unsupported", platformName)
+	}
+	path, err := refresher.GenCRL(ctx)
+	if err != nil {
+		a.log("ca.crl.refresh", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
+		return "", platformError("app.crl_refresh_failed", err)
+	}
+	a.log("ca.crl.refresh", audit.OutcomeSuccess, platformName, "", map[string]string{"path": path})
+	_ = a.syncCRLPath(ctx, platformName, path)
+	return path, nil
+}
+
 // BackupCA 将 CA 相关文件复制到带时间戳的目录；不包含恢复操作。
 func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, error) {
 	cfg := a.set.Platforms[config.Platform(platformName)]
 	if cfg == nil {
-		return "", fmt.Errorf("app: 平台 %s 未配置", platformName)
+		return "", i18n.NewError("app.platform_not_configured", platformName)
 	}
 	if dir == "" {
 		dir = a.set.Global.Backup.Dir
 	}
 	if dir == "" {
-		return "", fmt.Errorf("app: 需要 --dir 或全局 backup.dir")
+		return "", errf("ca_backup_need_dir")
 	}
-	adopted, err := ca.Adopt(caPaths(cfg))
+	paths := caPaths(cfg)
+	if gen, gerr := a.activeCAGeneration(ctx, platformName); gerr != nil {
+		return "", gerr
+	} else if gen != nil {
+		paths = caPathsForGeneration(gen)
+	}
+	adopted, err := ca.Adopt(paths)
 	if err != nil {
 		return "", err
 	}
 	target := filepath.Join(dir, fmt.Sprintf("%s-ca-%s", platformName, time.Now().UTC().Format("20060102-150405")))
 	if err := os.MkdirAll(target, 0o700); err != nil {
-		return "", fmt.Errorf("app.ca_backup: %w", err)
+		return "", i18n.WrapError("app.ca_backup_failed", nil, err)
 	}
 	files := map[string]string{
-		"caCert": cfg.Paths["caCert"], "caKey": cfg.Paths["caKey"], "caConf": cfg.Paths["caConf"],
-		"indexFile": cfg.Paths["indexFile"], "serialFile": cfg.Paths["serialFile"],
-		"crlNumFile": cfg.Paths["crlNumFile"], "crlFile": cfg.Paths["crlFile"],
+		"caCert": paths.Cert, "caKey": paths.Key, "caConf": paths.Config,
+		"indexFile": paths.Index, "serialFile": paths.Serial,
+		"crlNumFile": paths.CRLNumber, "crlFile": paths.CRL,
 	}
 	manifest := backupManifest{Platform: platformName, CreatedAt: time.Now().UTC().Format(time.RFC3339),
 		Subject: adopted.Subject, Fingerprint: adopted.Fingerprint, Files: map[string]backupFile{}}
@@ -137,11 +186,11 @@ func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, e
 			if os.IsNotExist(err) && key == "crlFile" {
 				continue
 			}
-			return "", fmt.Errorf("app.ca_backup: %w", err)
+			return "", i18n.WrapError("app.ca_backup_failed", nil, err)
 		}
 		name := filepath.Base(path)
 		if err := os.WriteFile(filepath.Join(target, name), data, 0o600); err != nil {
-			return "", fmt.Errorf("app.ca_backup: %w", err)
+			return "", i18n.WrapError("app.ca_backup_failed", nil, err)
 		}
 		sum := sha256.Sum256(data)
 		manifest.Files[key] = backupFile{Path: name, SHA256: hex.EncodeToString(sum[:]), Bytes: len(data)}
@@ -151,7 +200,7 @@ func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, e
 		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(target, "manifest.json"), append(body, byte(10)), 0o600); err != nil {
-		return "", fmt.Errorf("app.ca_backup: %w", err)
+		return "", i18n.WrapError("app.ca_backup_failed", nil, err)
 	}
 	return target, nil
 }

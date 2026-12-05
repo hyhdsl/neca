@@ -121,6 +121,9 @@ type Error struct {
 	Detail string
 }
 
+// ErrorCode 返回语义错误 ID。
+func (e *Error) ErrorCode() string { return e.Code }
+
 func (e *Error) Error() string {
 	if e.Field != "" {
 		return e.Code + ": " + e.Field + ": " + e.Detail

@@ -113,6 +113,9 @@ neca ss clients --sync
 neca ss connections --sync
 neca ss pools --sync
 neca ss crls
+
+neca backup create --out /secure/neca-backup.tar.gz
+neca backup verify --file /secure/neca-backup.tar.gz
 ~~~
 
 一次性命令与交互 shell 共享同一套子命令；`--json` 输出结构化结果。

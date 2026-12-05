@@ -152,6 +152,8 @@ neca <platform> <command> [flags]
 | `connections [--sync]` | strongSwan 连接元数据 |
 | `pools [--sync]` | strongSwan 地址池 |
 | `crls` | CRL 元数据 |
+| `backup create --out FILE` | 完整备份（配置/CA/SQLite/审计） |
+| `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
 
 通用开关：`--config-dir`、`--lang`、`--json`。
 
@@ -193,6 +195,18 @@ neca ss crls
 - `clients` 需要每个实例配置 `status` 动作（OpenVPN status 文件内容）。
 - `connections/pools` 需要 `exec.actions.connections/pools`。
 - 同步是显式操作；不带 `--sync` 只读 SQLite 快照。
+
+### 3.4 完整备份
+
+~~~bash
+neca backup create --out /secure/neca-backup.tar.gz
+neca backup verify --file /secure/neca-backup.tar.gz
+~~~
+
+- 打包配置目录、CA 文件、SQLite 一致性快照与审计；
+- 归档 0600，包含 CA 私钥，必须放在受控位置；
+- `manifest.json` 记录每个文件的 sha256/大小；
+- **不提供 restore**，恢复走人工流程。
 
 ## 4. 安全与限制
 

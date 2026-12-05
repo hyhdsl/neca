@@ -150,6 +150,11 @@ $BIN --config-dir "$ROOT" wg status
 $BIN --config-dir "$ROOT" wg revoke carol
 if grep -q "# neca:name carol" "$ROOT/wg0.conf"; then echo "wg revoke failed"; exit 1; fi
 
+echo "== full backup =="
+$BIN --config-dir "$ROOT" backup create --out "$ROOT/neca-backup.tar.gz"
+$BIN --config-dir "$ROOT" backup verify --file "$ROOT/neca-backup.tar.gz"
+test -s "$ROOT/neca-backup.tar.gz"
+
 python3 - "$ROOT" <<'PY'
 import sqlite3, sys, os
 root=sys.argv[1]

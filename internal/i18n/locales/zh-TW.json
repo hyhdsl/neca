@@ -127,5 +127,8 @@
   "cli3.reason_missing": "--reason 缺少值",
   "cli3.dir_missing": "--dir 缺少值",
   "cli3.missing_command": "缺少指令",
-  "cli3.help": "指令: list/show/issue/revoke/renew/ca adopt|status|backup/status/reload/clients/connections/pools/crls/help/exit"
+  "cli3.help": "指令: list/show/issue/revoke/renew/ca adopt|status|backup/status/reload/clients/connections/pools/crls/backup/help/exit",
+  "cli3.usage.backup": "用法: backup create --out FILE | backup verify --file FILE",
+  "cli3.out_missing": "--out 缺少值",
+  "cli3.file_missing": "--file 缺少值"
 }

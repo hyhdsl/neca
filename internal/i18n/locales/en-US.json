@@ -127,5 +127,8 @@
   "cli3.reason_missing": "--reason requires a value",
   "cli3.dir_missing": "--dir requires a value",
   "cli3.missing_command": "Missing command",
-  "cli3.help": "Commands: list/show/issue/revoke/renew/ca adopt|status|backup/status/reload/clients/connections/pools/crls/help/exit"
+  "cli3.help": "Commands: list/show/issue/revoke/renew/ca adopt|status|backup/status/reload/clients/connections/pools/crls/backup/help/exit",
+  "cli3.usage.backup": "Usage: backup create --out FILE | backup verify --file FILE",
+  "cli3.out_missing": "--out requires a value",
+  "cli3.file_missing": "--file requires a value"
 }

@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/runner"
 )
 
 // Capability 是平台能力。
@@ -35,12 +36,43 @@ type Status struct {
 	Warnings []string
 }
 
-// Driver 是平台驱动；v3.0 先实现只读能力。
+// IssueRequest 是一次签发请求。
+type IssueRequest struct {
+	Name    string
+	Profile string
+	Days    int
+}
+
+// IssueResult 是签发结果。
+type IssueResult struct {
+	Credential credential.Credential
+	Files      map[string]string
+}
+
+// CredentialRef 指向一条凭据。
+type CredentialRef struct {
+	Name   string
+	Serial string
+	Path   string
+}
+
+// CommandRunner 是命令执行器；runner.Runner 满足该接口。
+type CommandRunner interface {
+	Run(ctx context.Context, cmd runner.Command) (*runner.Result, error)
+}
+
+// ErrUnsupported 表示平台尚未实现该能力。
+var ErrUnsupported = fmt.Errorf("platform.unsupported")
+
+// Driver 是平台驱动。
 type Driver interface {
 	Platform() string
 	Capabilities() Capabilities
 	Validate(ctx context.Context) error
 	List(ctx context.Context) ([]credential.Credential, error)
+	Issue(ctx context.Context, req IssueRequest) (*IssueResult, error)
+	Revoke(ctx context.Context, ref CredentialRef, reason string) error
+	Reload(ctx context.Context) error
 	Status(ctx context.Context) (*Status, error)
 }
 

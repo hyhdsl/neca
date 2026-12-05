@@ -69,6 +69,19 @@ func (d *Driver) List(context.Context) ([]credential.Credential, error) {
 	return out, nil
 }
 
+// Issue 尚未实现。
+func (d *Driver) Issue(context.Context, platform.IssueRequest) (*platform.IssueResult, error) {
+	return nil, platform.ErrUnsupported
+}
+
+// Revoke 尚未实现。
+func (d *Driver) Revoke(context.Context, platform.CredentialRef, string) error {
+	return platform.ErrUnsupported
+}
+
+// Reload 尚未实现。
+func (d *Driver) Reload(context.Context) error { return platform.ErrUnsupported }
+
 // Status 检查 index 是否可读。
 func (d *Driver) Status(context.Context) (*platform.Status, error) {
 	path, err := d.indexPath()

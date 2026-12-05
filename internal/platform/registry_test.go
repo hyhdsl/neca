@@ -15,6 +15,11 @@ func (f fakeDriver) Capabilities() Capabilities                            { ret
 func (f fakeDriver) Validate(context.Context) error                        { return nil }
 func (f fakeDriver) List(context.Context) ([]credential.Credential, error) { return nil, nil }
 func (f fakeDriver) Status(context.Context) (*Status, error)               { return &Status{Healthy: true}, nil }
+func (f fakeDriver) Issue(context.Context, IssueRequest) (*IssueResult, error) {
+	return nil, ErrUnsupported
+}
+func (f fakeDriver) Revoke(context.Context, CredentialRef, string) error { return ErrUnsupported }
+func (f fakeDriver) Reload(context.Context) error                        { return ErrUnsupported }
 
 func TestRegistry(t *testing.T) {
 	r := NewRegistry()

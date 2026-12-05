@@ -19,7 +19,7 @@
   "cli3.reason_missing": "--reason requires a value",
   "cli3.dir_missing": "--dir requires a value",
   "cli3.missing_command": "Missing command",
-  "cli3.help": "Commands: ca create|verify; <platform> list/show/issue/revoke/renew/import/ca adopt|status|backup|restore|rotate/status/reload/clients/connections/pools/crls; backup/help/exit",
+  "cli3.help": "Commands: ca create|verify; <platform> list/show/issue/revoke/renew/import/ca adopt|status|backup|restore|rotate/status/reload/clients/connections/pools/crls; backup/logs/help/exit",
   "cli3.usage.backup": "Usage: backup create --out FILE | backup verify --file FILE | backup restore --file FILE --out DIR | --in-place --yes",
   "cli3.out_missing": "--out requires a value",
   "cli3.file_missing": "--file requires a value",
@@ -121,5 +121,13 @@
   "error.app.revoke_failed": "Revocation failed",
   "error.app.reload_failed": "Reload failed",
   "error.app.status_failed": "Failed to read status",
-  "error.unknown": "Unknown error"
+  "error.unknown": "Unknown error",
+  "cli3.usage.logs": "Usage: logs [--file FILE] [--from-start] [--level INFO|WARN|ERROR] [--since RFC3339] [--color auto|always|never]",
+  "cli3.usage.logs_convert": "Usage: logs convert [--file FILE|-] [--level INFO|WARN|ERROR] [--since RFC3339] [--color auto|always|never]",
+  "cli3.logs.level_invalid": "--level must be INFO/WARN/ERROR",
+  "cli3.logs.since_invalid": "--since must be RFC3339",
+  "cli3.logs.color_invalid": "--color must be auto/always/never",
+  "error.cli.logs_no_audit_file": "audit.file is not configured; specify --file",
+  "error.cli.logs_open_failed": "Unable to open audit file %s",
+  "error.cli.logs_follow_failed": "Failed to read audit logs"
 }

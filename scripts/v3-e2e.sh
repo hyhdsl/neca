@@ -222,4 +222,7 @@ print("wg_peers:", con.execute("select name,status,allowed_ip from wg_peers").fe
 print("ca_authorities:", con.execute("select platform,subject from ca_authorities").fetchall())
 PY
 echo "audit-lines: $(wc -l < "$ROOT/audit.jsonl")"
+$BIN logs convert --file "$ROOT/audit.jsonl" --color never > "$ROOT/logs.txt"
+grep -q '\[INFO\]' "$ROOT/logs.txt"
+echo "logs-convert: $(wc -l < "$ROOT/logs.txt")"
 echo "PASS"

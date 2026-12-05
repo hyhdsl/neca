@@ -1,0 +1,229 @@
+# 🚀 v3 CLI（预览）
+
+> 适用于 **neca v3.0.0 预览**。v2.x 已 EOL，不再受支持；v3 是破坏性重构，不提供自动迁移。
+>
+> v3.0.0 仅包含 `neca` CLI，不包含 TUI/Web。本页只写已在测试环境验证过的命令；未验证能力会明确标注。
+
+## 1. 运行形态
+
+- 单一静态二进制 `neca`，默认 host-native 运行；Docker 仅通过平台配置的 `exec.prefix` 调用。
+- 管理对象是**凭据**（证书、peer、产物索引），不是文件本身。
+- 支持平台：`ss`（strongSwan）、`op`（OpenVPN）、`wg`（WireGuard）。
+
+## 2. 配置目录
+
+优先级：
+
+1. `--config-dir DIR`
+2. `NECA_CONFIG_DIR`
+3. `/etc/neca`
+
+目录内文件：
+
+| 文件 | 作用 |
+|---|---|
+| `neca.json` | 全局：SQLite 路径、审计、语言 |
+| `ss.json` / `op.json` / `wg.json` | 平台：路径、实例、profile、执行动作 |
+
+所有配置文件建议 `0600`；root 运行时要求属主 root。
+
+### 2.1 全局配置
+
+~~~json
+{
+  "schemaVersion": 1,
+  "storePath": "/var/lib/neca/neca.db",
+  "audit": { "file": "/var/log/neca/audit.jsonl", "maxBytes": 10485760, "keep": 5 },
+  "language": "zh-CN"
+}
+~~~
+
+### 2.2 strongSwan
+
+~~~json
+{
+  "schemaVersion": 1,
+  "platform": "ss",
+  "name": "ss",
+  "layout": "swanctl",
+  "paths": {
+    "caConf": "/etc/swanctl/openssl.cnf",
+    "caCert": "/etc/swanctl/x509ca/ca.crt",
+    "caKey": "/etc/swanctl/private/ca.key",
+    "indexFile": "/etc/swanctl/pki/index.txt",
+    "serialFile": "/etc/swanctl/pki/serial",
+    "crlNumFile": "/etc/swanctl/pki/crlnumber",
+    "clientsDir": "/etc/swanctl/clients",
+    "crlFile": "/etc/swanctl/x509crl/ca.crl.pem",
+    "deployCrlDir": "/etc/swanctl/x509crl"
+  },
+  "instances": [{ "id": "ikev2", "service": "strongswan" }],
+  "profiles": {
+    "client": { "days": 825, "keyBits": 2048 },
+    "server": { "days": 825, "keyBits": 2048, "san": ["vpn.example"] }
+  },
+  "exec": {
+    "actions": {
+      "reload": { "argv": ["systemctl", "reload", "strongswan"] },
+      "connections": { "argv": ["swanctl", "--list-conns"] },
+      "pools": { "argv": ["swanctl", "--list-pools"] }
+    }
+  }
+}
+~~~
+
+- `connections/pools` 仅用于 `--sync`；不配置也能读取数据库中的历史快照。
+- `reload` 必须是可重复执行的动作；v3 不默认重启 strongSwan。
+
+### 2.3 OpenVPN
+
+~~~json
+{
+  "schemaVersion": 1,
+  "platform": "op",
+  "name": "op",
+  "layout": "easyrsa3",
+  "paths": {
+    "caConf": "/etc/openvpn/easy-rsa/pki/openssl-easyrsa.cnf",
+    "caCert": "/etc/openvpn/easy-rsa/pki/ca.crt",
+    "indexFile": "/etc/openvpn/easy-rsa/pki/index.txt",
+    "serialFile": "/etc/openvpn/easy-rsa/pki/serial",
+    "crlNumFile": "/etc/openvpn/easy-rsa/pki/crlnumber",
+    "clientsDir": "/etc/openvpn/clients",
+    "crlFile": "/etc/openvpn/crl.pem",
+    "tlsCryptKey": "/etc/openvpn/tls-crypt.key"
+  },
+  "instances": [
+    { "id": "tcp", "service": "openvpn-tcp", "proto": "tcp", "port": 443, "remote": "vpn.example", "dev": "tap" },
+    { "id": "udp", "service": "openvpn-udp", "proto": "udp", "port": 1194, "remote": "vpn.example", "dev": "tap" }
+  ],
+  "profiles": { "client": { "days": 825, "keyBits": 2048 } },
+  "exec": { "actions": { "reload": { "argv": ["docker", "restart", "openvpn"] } } }
+}
+~~~
+
+- 每个配置了 `remote` 的实例生成一份 `.ovpn`，文件名 `<name>-<instance>.ovpn`。
+- tls-crypt 以 `<tls-crypt>` 内联；文件权限 0600。
+
+### 2.4 WireGuard
+
+~~~json
+{
+  "schemaVersion": 1,
+  "platform": "wg",
+  "name": "wg",
+  "layout": "wg-quick",
+  "pool": "10.66.0.0/24",
+  "endpoint": "vpn.example:51820",
+  "dns": "1.1.1.1",
+  "keepalive": 25,
+  "paths": {
+    "configFile": "/etc/wireguard/wg0.conf",
+    "serverPublicKey": "/etc/wireguard/server.pub",
+    "clientsDir": "/etc/wireguard/clients"
+  },
+  "instances": [{ "id": "wg0", "service": "wg-quick@wg0" }]
+}
+~~~
+
+- 只管理 `# neca:begin` / `# neca:end` 之间的 peer；块外配置原样保留。
+- 默认热加载：`wg-quick strip <iface>` + `wg syncconf <iface> /dev/stdin`；可用 `exec.actions.reload` 覆盖。
+- 使用 `docker exec` 前缀时需包含 `-i` 才能把 stdin 传入。
+
+## 3. 命令
+
+~~~bash
+neca <platform> <command> [flags]
+~~~
+
+| 命令 | 说明 |
+|---|---|
+| `list` | 列出凭据 |
+| `show <name>` | 查看单条凭据 |
+| `issue <name> [--profile P] [--server] [--days N]` | 签发客户端/服务端证书或 peer |
+| `revoke <name> [--reason R]` | 吊销 |
+| `renew <name> [--profile P]` | 先签新、再吊销旧 |
+| `ca adopt` | 校验并采用既有 CA |
+| `ca status` | 查看 CA 与 CRL 状态 |
+| `ca backup --dir D` | 备份 CA 文件并生成 manifest |
+| `status` | 平台只读状态 |
+| `reload` | 执行平台重载动作 |
+| `clients [--sync]` | OpenVPN 客户端快照 |
+| `connections [--sync]` | strongSwan 连接元数据 |
+| `pools [--sync]` | strongSwan 地址池 |
+| `crls` | CRL 元数据 |
+| `backup create --out FILE` | 完整备份（配置/CA/SQLite/审计） |
+| `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
+
+通用开关：`--config-dir`、`--lang`、`--json`。
+
+### 3.1 CA
+
+~~~bash
+neca ss ca adopt
+neca ss ca status
+neca ss ca backup --dir /secure/neca-backup
+~~~
+
+- `ca adopt` 校验 CA 证书 `CA:TRUE`、KeyUsage、有效期与私钥文件权限；CRL 未生成时跳过。
+- `ca status` 展示 subject、fingerprint、有效期、adopted_at 与 CRL 下次更新。
+- `ca backup` 复制证书/私钥/配置/索引/序列/CRL，目录 0700、文件 0600，生成 `manifest.json`（sha256）。
+- **不提供** CA 创建、轮换、恢复；这些属于高风险能力。
+
+### 3.2 签发与续期
+
+~~~bash
+neca ss issue alice --profile client
+neca ss issue gateway --server
+neca ss renew alice --profile client
+neca ss revoke alice --reason keyCompromise
+~~~
+
+- 服务端证书 SAN 来自 `profiles.server.san`，EKU 默认 `serverAuth`。
+- `renew` 生成 `<name>-YYYYMMDD-HHMMSS` 新证书，成功后才吊销旧证书。
+- OpenVPN 续期会为新名称重新生成双实例 `.ovpn`。
+
+### 3.3 运行态
+
+~~~bash
+neca op clients --sync
+neca ss connections --sync
+neca ss pools --sync
+neca ss crls
+~~~
+
+- `clients` 需要每个实例配置 `status` 动作（OpenVPN status 文件内容）。
+- `connections/pools` 需要 `exec.actions.connections/pools`。
+- 同步是显式操作；不带 `--sync` 只读 SQLite 快照。
+
+### 3.4 完整备份
+
+~~~bash
+neca backup create --out /secure/neca-backup.tar.gz
+neca backup verify --file /secure/neca-backup.tar.gz
+~~~
+
+- 打包配置目录、CA 文件、SQLite 一致性快照与审计；
+- 归档 0600，包含 CA 私钥，必须放在受控位置；
+- `manifest.json` 记录每个文件的 sha256/大小；
+- **不提供 restore**，恢复走人工流程。
+
+## 4. 安全与限制
+
+- v3.0 无 TUI/Web；无备份恢复、凭据导入导出。
+- 不保存真实远端 IP；OpenVPN 快照只保留 CN、虚拟 IP、流量与连接时间。
+- 审计写入失败不会回滚操作；请监控审计文件权限与磁盘。
+- 文件锁在 Unix 生效，Windows 为空实现。
+- CLI 已支持 `--lang`/配置语言；后端错误信息目前仍以中文为主。
+- `crls` 以 issuer 为主键；共享同一 CA 的多个平台会覆盖同一条 CRL 元数据。
+
+## 5. 验收建议
+
+在测试机执行：
+
+~~~bash
+BIN=/path/to/neca bash scripts/v3-e2e.sh
+BIN=/path/to/neca bash scripts/v3-wg-real.sh
+~~~
+
+脚本覆盖 ss/op/wg 签发、吊销、续期、CA adopt/status/backup、运行态同步与 CRL。

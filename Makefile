@@ -31,36 +31,14 @@ LDFLAGS := -s -w \
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all build build-lite build-tui build-web build-native test vet vuln fmt fmt-check check-ascii check-locales check-i18n check-docs check-permissions publish-help publish-help-apply dev docker shadow clean e2e-v2 tui-pty-smoke migration-drill update-package
+.PHONY: help all build build-lite build-native test vet vuln fmt fmt-check check-ascii check-locales check-i18n check-docs check-fixtures check-permissions test-integration publish-help publish-help-apply dev clean
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-all: fmt-check vet check-ascii check-locales check-i18n check-docs test build ## 完整本地校验（等价 CI）
+all: fmt-check vet check-ascii check-locales check-i18n check-docs check-fixtures test build ## 完整本地校验（等价 CI）
 
-e2e-necap: ## 在 neca-dev 中运行 necap+helper+Web 密码/TOTP E2E
-	docker compose run -T --rm dev bash /src/scripts/necap-e2e.sh
-
-e2e-v2: ## 运行 v2 多用户 Web E2E（能力矩阵/越权/停用/限流/代理启动）
-	docker compose run -T --rm dev bash /src/scripts/v2-e2e.sh
-
-tui-pty-smoke: ## 在临时 PKI 上运行 neca tui 的真实 PTY smoke
-	docker compose run -T --rm dev bash /src/scripts/tui-pty-smoke.sh
-
-update-package: build-lite build-tui ## 生成带 GPG 签名的 TUI 升级包（需 GPG_SIGNER）
-	VERSION="$(VERSION)" GPG_SIGNER="$(GPG_SIGNER)" GPG_HOMEDIR="$(GPG_HOMEDIR)" 		bash scripts/build-update-package.sh
-
-migration-drill: ## v1.7.3→v2 necap 迁移与回滚演练（需 OLD_BIN/NEW_BIN/NECA_BIN）
-	docker compose run -T --rm -e OLD_BIN="$(OLD_BIN)" -e NEW_BIN="$(NEW_BIN)" -e NECA_BIN="$(NECA_BIN)" dev bash /src/scripts/migration-drill.sh
-
-build: build-lite build-tui build-web ## 交叉编译 lite + TUI + neca-web 的全部二进制到 dist/
-
-build-tui: ## 交叉编译 necat TUI（linux/amd64、linux/arm64）
-	@mkdir -p $(DIST)
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat-linux-amd64 ./cmd/necat
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat-linux-arm64 ./cmd/necat
-	install -m 0755 scripts/install-necat.sh $(DIST)/install-necat.sh
-	@echo "[OK]   构建完成：$(DIST)/necat-linux-amd64，$(DIST)/necat-linux-arm64，$(DIST)/install-necat.sh"
+build: build-lite ## 交叉编译 neca CLI（linux/amd64、linux/arm64）到 dist/
 
 build-lite: ## 交叉编译 lite CLI（linux/amd64、linux/arm64）
 	@mkdir -p $(DIST)
@@ -68,29 +46,15 @@ build-lite: ## 交叉编译 lite CLI（linux/amd64、linux/arm64）
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-linux-arm64 ./cmd/neca
 	@echo "[OK]   构建完成：$(DIST)/neca-linux-amd64，$(DIST)/neca-linux-arm64"
 
-build-web: ## 交叉编译 neca-web 的 necad/helper/reloadd（linux/amd64、linux/arm64）
-	@mkdir -p $(DIST)
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necad-linux-amd64 ./cmd/necad
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necad-linux-arm64 ./cmd/necad
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-web-helper-linux-amd64 ./cmd/neca-web-helper
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-web-helper-linux-arm64 ./cmd/neca-web-helper
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necap-linux-amd64 ./cmd/necap
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necap-linux-arm64 ./cmd/necap
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-reloadd-linux-amd64 ./cmd/neca-reloadd
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-reloadd-linux-arm64 ./cmd/neca-reloadd
-	cp scripts/install-neca-reloadd.sh $(DIST)/install-neca-reloadd.sh
-	cp deploy/neca-reloadd.service $(DIST)/neca-reloadd.service
-	cp deploy/neca-reloadd.env.example $(DIST)/neca-reloadd.env.example
-	@echo "[OK]   构建完成：necad、neca-web-helper、necap 与 neca-reloadd（amd64/arm64）"
-
 build-native: ## 构建当前平台的 CLI/necad 调试二进制到 dist/
 	@mkdir -p $(DIST)
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca ./cmd/neca
-	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necat ./cmd/necat
-	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/necad ./cmd/necad
 
 test: ## 运行全部 Go 测试（-race 竞态检测）
 	$(GO) test -race ./...
+
+test-integration: ## 运行需要 openssl 的集成测试
+	$(GO) test -tags integration ./internal/platform/... -run TestRealOpenSSL -count=1
 
 vet: ## go vet 静态检查
 	$(GO) vet ./...
@@ -111,12 +75,14 @@ fmt-check: ## 校验 gofmt 无差异（CI 门禁）
 check-ascii: ## 校验平台脚本模板为纯 ASCII（文档 §9 硬规则 1）
 	bash scripts/check-ascii.sh templates/win templates/linux templates/macos
 
-check-locales: ## 校验 CLI/Web 内置语言包 key 集合一致（文档 §8.11）
+check-locales: ## 校验 CLI 内置语言包 key 集合一致（文档 §8.11）
 	$(GO) test ./internal/i18n -run TestLocaleKeysAligned -count=1
-	$(GO) test ./internal/web -run TestWebLocaleKeysAligned -count=1
 
-check-i18n: ## 以 zh-CN 为参考校验 CLI/TUI/Web 语言包无漏译
+check-i18n: ## 以 zh-CN 为参考校验 CLI 语言包无漏译
 	python3 scripts/check-i18n.py
+
+check-fixtures: ## 校验平台配置 fixtures（P0.2）
+	$(GO) test ./internal/config -run TestFixtures -count=1
 
 check-docs: ## 校验 Markdown 链接、代码围栏与帮助站结构（M7）
 	python3 scripts/check-docs.py
@@ -132,13 +98,6 @@ publish-help-apply: ## 推送 docs/help 到 neca-help（需已提交）
 
 dev: ## 构建并进入开发容器（docker compose 解析挂载路径，Windows 同样可用）
 	docker compose run --rm dev bash
-
-docker: build ## 构建 lite 与 neca-web 运行镜像（先交叉编译）
-	docker build --target lite -f Dockerfile -t ghcr.io/hyhdsl/neca:dev .
-	docker build --target web -f Dockerfile -t ghcr.io/hyhdsl/neca-web:dev .
-
-shadow: build ## 新旧实现影子对比（需 bash + openssl + python3）
-	NECA_BIN=$(DIST)/neca-linux-amd64 bash scripts/shadow.sh
 
 clean: ## 清理构建产物
 	rm -rf $(DIST)

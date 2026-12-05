@@ -1,0 +1,304 @@
+// 本文件组装全局配置、平台驱动、SQLite store 与审计。
+package app
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/hyhdsl/neca/internal/audit"
+	"github.com/hyhdsl/neca/internal/ca"
+	"github.com/hyhdsl/neca/internal/config"
+	"github.com/hyhdsl/neca/internal/credential"
+	"github.com/hyhdsl/neca/internal/platform"
+	opdriver "github.com/hyhdsl/neca/internal/platform/op"
+	ssdriver "github.com/hyhdsl/neca/internal/platform/ss"
+	wgdriver "github.com/hyhdsl/neca/internal/platform/wg"
+	"github.com/hyhdsl/neca/internal/store"
+)
+
+// Logger 是审计写入接口。
+type Logger interface {
+	Log(audit.Event) error
+}
+
+// App 是 CLI/TUI 共用的用例层。
+type App struct {
+	set     *config.Set
+	store   *store.Store
+	audit   Logger
+	closer  io.Closer
+	drivers map[string]platform.Driver
+}
+
+// Open 加载配置、打开 SQLite 与审计，并构造已配置的平台驱动。
+func Open(dir string) (*App, error) {
+	dir = config.ResolveDir(dir)
+	set, err := config.LoadSet(dir)
+	if err != nil {
+		return nil, err
+	}
+	storePath := set.Global.StorePath
+	if storePath == "" {
+		storePath = config.DefaultStorePath
+	}
+	st, err := store.Open(storePath)
+	if err != nil {
+		return nil, err
+	}
+	var sink Logger = audit.NewLogger(nil)
+	var closer io.Closer
+	if set.Global.Audit.File != "" {
+		fl, err := audit.OpenFile(set.Global.Audit.File, set.Global.Audit.MaxBytes, set.Global.Audit.Keep)
+		if err != nil {
+			_ = st.Close()
+			return nil, err
+		}
+		sink = fl
+		closer = fl
+	}
+	a := &App{set: set, store: st, audit: sink, closer: closer, drivers: make(map[string]platform.Driver)}
+	for p, cfg := range set.Platforms {
+		d, err := buildDriver(cfg)
+		if err != nil {
+			_ = a.Close()
+			return nil, err
+		}
+		a.drivers[string(p)] = d
+	}
+	return a, nil
+}
+
+func buildDriver(cfg *config.Config) (platform.Driver, error) {
+	switch cfg.Platform {
+	case config.PlatformSS:
+		return ssdriver.New(cfg)
+	case config.PlatformOP:
+		return opdriver.New(cfg)
+	case config.PlatformWG:
+		return wgdriver.New(cfg)
+	default:
+		return nil, fmt.Errorf("app: 不支持的平台 %s", cfg.Platform)
+	}
+}
+
+// UseDriver 覆盖平台驱动（测试用）。
+func (a *App) UseDriver(d platform.Driver) { a.drivers[d.Platform()] = d }
+
+// Close 关闭 store 与审计文件。
+func (a *App) Close() error {
+	var first error
+	if a.closer != nil {
+		first = a.closer.Close()
+	}
+	if a.store != nil {
+		if err := a.store.Close(); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+// Language 返回全局配置的语言。
+func (a *App) Language() string {
+	if a.set == nil || a.set.Global == nil {
+		return ""
+	}
+	return a.set.Global.Language
+}
+
+// Platforms 返回已配置的平台名。
+func (a *App) Platforms() []string {
+	names := make([]string, 0, len(a.drivers))
+	for name := range a.drivers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Driver 返回平台驱动。
+func (a *App) Driver(name string) (platform.Driver, bool) {
+	d, ok := a.drivers[name]
+	return d, ok
+}
+
+// List 列出平台凭据并同步元数据。
+func (a *App) List(ctx context.Context, platformName string) ([]credential.Credential, error) {
+	d, ok := a.drivers[platformName]
+	if !ok {
+		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+	}
+	creds, err := d.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range creds {
+		if creds[i].CreatedAt.IsZero() {
+			creds[i].CreatedAt = time.Now().UTC()
+		}
+		if err := a.store.SaveCredential(ctx, creds[i]); err != nil {
+			return nil, err
+		}
+	}
+	return creds, nil
+}
+
+// Show 按名称查找凭据。
+func (a *App) Show(ctx context.Context, platformName, name string) (*credential.Credential, error) {
+	creds, err := a.List(ctx, platformName)
+	if err != nil {
+		return nil, err
+	}
+	for i := range creds {
+		if creds[i].Name == name {
+			return &creds[i], nil
+		}
+	}
+	return nil, fmt.Errorf("app: 凭据 %s 不存在", name)
+}
+
+// AdoptCA 校验并采用既有 CA，不复制私钥。
+func (a *App) AdoptCA(ctx context.Context, platformName string) (*ca.CA, error) {
+	cfg := a.set.Platforms[config.Platform(platformName)]
+	if cfg == nil {
+		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+	}
+	crl := cfg.Paths["crlFile"]
+	if _, err := os.Stat(crl); err != nil {
+		crl = ""
+	}
+	paths := ca.Paths{
+		Cert: cfg.Paths["caCert"], Key: cfg.Paths["caKey"], Index: cfg.Paths["indexFile"],
+		Serial: cfg.Paths["serialFile"], CRLNumber: cfg.Paths["crlNumFile"], CRL: crl, Config: cfg.Paths["caConf"],
+	}
+	adopted, err := ca.Adopt(paths)
+	if err != nil {
+		a.log("ca.adopt", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
+		return nil, err
+	}
+	if err := a.store.SaveCA(ctx, store.CA{
+		Platform: platformName, CertPath: cfg.Paths["caCert"], KeyPath: cfg.Paths["caKey"],
+		Subject: adopted.Subject, Fingerprint: adopted.Fingerprint, NotBefore: adopted.NotBefore,
+		NotAfter: adopted.NotAfter, AdoptedAt: time.Now().UTC(),
+	}); err != nil {
+		a.log("ca.adopt", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
+		return nil, err
+	}
+	a.log("ca.adopt", audit.OutcomeSuccess, platformName, "", map[string]string{"subject": adopted.Subject})
+	return adopted, nil
+}
+
+// Issue 签发凭据并写入 store/审计。
+func (a *App) Issue(ctx context.Context, platformName string, req platform.IssueRequest) (*platform.IssueResult, error) {
+	d, ok := a.drivers[platformName]
+	if !ok {
+		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+	}
+	res, err := d.Issue(ctx, req)
+	if err != nil {
+		a.log("cert.issue", audit.OutcomeFailure, platformName, req.Name, map[string]string{"error": err.Error()})
+		return nil, err
+	}
+	res.Credential.CreatedAt = time.Now().UTC()
+	arts := make([]credential.Artifact, 0, len(res.Files))
+	for kind, path := range res.Files {
+		arts = append(arts, credential.Artifact{
+			ID: res.Credential.ID + "/" + kind, CredentialID: res.Credential.ID,
+			InstanceID: res.Credential.InstanceID, Type: kind, Path: path, Mode: "0600",
+			CreatedAt: time.Now().UTC(),
+		})
+	}
+	var peer *store.WGPeer
+	if platformName == "wg" && res.Metadata != nil {
+		peer = &store.WGPeer{Platform: "wg", Interface: res.Credential.InstanceID, Name: res.Credential.Name, PublicKey: res.Metadata["publicKey"], AllowedIP: res.Metadata["allowedIp"], Status: "active", CreatedAt: res.Credential.CreatedAt}
+	}
+	if err := a.store.SaveIssueBundle(ctx, res.Credential, arts, peer); err != nil {
+		return nil, err
+	}
+	a.log("cert.issue", audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
+	return res, nil
+}
+
+// Renew 先签发新证书，成功后再吊销旧证书。
+func (a *App) Renew(ctx context.Context, platformName, name string, req platform.IssueRequest) (*platform.IssueResult, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("app.renew: name 为空")
+	}
+	req.Name = name + "-" + time.Now().UTC().Format("20060102-150405")
+	res, err := a.Issue(ctx, platformName, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.Revoke(ctx, platformName, platform.CredentialRef{Name: name}, "superseded"); err != nil {
+		return res, fmt.Errorf("app.renew: 新证书 %s 已签发，但旧证书吊销失败: %w", req.Name, err)
+	}
+	return res, nil
+}
+
+// Revoke 吊销凭据并更新 store/审计。
+func (a *App) Revoke(ctx context.Context, platformName string, ref platform.CredentialRef, reason string) error {
+	d, ok := a.drivers[platformName]
+	if !ok {
+		return fmt.Errorf("app: 平台 %s 未配置", platformName)
+	}
+	if err := d.Revoke(ctx, ref, reason); err != nil {
+		a.log("cert.revoke", audit.OutcomeFailure, platformName, ref.Name, map[string]string{"error": err.Error()})
+		return err
+	}
+	instance := "pki"
+	if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
+		instance = cfg.Instances[0].ID
+	}
+	now := time.Now().UTC()
+	var peer *store.WGPeer
+	if platformName == "wg" {
+		peer = &store.WGPeer{Platform: "wg", Interface: instance, Name: ref.Name, Status: "revoked", RevokedAt: now}
+	}
+	if err := a.store.MarkRevoked(ctx, credential.NewID(platformName, instance, ref.Name), now, peer); err != nil {
+		return err
+	}
+	_ = a.syncCRL(ctx, platformName)
+	a.log("cert.revoke", audit.OutcomeSuccess, platformName, ref.Name, nil)
+	return nil
+}
+
+// Reload 触发平台重载并记录事件。
+func (a *App) Reload(ctx context.Context, platformName string) error {
+	d, ok := a.drivers[platformName]
+	if !ok {
+		return fmt.Errorf("app: 平台 %s 未配置", platformName)
+	}
+	if err := d.Reload(ctx); err != nil {
+		a.log("reload", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
+		return err
+	}
+	instance := "pki"
+	if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
+		instance = cfg.Instances[0].ID
+	}
+	_ = a.store.AppendReloadEvent(ctx, instance, time.Now().UTC(), true, "")
+	a.log("reload", audit.OutcomeSuccess, platformName, "", nil)
+	return nil
+}
+
+// Status 返回平台只读状态。
+func (a *App) Status(ctx context.Context, platformName string) (*platform.Status, error) {
+	d, ok := a.drivers[platformName]
+	if !ok {
+		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
+	}
+	return d.Status(ctx)
+}
+
+func (a *App) log(event string, outcome audit.Outcome, platformName, cred string, detail map[string]string) {
+	_ = a.audit.Log(audit.Event{
+		Service: "neca", Event: event, Outcome: outcome, Platform: platformName,
+		Credential: cred, Source: audit.Source{Origin: "cli"}, Detail: audit.SanitizeDetail(detail),
+	})
+}

@@ -1,0 +1,87 @@
+# neca v3 CI：只构建/测试 neca 内核与 CLI（无 TUI/Web）。
+name: CI v3（内核与 CLI） / CI v3 (core & CLI)
+
+on:
+  push:
+    branches:
+      - main
+      - v3-dev
+      - "feat/**"
+      - "fix/**"
+      - "chore/**"
+      - "docs/**"
+      - "refactor/**"
+  pull_request:
+    branches:
+      - main
+      - v3-dev
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-v3-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: 构建与测试 / build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      - name: 提交/PR 双语策略（警告）
+        run: python3 scripts/check-commit-policy.py --warn-only
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - run: go version
+      - run: make fmt-check
+      - run: make vet
+      - run: make check-ascii
+      - run: make check-locales
+      - run: make check-i18n
+      - run: make check-docs
+      - run: make check-fixtures
+      - run: make test
+      - run: make test-integration
+      - run: make build
+
+      - name: 冒烟测试
+        run: ./dist/neca-linux-amd64 version
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: neca-v3
+          path: dist/neca-linux-*
+          retention-days: 7
+          if-no-files-found: error
+
+  docker-smoke:
+    name: Docker 冒烟 / docker-smoke
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      - name: 下载构建产物
+        uses: actions/download-artifact@v8
+        with:
+          name: neca-v3
+          path: dist
+
+      - name: 构建 lite 镜像并验证
+        run: |
+          docker build --target lite -t neca-v3-lite .
+          docker run --rm neca-v3-lite version
+          docker run --rm neca-v3-lite help

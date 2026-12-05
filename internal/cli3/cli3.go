@@ -1,0 +1,471 @@
+// 本文件实现 v3 平台上下文 CLI（neca <platform> <cmd> 与交互 shell）。
+package cli3
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/term"
+
+	"github.com/hyhdsl/neca/internal/app"
+	"github.com/hyhdsl/neca/internal/i18n"
+	"github.com/hyhdsl/neca/internal/platform"
+	"github.com/hyhdsl/neca/internal/version"
+)
+
+// Run 是 v3 CLI 入口。
+func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	configDir, langFlag := "", ""
+	rest := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--config-dir" {
+			if i+1 >= len(args) {
+				fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.config_dir_missing"))
+				return 2
+			}
+			configDir = args[i+1]
+			i++
+			continue
+		}
+		if args[i] == "--lang" {
+			if i+1 >= len(args) {
+				fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.lang_missing"))
+				return 2
+			}
+			langFlag = args[i+1]
+			i++
+			continue
+		}
+		rest = append(rest, args[i])
+	}
+	if langFlag != "" {
+		lang, err := i18n.Resolve(langFlag)
+		if err != nil {
+			fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.error.language", langFlag))
+			return 2
+		}
+		_ = i18n.SetLanguage(lang)
+	} else if lang, err := i18n.ResolveWithConfig("", ""); err == nil {
+		_ = i18n.SetLanguage(lang)
+	}
+	if len(rest) == 1 && (rest[0] == "help" || rest[0] == "-h" || rest[0] == "--help") {
+		writeHelp(stdout)
+		return 0
+	}
+	if len(rest) == 1 && (rest[0] == "--version" || rest[0] == "version") {
+		fmt.Fprintln(stdout, version.Get().StringFor("neca"))
+		return 0
+	}
+	a, err := app.Open(configDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "[ERR]  %v\n", err)
+		return 3
+	}
+	defer func() { _ = a.Close() }()
+	if langFlag == "" {
+		if lang, err := i18n.ResolveWithConfig("", a.Language()); err == nil {
+			_ = i18n.SetLanguage(lang)
+		}
+	}
+
+	if len(rest) > 0 && rest[0] == "backup" {
+		return dispatchBackup(a, rest[1:], stdout, stderr)
+	}
+	if len(rest) == 0 {
+		fmt.Fprintln(stdout, i18n.T("cli3.banner"))
+		fmt.Fprintln(stdout, i18n.T("cli3.usage"))
+		fmt.Fprintf(stdout, "%s\n", i18n.T("cli3.platforms", strings.Join(a.Platforms(), ", ")))
+		return 0
+	}
+	platformName := rest[0]
+	if _, ok := a.Driver(platformName); !ok {
+		fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.platform_missing", platformName))
+		return 2
+	}
+	if len(rest) == 1 {
+		if f, ok := stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+			return interactive(a, platformName, stdin, stdout, stderr)
+		}
+		fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.need_subcommand", platformName, platformName))
+		return 2
+	}
+	return dispatch(a, platformName, rest[1:], stdout, stderr)
+}
+
+func dispatchBackup(a *app.App, args []string, stdout, stderr io.Writer) int {
+	pos, opt, err := parse(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "[ERR]  %v\n", err)
+		return 2
+	}
+	ctx := context.Background()
+	switch pos[0] {
+	case "create":
+		path, err := a.CreateBackup(ctx, opt.out)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "backup create", "data": map[string]string{"path": path}})
+		}
+		fmt.Fprintf(stdout, "BACKUP\t%s\n", path)
+		return 0
+	case "verify":
+		if opt.file == "" {
+			return usage(stderr, i18n.T("cli3.usage.backup"))
+		}
+		n, err := a.VerifyBackup(opt.file)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "backup verify", "data": map[string]int{"files": n}})
+		}
+		fmt.Fprintf(stdout, "VERIFY\t%d\n", n)
+		return 0
+	default:
+		return usage(stderr, i18n.T("cli3.usage.backup"))
+	}
+}
+
+func interactive(a *app.App, platformName string, stdin io.Reader, stdout, stderr io.Writer) int {
+	scanner := bufio.NewScanner(stdin)
+	prompt := "neca/" + platformName + "> "
+	for {
+		fmt.Fprint(stdout, prompt)
+		if !scanner.Scan() {
+			fmt.Fprintln(stdout)
+			return 0
+		}
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if fields[0] == "exit" || fields[0] == "quit" {
+			return 0
+		}
+		_ = dispatch(a, platformName, fields, stdout, stderr)
+	}
+}
+
+func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.Writer) int {
+	pos, opt, err := parse(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "[ERR]  %v\n", err)
+		return 2
+	}
+	ctx := context.Background()
+	switch pos[0] {
+	case "help":
+		writeHelp(stdout)
+		return 0
+	case "list":
+		creds, err := a.List(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "list", "data": creds})
+		}
+		fmt.Fprintln(stdout, "NAME\tSTATUS\tSERIAL\tEXPIRES")
+		for _, c := range creds {
+			expires := ""
+			if !c.NotAfter.IsZero() {
+				expires = c.NotAfter.Format("2006-01-02")
+			}
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", c.Name, c.Status, c.Serial, expires)
+		}
+		return 0
+	case "show":
+		if len(pos) < 2 {
+			return usage(stderr, i18n.T("cli3.usage.show"))
+		}
+		c, err := a.Show(ctx, platformName, pos[1])
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "show", "data": c})
+		}
+		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", c.Name, c.Status, c.Serial, c.NotAfter.Format("2006-01-02"))
+		return 0
+	case "issue":
+		if len(pos) < 2 {
+			return usage(stderr, i18n.T("cli3.usage.issue"))
+		}
+		res, err := a.Issue(ctx, platformName, platform.IssueRequest{Name: pos[1], Profile: opt.profile, Days: opt.days, Server: opt.server})
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "issue", "data": res})
+		}
+		fmt.Fprintf(stdout, "ISSUED\t%s\t%s\n", res.Credential.Name, res.Credential.Serial)
+		for kind, path := range res.Files {
+			fmt.Fprintf(stdout, "%s\t%s\n", kind, path)
+		}
+		return 0
+	case "revoke":
+		if len(pos) < 2 {
+			return usage(stderr, i18n.T("cli3.usage.revoke"))
+		}
+		if err := a.Revoke(ctx, platformName, platform.CredentialRef{Name: pos[1]}, opt.reason); err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "revoke"})
+		}
+		fmt.Fprintf(stdout, "REVOKED\t%s\n", pos[1])
+		return 0
+	case "ca":
+		if len(pos) < 2 {
+			return usage(stderr, i18n.T("cli3.usage.ca"))
+		}
+		switch pos[1] {
+		case "adopt":
+			adopted, err := a.AdoptCA(ctx, platformName)
+			if err != nil {
+				return fail(stderr, err)
+			}
+			if opt.json {
+				return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca adopt", "data": adopted})
+			}
+			fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", adopted.Subject, adopted.Fingerprint, adopted.NotAfter.Format(time.RFC3339))
+			return 0
+		case "status":
+			info, err := a.CAStatus(ctx, platformName)
+			if err != nil {
+				return fail(stderr, err)
+			}
+			if opt.json {
+				return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca status", "data": info})
+			}
+			fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", info.Subject, info.Fingerprint, info.NotAfter.Format(time.RFC3339))
+			fmt.Fprintf(stdout, "ADOPTED\t%s\n", info.AdoptedAt.Format(time.RFC3339))
+			if info.CRLPath != "" {
+				fmt.Fprintf(stdout, "CRL\t%s\t%s\n", info.CRLPath, info.CRLNextUpdate.Format("2006-01-02"))
+			}
+			return 0
+		case "backup":
+			path, err := a.BackupCA(ctx, platformName, opt.dir)
+			if err != nil {
+				return fail(stderr, err)
+			}
+			if opt.json {
+				return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "ca backup", "data": map[string]string{"path": path}})
+			}
+			fmt.Fprintf(stdout, "BACKUP\t%s\n", path)
+			return 0
+		default:
+			return usage(stderr, i18n.T("cli3.usage.ca"))
+		}
+	case "renew":
+		if len(pos) < 2 {
+			return usage(stderr, i18n.T("cli3.usage.renew"))
+		}
+		res, err := a.Renew(ctx, platformName, pos[1], platform.IssueRequest{Profile: opt.profile, Days: opt.days, Server: opt.server})
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "renew", "data": res})
+		}
+		fmt.Fprintf(stdout, "RENEWED\t%s\t%s\told=%s\n", res.Credential.Name, res.Credential.Serial, pos[1])
+		for kind, path := range res.Files {
+			fmt.Fprintf(stdout, "%s\t%s\n", kind, path)
+		}
+		return 0
+	case "clients":
+		if opt.sync {
+			if _, err := a.SyncClients(ctx, platformName); err != nil {
+				return fail(stderr, err)
+			}
+		}
+		rows, err := a.Clients(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "clients", "data": rows})
+		}
+		fmt.Fprintln(stdout, "INSTANCE\tCN\tVIRTUAL_IP\tRX\tTX")
+		for _, c := range rows {
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%d\t%d\n", c.InstanceID, c.CN, c.VirtualIP, c.BytesRx, c.BytesTx)
+		}
+		return 0
+	case "connections":
+		if opt.sync {
+			if _, err := a.SyncConnections(ctx, platformName); err != nil {
+				return fail(stderr, err)
+			}
+		}
+		rows, err := a.Connections(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "connections", "data": rows})
+		}
+		fmt.Fprintln(stdout, "INSTANCE\tNAME\tLOCAL_TS\tREMOTE_TS\tPOOL")
+		for _, c := range rows {
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", c.InstanceID, c.Name, c.LocalTS, c.RemoteTS, c.PoolRef)
+		}
+		return 0
+	case "pools":
+		if opt.sync {
+			if _, err := a.SyncPools(ctx, platformName); err != nil {
+				return fail(stderr, err)
+			}
+		}
+		rows, err := a.Pools(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "pools", "data": rows})
+		}
+		fmt.Fprintln(stdout, "INSTANCE\tNAME\tCIDR")
+		for _, p := range rows {
+			fmt.Fprintf(stdout, "%s\t%s\t%s\n", p.InstanceID, p.Name, p.CIDR)
+		}
+		return 0
+	case "crls":
+		rows, err := a.CRLs(ctx)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "crls", "data": rows})
+		}
+		fmt.Fprintln(stdout, "ISSUER\tPATH\tNEXT_UPDATE")
+		for _, c := range rows {
+			fmt.Fprintf(stdout, "%s\t%s\t%s\n", c.Issuer, c.Path, c.NextUpdate.Format("2006-01-02"))
+		}
+		return 0
+	case "status":
+		st, err := a.Status(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "status", "data": st})
+		}
+		fmt.Fprintf(stdout, "platform=%s layout=%s healthy=%v\n", st.Platform, st.Layout, st.Healthy)
+		for _, d := range st.Details {
+			fmt.Fprintf(stdout, "  %s\n", d)
+		}
+		return 0
+	case "reload":
+		if err := a.Reload(ctx, platformName); err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "reload"})
+		}
+		fmt.Fprintln(stdout, "RELOADED")
+		return 0
+	default:
+		fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.unknown_command", pos[0]))
+		return 2
+	}
+}
+
+type options struct {
+	json    bool
+	profile string
+	days    int
+	reason  string
+	server  bool
+	sync    bool
+	dir     string
+	out     string
+	file    string
+}
+
+func parse(args []string) ([]string, options, error) {
+	var opt options
+	pos := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--json":
+			opt.json = true
+		case "--server":
+			opt.server = true
+		case "--sync":
+			opt.sync = true
+		case "--dir":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.dir_missing"))
+			}
+			opt.dir = args[i+1]
+			i++
+		case "--out":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.out_missing"))
+			}
+			opt.out = args[i+1]
+			i++
+		case "--file":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.file_missing"))
+			}
+			opt.file = args[i+1]
+			i++
+		case "--profile":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.profile_missing"))
+			}
+			opt.profile = args[i+1]
+			i++
+		case "--days":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.days_missing"))
+			}
+			days, err := strconv.Atoi(args[i+1])
+			if err != nil {
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.days_invalid"))
+			}
+			opt.days = days
+			i++
+		case "--reason":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.reason_missing"))
+			}
+			opt.reason = args[i+1]
+			i++
+		default:
+			pos = append(pos, args[i])
+		}
+	}
+	if len(pos) == 0 {
+		return nil, opt, fmt.Errorf("%s", i18n.T("cli3.missing_command"))
+	}
+	return pos, opt, nil
+}
+
+func emitJSON(w io.Writer, value any) int {
+	_ = json.NewEncoder(w).Encode(value)
+	return 0
+}
+
+func fail(stderr io.Writer, err error) int {
+	fmt.Fprintf(stderr, "[ERR]  %v\n", err)
+	return 4
+}
+
+func usage(stderr io.Writer, text string) int {
+	fmt.Fprintf(stderr, "[ERR]  %s\n", text)
+	return 2
+}
+
+func writeHelp(w io.Writer) {
+	fmt.Fprintln(w, i18n.T("cli3.help"))
+}

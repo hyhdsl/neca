@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 本脚本以简体中文语言包为参考，校验 CLI/TUI/Web 翻译文件是否存在漏译、空值、占位符不一致或英文包残留中文。
+# 本脚本以简体中文语言包为参考，校验 CLI 翻译文件是否存在漏译、空值、占位符不一致或英文包残留中文。
 from __future__ import annotations
 
 import json
@@ -11,8 +11,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LOCALE_DIRS = [
     ROOT / "internal" / "i18n" / "locales",
-    ROOT / "internal" / "tui" / "locales",
-    ROOT / "internal" / "web" / "locales",
 ]
 REFERENCE = "zh-CN.json"
 FORMAT_RE = re.compile(r"%(?:\[(\d+)\])?([+#0\- ]*)(\d+)?(?:\.(\d+))?([A-Za-z%])")

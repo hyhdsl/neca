@@ -1,5 +1,5 @@
 # neca v3 CI：只构建/测试 neca 内核与 CLI（无 TUI/Web）。
-name: ci-v3
+name: CI v3（内核与 CLI） / CI v3 (core & CLI)
 
 on:
   push:
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: build-and-test
+    name: 构建与测试 / build-and-test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -66,7 +66,7 @@ jobs:
           if-no-files-found: error
 
   docker-smoke:
-    name: docker-smoke
+    name: Docker 冒烟 / docker-smoke
     needs: build-and-test
     runs-on: ubuntu-latest
     timeout-minutes: 10

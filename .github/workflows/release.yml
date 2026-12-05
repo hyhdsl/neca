@@ -1,4 +1,5 @@
-name: release
+# 本文件构建并签名 v3 Release（preview 与 stable），仅发布 neca 内核/CLI 资产。
+name: 发布 / Release
 
 on:
   push:
@@ -14,20 +15,20 @@ concurrency:
 
 jobs:
   i18n:
-    name: i18n-check
+    name: i18n 检查 / i18n-check
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - name: Checkout
+      - name: 检出代码 / Checkout
         uses: actions/checkout@v7
 
-      - name: Check translation coverage against zh-CN
+      - name: 校验语言包 / Check locales
         run: python3 scripts/check-i18n.py
 
   preflight:
-    name: release-preflight
+    name: 发布预检 / release-preflight
     needs: i18n
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -35,12 +36,12 @@ jobs:
       contents: read
       checks: read
     steps:
-      - name: Checkout
+      - name: 检出代码 / Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Validate tag source and CI
+      - name: 校验 tag 与 CI / Validate tag and CI
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -63,71 +64,43 @@ jobs:
           git fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
           allowed='origin/(main|release/[0-9]+\.[0-9]+)$'
           if [[ "$prerelease" == true ]]; then
-            allowed='origin/(main|release/[0-9]+\.[0-9]+|v2-dev)$'
+            allowed='origin/(main|release/[0-9]+\.[0-9]+|v3-dev)$'
           fi
           if ! git branch -r --contains "$commit" | grep -Eq "$allowed"; then
-            if [[ "$prerelease" == true ]]; then
-              echo "prerelease tag $tag is not on main, release/x.y or v2-dev" >&2
-            else
-              echo "stable tag $tag is not on main or release/x.y" >&2
-            fi
+            echo "tag $tag is not on an allowed branch (main, release/x.y or v3-dev for prerelease)" >&2
             exit 1
           fi
-          conclusion="$(gh api "repos/${{ github.repository }}/commits/$commit/check-runs" --jq '[.check_runs[] | select(.name == "build-and-test")] | sort_by(.started_at) | last | .conclusion')"
+          conclusion="$(gh api "repos/${{ github.repository }}/commits/$commit/check-runs" --jq '[.check_runs[] | select(.name == "构建与测试 / build-and-test")] | sort_by(.started_at) | last | .conclusion')"
           if [[ "$conclusion" != "success" ]]; then
             echo "required build-and-test check is not successful: $conclusion" >&2
             exit 1
           fi
 
   release:
-    name: build-and-release
-    if: ${{ !contains(github.ref_name, '-preview') && !contains(github.ref_name, '-rc.') }}
+    name: 构建与发布 / build-and-release
     needs: preflight
     runs-on: ubuntu-latest
     environment: release-signing
     timeout-minutes: 20
     steps:
-      - name: Checkout
+      - name: 检出代码 / Checkout
         uses: actions/checkout@v7
 
-      - name: Set up Go
+      - name: 安装 Go / Set up Go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
-      - name: Build linux binaries
+      - name: 构建 linux 二进制 / Build linux binaries
         run: make build
 
-      - name: Build signed update packages
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-        run: |
-          set -euo pipefail
-          install -d -m 700 "$RUNNER_TEMP/gnupg"
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"
-          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          key_id="$(gpg --show-keys --with-colons keys/neca-release-signing.asc | awk -F: '$1=="fpr"{print $10; exit}')"
-          test -n "$key_id"
-          for arch in amd64 arm64; do
-            VERSION="$GITHUB_REF_NAME" ARCH="$arch" GPG_SIGNER="$key_id" \
-              GPG_PASSPHRASE="$GPG_PASSPHRASE" bash scripts/build-update-package.sh
-          done
-
-      - name: Checksums
+      - name: 生成校验和 / Checksums
         run: |
           cd dist
-          sha256sum neca-linux-amd64 neca-linux-arm64 \
-            necat-linux-amd64 necat-linux-arm64 \
-            install-necat.sh \
-            necad-linux-amd64 necad-linux-arm64 \
-            neca-web-helper-linux-amd64 neca-web-helper-linux-arm64 \
-            necap-linux-amd64 necap-linux-arm64 \
-            neca-reloadd-linux-amd64 neca-reloadd-linux-arm64 \
-            neca-update-linux-amd64.tar.gz neca-update-linux-arm64.tar.gz > checksums.txt
+          sha256sum neca-linux-amd64 neca-linux-arm64 > checksums.txt
 
-      - name: Sign checksums
+      - name: 签名校验和 / Sign checksums
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
@@ -144,7 +117,7 @@ jobs:
           gpg --verify dist/checksums.txt.asc dist/checksums.txt
           gpg --armor --export "$key_id" > dist/neca-gpg-key.asc
 
-      - name: Create GitHub Release
+      - name: 创建 GitHub Release / Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -155,22 +128,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             dist/neca-linux-amd64 \
             dist/neca-linux-arm64 \
-            dist/necat-linux-amd64 \
-            dist/necat-linux-arm64 \
-            dist/install-necat.sh \
-            dist/necad-linux-amd64 \
-            dist/necad-linux-arm64 \
-            dist/neca-web-helper-linux-amd64 \
-            dist/neca-web-helper-linux-arm64 \
-            dist/necap-linux-amd64 \
-            dist/necap-linux-arm64 \
-            dist/neca-reloadd-linux-amd64 \
-            dist/neca-reloadd-linux-arm64 \
-            dist/install-neca-reloadd.sh \
-            dist/neca-reloadd.service \
-            dist/neca-reloadd.env.example \
-            dist/neca-update-linux-amd64.tar.gz \
-            dist/neca-update-linux-arm64.tar.gz \
             dist/checksums.txt \
             dist/checksums.txt.asc \
             dist/neca-gpg-key.asc \

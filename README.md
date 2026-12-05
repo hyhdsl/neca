@@ -39,6 +39,7 @@
 - **审计与元数据**：JSONL 审计（轮转/脱敏）、SQLite（凭据/产物/运行态/CA）、事务化写入。
 - **安全**：argv-only 执行、文件锁、错误脱敏、配置文件权限校验。
 - **备份与恢复**：`backup create/verify`；`backup restore` 支持 staged 与 in-place（v3-dev 新增，尚未进入稳定版）。
+- **外部导入**：`import --cert/--key` 与 `import --p12 --password-file`（v3-dev 新增，尚未进入稳定版）。
 
 ## 🚀 快速开始
 
@@ -118,6 +119,9 @@ neca ss crls
 neca backup create --out /secure/neca-backup.tar.gz
 neca backup verify --file /secure/neca-backup.tar.gz
 neca backup restore --file /secure/neca-backup.tar.gz --out /secure/restore
+
+neca ss import --cert ext.crt --key ext.key --name ext
+neca ss import --p12 ext.p12 --password-file pass.txt --name extp12
 ~~~
 
 一次性命令与交互 shell 共享同一套子命令；`--json` 输出结构化结果。

@@ -168,11 +168,26 @@ func (a *App) List(ctx context.Context, platformName string) ([]credential.Crede
 			return nil, err
 		}
 	}
+	stored, err := a.store.ListCredentials(ctx, platformName)
+	if err == nil {
+		seen := make(map[string]bool, len(creds))
+		for _, c := range creds {
+			seen[c.Name] = true
+		}
+		for _, c := range stored {
+			if c.Profile == "imported" && !seen[c.Name] {
+				creds = append(creds, c)
+			}
+		}
+	}
 	return creds, nil
 }
 
 // Show 按名称查找凭据。
 func (a *App) Show(ctx context.Context, platformName, name string) (*credential.Credential, error) {
+	if c, err := a.store.FindCredentialByName(ctx, platformName, name); err == nil {
+		return c, nil
+	}
 	creds, err := a.List(ctx, platformName)
 	if err != nil {
 		return nil, err
@@ -253,6 +268,9 @@ func (a *App) Renew(ctx context.Context, platformName, name string, req platform
 	if name == "" {
 		return nil, fmt.Errorf("app.renew: name 为空")
 	}
+	if c, err := a.store.FindCredentialByName(ctx, platformName, name); err == nil && c.Profile == "imported" {
+		return nil, fmt.Errorf("app.renew: 导入凭据 %s 不能续期", name)
+	}
 	req.Name = name + "-" + time.Now().UTC().Format("20060102-150405")
 	res, err := a.Issue(ctx, platformName, req)
 	if err != nil {
@@ -269,6 +287,9 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 	d, ok := a.drivers[platformName]
 	if !ok {
 		return fmt.Errorf("app: 平台 %s 未配置", platformName)
+	}
+	if c, err := a.store.FindCredentialByName(ctx, platformName, ref.Name); err == nil && c.Profile == "imported" {
+		return fmt.Errorf("app: 导入凭据 %s 不能通过 neca 吊销", ref.Name)
 	}
 	if err := d.Revoke(ctx, ref, reason); err != nil {
 		a.log("cert.revoke", audit.OutcomeFailure, platformName, ref.Name, map[string]string{"error": err.Error()})

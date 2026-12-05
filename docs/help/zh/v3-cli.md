@@ -151,6 +151,8 @@ neca <platform> <command> [flags]
 | `clients [--sync]` | OpenVPN 客户端快照 |
 | `connections [--sync]` | strongSwan 连接元数据 |
 | `pools [--sync]` | strongSwan 地址池 |
+| `import --cert FILE --key FILE [--name NAME]` | 外部 cert/key 导入（v3-dev） |
+| `import --p12 FILE --password-file FILE [--name NAME]` | 外部 p12 导入（v3-dev） |
 | `crls` | CRL 元数据 |
 | `backup create --out FILE` | 完整备份（配置/CA/SQLite/审计） |
 | `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
@@ -185,7 +187,20 @@ neca ss revoke alice --reason keyCompromise
 - `renew` 生成 `<name>-YYYYMMDD-HHMMSS` 新证书，成功后才吊销旧证书。
 - OpenVPN 续期会为新名称重新生成双实例 `.ovpn`。
 
-### 3.3 运行态
+### 3.3 外部导入
+
+~~~bash
+neca ss import --cert ext.crt --key ext.key [--name ext] [--allow-expired] [--dry-run]
+neca ss import --p12 ext.p12 --password-file pass.txt [--name ext] [--allow-expired] [--dry-run]
+~~~
+
+- 校验证书与私钥匹配、CN、有效期、序列号冲突与名称冲突；
+- 默认只登记凭据元数据与产物路径，**不复制私钥**；
+- 私钥与 p12 密码文件要求 0600；p12 通过本机 `openssl pkcs12` 解密，密码不出现在命令行/日志；
+- 导入凭据不能通过 neca 吊销或续期；
+- 导入功能自 v3-dev 起提供，尚未进入已发布稳定版。
+
+### 3.4 运行态
 
 ~~~bash
 neca op clients --sync
@@ -198,7 +213,7 @@ neca ss crls
 - `connections/pools` 需要 `exec.actions.connections/pools`。
 - 同步是显式操作；不带 `--sync` 只读 SQLite 快照。
 
-### 3.4 完整备份
+### 3.5 完整备份
 
 ~~~bash
 neca backup create --out /secure/neca-backup.tar.gz
@@ -215,7 +230,7 @@ neca backup verify --file /secure/neca-backup.tar.gz
 
 ## 4. 安全与限制
 
-- v3.0 无 TUI/Web；无备份恢复、凭据导入导出。
+- v3.0 无 TUI/Web；v3-dev 已增加备份恢复与外部导入，尚未进入稳定版；无凭据导出/批量导入。
 - 不保存真实远端 IP；OpenVPN 快照只保留 CN、虚拟 IP、流量与连接时间。
 - 审计写入失败不会回滚操作；请监控审计文件权限与磁盘。
 - 文件锁在 Unix 生效，Windows 为空实现。

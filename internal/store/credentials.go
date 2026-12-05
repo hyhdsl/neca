@@ -47,6 +47,12 @@ const credentialColumns = `
 id, platform, instance_id, name, kind, profile, serial, fingerprint, issuer,
 status, not_before, not_after, renewed_from, created_at, updated_at`
 
+// FindCredentialByName 按平台与名称查找凭据；不存在返回 sql.ErrNoRows。
+func (s *Store) FindCredentialByName(ctx context.Context, platform, name string) (*credential.Credential, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+credentialColumns+` FROM credentials WHERE platform=? AND name=?`, platform, name)
+	return scanCredential(row)
+}
+
 // GetCredential 按 ID 读取凭据；不存在返回 sql.ErrNoRows。
 func (s *Store) GetCredential(ctx context.Context, id string) (*credential.Credential, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT `+credentialColumns+` FROM credentials WHERE id=?`, id)

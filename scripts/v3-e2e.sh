@@ -95,6 +95,21 @@ echo "== ss server cert =="
 $BIN --config-dir "$ROOT" ss issue gateway --server
 openssl x509 -in "$ROOT/clients/gateway.crt" -noout -text | grep -q "TLS Web Server Authentication"
 openssl x509 -in "$ROOT/clients/gateway.crt" -noout -text | grep -q "DNS:vpn.example"
+echo "== external import =="
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$ROOT/ext.key" -out "$ROOT/ext.crt" -days 1 -subj "/CN=ext" >/dev/null 2>&1
+chmod 600 "$ROOT/ext.key"
+$BIN --config-dir "$ROOT" ss import --cert "$ROOT/ext.crt" --key "$ROOT/ext.key"
+$BIN --config-dir "$ROOT" ss show ext >/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$ROOT/ext2.key" -out "$ROOT/ext2.crt" -days 1 -subj "/CN=ext2" >/dev/null 2>&1
+chmod 600 "$ROOT/ext2.key"
+printf "testpass\n" > "$ROOT/pass.txt"
+chmod 600 "$ROOT/pass.txt"
+openssl pkcs12 -export -in "$ROOT/ext2.crt" -inkey "$ROOT/ext2.key" -out "$ROOT/ext2.p12" -passout file:"$ROOT/pass.txt" >/dev/null 2>&1
+$BIN --config-dir "$ROOT" ss import --p12 "$ROOT/ext2.p12" --password-file "$ROOT/pass.txt" --name extp12
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$ROOT/ext3.key" -out "$ROOT/ext3.crt" -days 1 -subj "/CN=ext3" >/dev/null 2>&1
+chmod 600 "$ROOT/ext3.key"
+$BIN --config-dir "$ROOT" ss import --cert "$ROOT/ext3.crt" --key "$ROOT/ext3.key" --name dryext --dry-run
+if $BIN --config-dir "$ROOT" ss revoke ext >/dev/null 2>&1; then echo "imported revoke should fail"; exit 1; fi
 echo "== ss renew =="
 OUT=$($BIN --config-dir "$ROOT" ss renew alice --profile client)
 echo "$OUT"

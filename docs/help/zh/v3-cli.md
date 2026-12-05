@@ -155,6 +155,7 @@ neca <platform> <command> [flags]
 | `import --p12 FILE --password-file FILE [--name NAME]` | 外部 p12 导入（v3-dev） |
 | `ca create --out DIR --cn NAME --yes` | 离线创建 CA（v3-dev） |
 | `ca verify --dir DIR` | 校验 CA 目录（v3-dev） |
+| `ca restore --file BACKUP --platform ss\|op --out DIR` | 从备份 staged 恢复 CA（v3-dev） |
 | `crls` | CRL 元数据 |
 | `backup create --out FILE` | 完整备份（配置/CA/SQLite/审计） |
 | `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
@@ -174,18 +175,20 @@ neca ss ca backup --dir /secure/neca-backup
 - `ca adopt` 校验 CA 证书 `CA:TRUE`、KeyUsage、有效期与私钥文件权限；CRL 未生成时跳过。
 - `ca status` 展示 subject、fingerprint、有效期、adopted_at 与 CRL 下次更新。
 - `ca backup` 复制证书/私钥/配置/索引/序列/CRL，目录 0700、文件 0600，生成 `manifest.json`（sha256）。
-- **不提供** CA 轮换/恢复；v3-dev 已提供 `ca create`/`ca verify`（尚未进入稳定版）。
+- **不提供** CA 轮换；v3-dev 已提供 `ca create`/`ca verify`/`ca restore`（尚未进入稳定版）。
 
 #### CA 创建与校验（v3-dev）
 
 ~~~bash
 neca ca create --out /srv/ca --cn "Example CA" --days 3650 --key-bits 4096 --yes
 neca ca verify --dir /srv/ca
+neca ca restore --file /secure/neca-backup.tar.gz --platform ss --out /srv/ca-restored
 ~~~
 
 - 离线生成，拒绝非空目录；创建后不自动 adopt；
 - key 0600、目录 0700；不写 SQLite，不联网；
-- `--dry-run` 只打印计划；`ca verify` 校验 key/cert/索引/序列/CRL 配置。
+- `--dry-run` 只打印计划；`ca verify` 校验 key/cert/索引/序列/CRL 配置；
+- `ca restore` 从备份提取指定平台 CA 到空目录并校验，不自动 adopt。
 
 ### 3.2 签发与续期
 

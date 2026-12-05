@@ -176,6 +176,12 @@ $BIN --config-dir "$ROOT" backup create --out "$ROOT/neca-backup.tar.gz"
 $BIN --config-dir "$ROOT" backup verify --file "$ROOT/neca-backup.tar.gz"
 test -s "$ROOT/neca-backup.tar.gz"
 
+echo "== ca staged restore =="
+$BIN ca restore --file "$ROOT/neca-backup.tar.gz" --platform ss --out "$ROOT/restored-ca"
+$BIN ca verify --dir "$ROOT/restored-ca"
+test -f "$ROOT/restored-ca/ca.crt"
+test -f "$ROOT/restored-ca/ca.key"
+
 echo "== staged restore =="
 $BIN --config-dir "$ROOT" backup restore --file "$ROOT/neca-backup.tar.gz" --out "$ROOT/restored"
 test -f "$ROOT/restored/config/ss.json"

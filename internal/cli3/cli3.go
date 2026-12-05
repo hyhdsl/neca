@@ -70,7 +70,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	switch {
 	case len(rest) >= 2 && rest[0] == "backup" && rest[1] == "restore":
 		a, err = app.OpenRestore(configDir)
-	case len(rest) >= 2 && rest[0] == "ca" && (rest[1] == "create" || rest[1] == "verify"):
+	case len(rest) >= 2 && rest[0] == "ca" && (rest[1] == "create" || rest[1] == "verify" || rest[1] == "restore"):
 		a, err = app.OpenCA(configDir)
 	default:
 		a, err = app.Open(configDir)
@@ -86,7 +86,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
-	if len(rest) >= 2 && rest[0] == "ca" && (rest[1] == "create" || rest[1] == "verify") {
+	if len(rest) >= 2 && rest[0] == "ca" && (rest[1] == "create" || rest[1] == "verify" || rest[1] == "restore") {
 		return dispatchCA(a, rest[1:], stdout, stderr)
 	}
 	if len(rest) > 0 && rest[0] == "backup" {
@@ -141,6 +141,24 @@ func dispatchCA(a *app.App, args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", res.Subject, res.Fingerprint, res.NotAfter.Format(time.RFC3339))
 		fmt.Fprintf(stdout, "DIR\t%s\n", res.Dir)
+		return 0
+	case "restore":
+		if opt.file == "" || opt.platform == "" || opt.out == "" {
+			return usage(stderr, i18n.T("cli3.usage.ca_restore"))
+		}
+		res, err := a.RestoreCA(ctx, opt.file, opt.platform, opt.out, opt.dryRun)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca restore", "data": res})
+		}
+		if res.DryRun {
+			fmt.Fprintf(stdout, "DRY-RUN\t%s\t%s\n", res.Out, res.Platform)
+			return 0
+		}
+		fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", res.Subject, res.Fingerprint, res.NotAfter)
+		fmt.Fprintf(stdout, "DIR\t%s\n", res.Out)
 		return 0
 	case "verify":
 		if opt.dir == "" {
@@ -509,6 +527,7 @@ type options struct {
 	passwordFile string
 	name         string
 	allowExpired bool
+	platform     string
 }
 
 func parse(args []string) ([]string, options, error) {
@@ -530,6 +549,12 @@ func parse(args []string) ([]string, options, error) {
 			opt.dryRun = true
 		case "--allow-expired":
 			opt.allowExpired = true
+		case "--platform":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--platform")
+			}
+			opt.platform = args[i+1]
+			i++
 		case "--cn":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--cn")

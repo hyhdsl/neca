@@ -170,13 +170,13 @@ func (a *App) backupSources() []backupSource {
 	var out []backupSource
 	seen := map[string]bool{}
 	add := func(archive, file string) {
-		if file == "" || seen[file] {
+		if file == "" || seen[archive] {
 			return
 		}
 		if _, err := os.Stat(file); err != nil {
 			return
 		}
-		seen[file] = true
+		seen[archive] = true
 		out = append(out, backupSource{archive: archive, path: file, source: file})
 	}
 	if a.set != nil {

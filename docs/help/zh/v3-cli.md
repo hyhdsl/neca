@@ -154,6 +154,8 @@ neca <platform> <command> [flags]
 | `crls` | CRL 元数据 |
 | `backup create --out FILE` | 完整备份（配置/CA/SQLite/审计） |
 | `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
+| `backup restore --file FILE --out DIR` | 安全展开到 DIR（不覆盖现有文件） |
+| `backup restore --file FILE --in-place --yes` | 原地恢复（先做恢复前快照） |
 
 通用开关：`--config-dir`、`--lang`、`--json`。
 
@@ -205,8 +207,11 @@ neca backup verify --file /secure/neca-backup.tar.gz
 
 - 打包配置目录、CA 文件、SQLite 一致性快照与审计；
 - 归档 0600，包含 CA 私钥，必须放在受控位置；
-- `manifest.json` 记录每个文件的 sha256/大小；
-- **不提供 restore**，恢复走人工流程。
+- `manifest.json` 记录每个文件的 sha256/大小与源路径；
+- **staged restore**：`--out DIR` 展开到空目录，并生成 `restore-map.json`，不覆盖现有文件；
+- **in-place restore**：`--in-place --yes`，先关闭审计/SQLite、做恢复前快照，再原子替换；配置损坏时也可通过恢复入口执行；
+- `--dry-run` 只打印目标路径；in-place 恢复不会自动重启 VPN 服务。
+- 恢复功能自 v3-dev 起提供，尚未进入已发布稳定版。
 
 ## 4. 安全与限制
 

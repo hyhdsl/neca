@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -63,7 +64,13 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, version.Get().StringFor("neca"))
 		return 0
 	}
-	a, err := app.Open(configDir)
+	var a *app.App
+	var err error
+	if len(rest) >= 2 && rest[0] == "backup" && rest[1] == "restore" {
+		a, err = app.OpenRestore(configDir)
+	} else {
+		a, err = app.Open(configDir)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "[ERR]  %v\n", err)
 		return 3
@@ -129,6 +136,35 @@ func dispatchBackup(a *app.App, args []string, stdout, stderr io.Writer) int {
 			return emitJSON(stdout, map[string]any{"ok": true, "command": "backup verify", "data": map[string]int{"files": n}})
 		}
 		fmt.Fprintf(stdout, "VERIFY\t%d\n", n)
+		return 0
+	case "restore":
+		if opt.file == "" {
+			return usage(stderr, i18n.T("cli3.usage.backup"))
+		}
+		res, err := a.RestoreBackup(ctx, opt.file, opt.out, opt.inPlace, opt.yes, opt.dryRun)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "backup restore", "data": res})
+		}
+		if opt.dryRun {
+			names := make([]string, 0, len(res.Targets))
+			for name := range res.Targets {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			fmt.Fprintf(stdout, "DRY-RUN\t%d\n", res.Count)
+			for _, name := range names {
+				fmt.Fprintf(stdout, "TARGET\t%s\t%s\n", name, res.Targets[name])
+			}
+			return 0
+		}
+		if res.InPlace {
+			fmt.Fprintf(stdout, "RESTORED\t%d\tpre=%s\n", res.Count, res.Backup)
+			return 0
+		}
+		fmt.Fprintf(stdout, "RESTORE\t%s\t%d\n", res.Out, res.Count)
 		return 0
 	default:
 		return usage(stderr, i18n.T("cli3.usage.backup"))
@@ -388,6 +424,9 @@ type options struct {
 	dir     string
 	out     string
 	file    string
+	inPlace bool
+	yes     bool
+	dryRun  bool
 }
 
 func parse(args []string) ([]string, options, error) {
@@ -401,6 +440,12 @@ func parse(args []string) ([]string, options, error) {
 			opt.server = true
 		case "--sync":
 			opt.sync = true
+		case "--in-place":
+			opt.inPlace = true
+		case "--yes", "-y":
+			opt.yes = true
+		case "--dry-run":
+			opt.dryRun = true
 		case "--dir":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.dir_missing"))

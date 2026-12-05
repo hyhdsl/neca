@@ -155,6 +155,16 @@ $BIN --config-dir "$ROOT" backup create --out "$ROOT/neca-backup.tar.gz"
 $BIN --config-dir "$ROOT" backup verify --file "$ROOT/neca-backup.tar.gz"
 test -s "$ROOT/neca-backup.tar.gz"
 
+echo "== staged restore =="
+$BIN --config-dir "$ROOT" backup restore --file "$ROOT/neca-backup.tar.gz" --out "$ROOT/restored"
+test -f "$ROOT/restored/config/ss.json"
+test -f "$ROOT/restored/restore-map.json"
+
+echo "== in-place restore after config damage =="
+printf '{}' > "$ROOT/ss.json"
+$BIN --config-dir "$ROOT" backup restore --file "$ROOT/neca-backup.tar.gz" --in-place --yes
+$BIN --config-dir "$ROOT" ss list >/dev/null
+
 python3 - "$ROOT" <<'PY'
 import sqlite3, sys, os
 root=sys.argv[1]

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -101,6 +102,28 @@ func (a *App) Close() error {
 		}
 	}
 	return first
+}
+
+// OpenRestore 为恢复命令打开最小 App：配置/数据库损坏时仍可运行。
+func OpenRestore(dir string) (*App, error) {
+	dir = config.ResolveDir(dir)
+	global, err := config.LoadGlobalSecure(filepath.Join(dir, "neca.json"))
+	if err != nil {
+		global = config.DefaultGlobal()
+	}
+	platforms := map[config.Platform]*config.Config{}
+	for _, p := range []config.Platform{config.PlatformSS, config.PlatformOP, config.PlatformWG} {
+		if cfg, err := config.LoadFileSecure(filepath.Join(dir, string(p)+".json")); err == nil {
+			platforms[p] = cfg
+		}
+	}
+	set := &config.Set{Dir: dir, Global: global, Platforms: platforms}
+	storePath := global.StorePath
+	if storePath == "" {
+		storePath = config.DefaultStorePath
+	}
+	st, _ := store.Open(storePath)
+	return &App{set: set, store: st, audit: audit.NewLogger(nil), drivers: map[string]platform.Driver{}}, nil
 }
 
 // Language 返回全局配置的语言。

@@ -1,4 +1,4 @@
-// 本文件实现完整备份的创建与校验（不含恢复）。
+// 本文件实现完整备份的创建、校验与安全恢复。
 package app
 
 import (
@@ -11,17 +11,21 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/hyhdsl/neca/internal/config"
+	"github.com/hyhdsl/neca/internal/store"
 )
 
-const backupVersion = 1
+const backupVersion = 2
 
 type fullBackupEntry struct {
 	Name   string
+	Source string
 	SHA256 string
 	Bytes  int
 }
@@ -30,6 +34,22 @@ type fullBackupManifest struct {
 	Version   int
 	CreatedAt string
 	Files     []fullBackupEntry
+}
+
+type backupSource struct {
+	archive string
+	path    string
+	source  string
+}
+
+// RestoreResult 描述一次恢复。
+type RestoreResult struct {
+	Out     string
+	InPlace bool
+	DryRun  bool
+	Count   int
+	Backup  string
+	Targets map[string]string
 }
 
 // CreateBackup 打包配置、CA 文件、SQLite 与审计；out 为空时使用 backup.dir。
@@ -47,6 +67,13 @@ func (a *App) CreateBackup(ctx context.Context, out string) (string, error) {
 		return "", fmt.Errorf("app.backup: %s 已存在", out)
 	}
 	sources := a.backupSources()
+	storePath := ""
+	if a.set.Global != nil {
+		storePath = a.set.Global.StorePath
+	}
+	if storePath == "" {
+		storePath = config.DefaultStorePath
+	}
 	tmpDB, err := os.CreateTemp("", "neca-backup-*.db")
 	if err != nil {
 		return "", fmt.Errorf("app.backup: %w", err)
@@ -61,7 +88,7 @@ func (a *App) CreateBackup(ctx context.Context, out string) (string, error) {
 		if err := a.store.BackupTo(ctx, dbPath); err != nil {
 			return "", err
 		}
-		sources = append(sources, backupSource{archive: "db/neca.db", path: dbPath})
+		sources = append(sources, backupSource{archive: "db/neca.db", path: dbPath, source: storePath})
 	}
 
 	tmp := out + ".tmp"
@@ -93,8 +120,12 @@ func (a *App) CreateBackup(ctx context.Context, out string) (string, error) {
 			_ = os.Remove(tmp)
 			return "", err
 		}
+		source := src.source
+		if source == "" {
+			source = src.path
+		}
 		sum := sha256.Sum256(data)
-		entries = append(entries, fullBackupEntry{Name: src.archive, SHA256: hex.EncodeToString(sum[:]), Bytes: len(data)})
+		entries = append(entries, fullBackupEntry{Name: src.archive, Source: source, SHA256: hex.EncodeToString(sum[:]), Bytes: len(data)})
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	manifest, err := json.MarshalIndent(fullBackupManifest{Version: backupVersion, CreatedAt: time.Now().UTC().Format(time.RFC3339), Files: entries}, "", "  ")
@@ -135,23 +166,18 @@ func (a *App) CreateBackup(ctx context.Context, out string) (string, error) {
 	return out, nil
 }
 
-type backupSource struct {
-	archive string
-	path    string
-}
-
 func (a *App) backupSources() []backupSource {
 	var out []backupSource
 	seen := map[string]bool{}
-	add := func(archive, path string) {
-		if path == "" || seen[path] {
+	add := func(archive, file string) {
+		if file == "" || seen[file] {
 			return
 		}
-		if _, err := os.Stat(path); err != nil {
+		if _, err := os.Stat(file); err != nil {
 			return
 		}
-		seen[path] = true
-		out = append(out, backupSource{archive: archive, path: path})
+		seen[file] = true
+		out = append(out, backupSource{archive: archive, path: file, source: file})
 	}
 	if a.set != nil {
 		for _, name := range []string{"neca.json", "ss.json", "op.json", "wg.json"} {
@@ -165,6 +191,9 @@ func (a *App) backupSources() []backupSource {
 		sort.Strings(platforms)
 		for _, p := range platforms {
 			cfg := a.set.Platforms[config.Platform(p)]
+			if cfg == nil {
+				continue
+			}
 			for _, key := range keys {
 				add("pki/"+p+"/"+key, cfg.Paths[key])
 			}
@@ -187,20 +216,19 @@ func addTar(tw *tar.Writer, name string, data []byte) error {
 	return nil
 }
 
-// VerifyBackup 校验归档内每个文件的 sha256 与 manifest。
-func (a *App) VerifyBackup(path string) (int, error) {
-	f, err := os.Open(path)
+func readBackup(file string) (*fullBackupManifest, map[string][]byte, error) {
+	f, err := os.Open(file)
 	if err != nil {
-		return 0, err
+		return nil, nil, err
 	}
 	defer f.Close()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
-		return 0, err
+		return nil, nil, err
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
-	observed := map[string]string{}
+	files := map[string][]byte{}
 	var manifest *fullBackupManifest
 	for {
 		hdr, err := tr.Next()
@@ -208,32 +236,256 @@ func (a *App) VerifyBackup(path string) (int, error) {
 			break
 		}
 		if err != nil {
-			return 0, err
+			return nil, nil, err
 		}
 		if hdr.Typeflag != tar.TypeReg || hdr.Size < 0 || hdr.Size > 1<<30 {
 			continue
 		}
+		if !safeArchiveName(hdr.Name) {
+			return nil, nil, fmt.Errorf("app.backup: 非法归档路径 %q", hdr.Name)
+		}
+		if _, exists := files[hdr.Name]; exists {
+			return nil, nil, fmt.Errorf("app.backup: 重复归档路径 %q", hdr.Name)
+		}
 		data, err := io.ReadAll(tr)
 		if err != nil {
-			return 0, err
+			return nil, nil, err
 		}
-		sum := sha256.Sum256(data)
-		observed[hdr.Name] = hex.EncodeToString(sum[:])
+		files[hdr.Name] = data
 		if hdr.Name == "manifest.json" {
 			var m fullBackupManifest
 			if err := json.Unmarshal(data, &m); err != nil {
-				return 0, fmt.Errorf("app.backup: manifest: %w", err)
+				return nil, nil, fmt.Errorf("app.backup: manifest: %w", err)
 			}
 			manifest = &m
 		}
 	}
 	if manifest == nil {
-		return 0, fmt.Errorf("app.backup: 缺少 manifest.json")
+		return nil, nil, fmt.Errorf("app.backup: 缺少 manifest.json")
 	}
 	for _, entry := range manifest.Files {
-		if observed[entry.Name] != entry.SHA256 {
-			return 0, fmt.Errorf("app.backup: %s 校验失败", entry.Name)
+		data, ok := files[entry.Name]
+		if !ok {
+			return nil, nil, fmt.Errorf("app.backup: 缺少 %s", entry.Name)
+		}
+		sum := sha256.Sum256(data)
+		if hex.EncodeToString(sum[:]) != entry.SHA256 {
+			return nil, nil, fmt.Errorf("app.backup: %s 校验失败", entry.Name)
 		}
 	}
+	return manifest, files, nil
+}
+
+func safeArchiveName(name string) bool {
+	if name == "" || strings.ContainsRune(name, 0) || strings.Contains(name, "\\") {
+		return false
+	}
+	clean := path.Clean(name)
+	return clean == name && clean != "." && !strings.HasPrefix(clean, "../") && !strings.HasPrefix(clean, "/")
+}
+
+// VerifyBackup 校验归档内每个文件的 sha256 与 manifest。
+func (a *App) VerifyBackup(file string) (int, error) {
+	manifest, _, err := readBackup(file)
+	if err != nil {
+		return 0, err
+	}
 	return len(manifest.Files), nil
+}
+
+// RestoreBackup 恢复：默认展开到 out（安全），inPlace 需要 --yes 且先做恢复前快照。
+func (a *App) RestoreBackup(ctx context.Context, file, out string, inPlace, yes, dryRun bool) (*RestoreResult, error) {
+	manifest, files, err := readBackup(file)
+	if err != nil {
+		return nil, err
+	}
+	result := &RestoreResult{Out: out, InPlace: inPlace, DryRun: dryRun, Count: len(manifest.Files), Targets: map[string]string{}}
+	for _, entry := range manifest.Files {
+		if inPlace {
+			if entry.Source == "" || !filepath.IsAbs(entry.Source) {
+				return nil, fmt.Errorf("app.backup: %s 缺少可恢复的绝对源路径；请重新创建备份", entry.Name)
+			}
+			result.Targets[entry.Name] = entry.Source
+		} else {
+			result.Targets[entry.Name] = filepath.Join(out, filepath.FromSlash(entry.Name))
+		}
+	}
+	if dryRun {
+		return result, nil
+	}
+	if inPlace {
+		_ = ctx
+		if !yes {
+			return nil, fmt.Errorf("app.backup: in-place 恢复需要 --yes")
+		}
+		backupDir := a.set.Global.Backup.Dir
+		if backupDir == "" {
+			backupDir = filepath.Dir(file)
+		}
+		if a.closer != nil {
+			_ = a.closer.Close()
+			a.closer = nil
+		}
+		if a.store != nil {
+			if err := a.store.Close(); err != nil {
+				return nil, fmt.Errorf("app.backup: 关闭数据库失败: %w", err)
+			}
+			a.store = nil
+		}
+		pre, err := createPreRestoreSnapshot(manifest, file, backupDir)
+		if err != nil {
+			return nil, fmt.Errorf("app.backup: 恢复前快照失败: %w", err)
+		}
+		result.Backup = pre
+		for _, entry := range manifest.Files {
+			if err := atomicWrite(entry.Source, files[entry.Name]); err != nil {
+				return result, err
+			}
+		}
+		storePath := ""
+		for _, entry := range manifest.Files {
+			if entry.Name == "db/neca.db" && entry.Source != "" {
+				storePath = entry.Source
+			}
+		}
+		if storePath == "" {
+			storePath = config.DefaultStorePath
+			if a.set.Global != nil && a.set.Global.StorePath != "" {
+				storePath = a.set.Global.StorePath
+			}
+		}
+		st, err := store.Open(storePath)
+		if err != nil {
+			return result, fmt.Errorf("app.backup: 恢复后数据库校验失败: %w", err)
+		}
+		a.store = st
+		return result, nil
+	}
+	if out == "" {
+		return nil, fmt.Errorf("app.backup: 需要 --out 或 --in-place")
+	}
+	if entries, err := os.ReadDir(out); err == nil && len(entries) > 0 {
+		return nil, fmt.Errorf("app.backup: 输出目录非空: %s", out)
+	}
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		return nil, fmt.Errorf("app.backup: %w", err)
+	}
+	mapping := make([]fullBackupEntry, 0, len(manifest.Files))
+	for _, entry := range manifest.Files {
+		target := filepath.Join(out, filepath.FromSlash(entry.Name))
+		if err := atomicWrite(target, files[entry.Name]); err != nil {
+			return result, err
+		}
+		updated := entry
+		updated.Source = entry.Source
+		mapping = append(mapping, updated)
+	}
+	body, err := json.MarshalIndent(mapping, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(out, "restore-map.json"), append(body, byte(10)), 0o600); err != nil {
+		return nil, fmt.Errorf("app.backup: %w", err)
+	}
+	return result, nil
+}
+
+func createPreRestoreSnapshot(manifest *fullBackupManifest, archive, backupDir string) (string, error) {
+	if backupDir == "" {
+		backupDir = filepath.Dir(archive)
+	}
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		return "", err
+	}
+	out := filepath.Join(backupDir, "pre-restore-"+time.Now().UTC().Format("20060102-150405.000000000")+".tar.gz")
+	tmp := out + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	entries := make([]fullBackupEntry, 0, len(manifest.Files))
+	for _, entry := range manifest.Files {
+		if entry.Source == "" {
+			continue
+		}
+		data, err := os.ReadFile(entry.Source)
+		if err != nil {
+			continue
+		}
+		if err := addTar(tw, entry.Name, data); err != nil {
+			_ = tw.Close()
+			_ = gz.Close()
+			_ = f.Close()
+			_ = os.Remove(tmp)
+			return "", err
+		}
+		sum := sha256.Sum256(data)
+		entries = append(entries, fullBackupEntry{Name: entry.Name, Source: entry.Source, SHA256: hex.EncodeToString(sum[:]), Bytes: len(data)})
+	}
+	manifestBody, err := json.MarshalIndent(fullBackupManifest{Version: backupVersion, CreatedAt: time.Now().UTC().Format(time.RFC3339), Files: entries}, "", "  ")
+	if err != nil {
+		_ = tw.Close()
+		_ = gz.Close()
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	if err := addTar(tw, "manifest.json", append(manifestBody, byte(10))); err != nil {
+		_ = tw.Close()
+		_ = gz.Close()
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	if err := tw.Close(); err != nil {
+		_ = gz.Close()
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	if err := gz.Close(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Rename(tmp, out); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	_ = os.Chmod(out, 0o600)
+	return out, nil
+}
+
+func atomicWrite(target string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return fmt.Errorf("app.backup: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".neca-restore-*")
+	if err != nil {
+		return fmt.Errorf("app.backup: %w", err)
+	}
+	name := tmp.Name()
+	defer func() { _ = os.Remove(name) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("app.backup: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("app.backup: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("app.backup: %w", err)
+	}
+	if err := os.Rename(name, target); err != nil {
+		return fmt.Errorf("app.backup: %w", err)
+	}
+	_ = os.Chmod(target, 0o600)
+	return nil
 }

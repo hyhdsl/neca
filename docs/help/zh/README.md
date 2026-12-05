@@ -1,6 +1,6 @@
 # neca 帮助中心（v3.1）
 
-> **当前版本**：v3.1.0 稳定版。v2 已 EOL，不提供自动迁移。
+> **当前版本**：v3.1.1 稳定版。v2 已 EOL，不提供自动迁移。
 >
 > v3 是面向已部署 VPN 的凭据管理 CLI，支持 strongSwan、OpenVPN、WireGuard；**不含 TUI/Web**。
 

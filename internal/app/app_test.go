@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/credential"
 	"github.com/hyhdsl/neca/internal/platform"
 )
@@ -86,6 +87,28 @@ func (fakeDriver) Issue(context.Context, platform.IssueRequest) (*platform.Issue
 		Credential: credential.Credential{ID: "ss/ikev2/alice", Platform: "ss", InstanceID: "ikev2", Name: "alice", Kind: credential.KindX509, Status: credential.StatusActive},
 		Files:      map[string]string{"cert": "/tmp/alice.crt"},
 	}, nil
+}
+
+type failingAudit struct{}
+
+func (failingAudit) Log(audit.Event) error { return fmt.Errorf("audit unavailable") }
+
+func TestIssueSurvivesAuditFailure(t *testing.T) {
+	dir, _ := setup(t)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.UseDriver(fakeDriver{})
+	a.audit = failingAudit{}
+	res, err := a.Issue(context.Background(), "ss", platform.IssueRequest{Name: "alice"})
+	if err != nil {
+		t.Fatalf("issue should succeed despite audit failure: %v", err)
+	}
+	if _, err := a.store.GetCredential(context.Background(), res.Credential.ID); err != nil {
+		t.Fatalf("credential not saved: %v", err)
+	}
 }
 
 func TestIssueWritesStoreAndAudit(t *testing.T) {

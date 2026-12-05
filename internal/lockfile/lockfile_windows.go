@@ -1,13 +1,38 @@
 //go:build windows
 
-// 本文件提供 Windows 下的空实现（CI/开发机不依赖文件锁）。
+// 本文件实现 Windows 下的独占文件锁。
 package lockfile
 
-// Lock 是空锁。
-type Lock struct{}
+import (
+	"fmt"
+	"os"
 
-// Acquire 在 Windows 下不做锁定。
-func Acquire(string) (*Lock, error) { return &Lock{}, nil }
+	"golang.org/x/sys/windows"
+)
 
-// Close 释放空锁。
-func (l *Lock) Close() error { return nil }
+// Lock 是已持有的文件锁。
+type Lock struct {
+	f *os.File
+}
+
+// Acquire 以独占共享模式打开并锁定 path；调用方负责 Close。
+func Acquire(path string) (*Lock, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, fmt.Errorf("lockfile: %w", err)
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil,
+		windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, fmt.Errorf("lockfile: %w", err)
+	}
+	return &Lock{f: os.NewFile(uintptr(h), path)}, nil
+}
+
+// Close 释放锁并关闭文件。
+func (l *Lock) Close() error {
+	if l == nil || l.f == nil {
+		return nil
+	}
+	return l.f.Close()
+}

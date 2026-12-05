@@ -20,6 +20,7 @@ import (
 	"github.com/hyhdsl/neca/internal/credential"
 	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/platform"
+	opdriver "github.com/hyhdsl/neca/internal/platform/op"
 	"github.com/hyhdsl/neca/internal/runner"
 	"github.com/hyhdsl/neca/internal/store"
 )
@@ -161,6 +162,49 @@ func (a *App) driverForCA(gen *store.CAGeneration) (platform.Driver, error) {
 	}
 	copyCfg.Paths["crlFile"] = crlFile
 	return buildDriver(&copyCfg)
+}
+
+func (a *App) activeCAGeneration(ctx context.Context, platformName string) (*store.CAGeneration, error) {
+	gens, err := a.store.ListCAGenerations(ctx, platformName)
+	if err != nil {
+		return nil, err
+	}
+	var active *store.CAGeneration
+	for i := range gens {
+		if gens[i].Status != CAGenerationActive {
+			continue
+		}
+		if active != nil {
+			return nil, i18n.NewError("app.ca_rotate.multiple_active", platformName)
+		}
+		active = &gens[i]
+	}
+	if active == nil && len(gens) > 0 {
+		return nil, i18n.NewError("app.ca_rotate.no_active", platformName)
+	}
+	return active, nil
+}
+
+func (a *App) activeDriver(ctx context.Context, platformName string) (platform.Driver, *store.CAGeneration, error) {
+	gen, err := a.activeCAGeneration(ctx, platformName)
+	if err != nil {
+		return nil, nil, err
+	}
+	if gen == nil {
+		return nil, nil, nil
+	}
+	drv, err := a.driverForCA(gen)
+	if err != nil {
+		return nil, nil, err
+	}
+	return drv, gen, nil
+}
+
+func caPathsForGeneration(gen *store.CAGeneration) ca.Paths {
+	return ca.Paths{
+		Cert: gen.CertPath, Key: gen.KeyPath, Index: gen.IndexFile, Serial: gen.SerialFile,
+		CRLNumber: gen.CRLNumberFile, CRL: gen.CRLFile, Config: gen.ConfigPath,
+	}
 }
 
 func (a *App) driverForGeneration(ctx context.Context, platformName, fingerprint string) (platform.Driver, *store.CAGeneration, error) {
@@ -551,6 +595,115 @@ func (a *App) DeployCATrust(ctx context.Context, platformName string, yes, dryRu
 	succeeded = true
 	a.log("ca.rotate.deploy", audit.OutcomeSuccess, platformName, "",
 		map[string]string{"files": fmt.Sprint(len(targets)), "reloaded": fmt.Sprint(result.Reloaded)})
+	return result, nil
+}
+
+// CAClientExportResult 是轮换客户端制品导出结果。
+type CAClientExportResult struct {
+	Path    string   `json:"path"`
+	Clients int      `json:"clients"`
+	Files   []string `json:"files"`
+}
+
+// ExportCAClients 为现有 OpenVPN 活动凭据生成双 CA bundle 的 .ovpn 制品；不覆盖、不推送。
+func (a *App) ExportCAClients(ctx context.Context, platformName, out string) (*CAClientExportResult, error) {
+	if platformName != "op" {
+		return nil, i18n.NewError("app.ca_rotate.clients_unsupported", platformName)
+	}
+	if out == "" {
+		return nil, i18n.NewError("app.ca_rotate.clients_out_required")
+	}
+	if info, err := os.Lstat(out); err == nil {
+		if !info.IsDir() {
+			return nil, i18n.NewError("app.ca_rotate.clients_out_not_dir", out)
+		}
+		entries, err := os.ReadDir(out)
+		if err != nil {
+			return nil, i18n.WrapError("app.ca_rotate.clients_failed", nil, err)
+		}
+		if len(entries) > 0 {
+			return nil, i18n.NewError("app.ca_rotate.clients_out_not_empty", out)
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, i18n.WrapError("app.ca_rotate.clients_failed", nil, err)
+	}
+	cfg := a.set.Platforms[config.Platform(platformName)]
+	if cfg == nil {
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
+	}
+	tmp, err := os.MkdirTemp("", "neca-clients-")
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.clients_failed", nil, err)
+	}
+	defer os.RemoveAll(tmp)
+	if _, err := a.ExportCATrustBundle(ctx, platformName, tmp); err != nil {
+		return nil, err
+	}
+	caPEM, err := os.ReadFile(filepath.Join(tmp, "ca-bundle.pem"))
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.clients_failed", nil, err)
+	}
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.clients_failed", nil, err)
+	}
+	result := &CAClientExportResult{Path: out}
+	creds, err := a.store.ListCredentials(ctx, platformName)
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.clients_failed", nil, err)
+	}
+	var tlsCrypt []byte
+	if path := cfg.Paths["tlsCryptKey"]; path != "" {
+		tlsCrypt, _ = os.ReadFile(path)
+	}
+	for _, cred := range creds {
+		if cred.Status != credential.StatusActive || cred.Profile == "imported" {
+			continue
+		}
+		var inst *config.Instance
+		for i := range cfg.Instances {
+			if cfg.Instances[i].ID == cred.InstanceID {
+				inst = &cfg.Instances[i]
+				break
+			}
+		}
+		if inst == nil || inst.Remote == "" {
+			continue
+		}
+		arts, err := a.store.ListArtifacts(ctx, cred.ID)
+		if err != nil {
+			return nil, i18n.WrapError("app.ca_rotate.clients_failed", nil, err)
+		}
+		var certPEM, keyPEM []byte
+		for _, art := range arts {
+			switch art.Type {
+			case "cert":
+				certPEM, err = os.ReadFile(art.Path)
+			case "key":
+				keyPEM, err = os.ReadFile(art.Path)
+			}
+			if err != nil {
+				return nil, i18n.WrapError("app.ca_rotate.clients_artifact", []any{cred.Name}, err)
+			}
+		}
+		if len(certPEM) == 0 || len(keyPEM) == 0 {
+			return nil, i18n.NewError("app.ca_rotate.clients_artifact_missing", cred.Name)
+		}
+		body := opdriver.RenderOVPN(*inst, caPEM, certPEM, keyPEM, tlsCrypt)
+		name := cred.Name + "-" + inst.ID + ".ovpn"
+		path := filepath.Join(out, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			return nil, i18n.WrapError("app.ca_rotate.clients_write_failed", nil, err)
+		}
+		result.Files = append(result.Files, path)
+		result.Clients++
+	}
+	bundlePath := filepath.Join(out, "ca-bundle.pem")
+	if err := os.WriteFile(bundlePath, caPEM, 0o600); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.clients_write_failed", nil, err)
+	}
+	result.Files = append(result.Files, bundlePath)
+	a.log("ca.rotate.clients", audit.OutcomeSuccess, platformName, "",
+		map[string]string{"clients": fmt.Sprint(result.Clients)})
 	return result, nil
 }
 

@@ -51,13 +51,21 @@ func (a *App) CAStatus(ctx context.Context, platformName string) (*CAInfo, error
 	if cfg == nil {
 		return nil, i18n.NewError("app.platform_not_configured", platformName)
 	}
-	adopted, err := ca.Adopt(caPaths(cfg))
+	paths := caPaths(cfg)
+	certPath, keyPath := cfg.Paths["caCert"], cfg.Paths["caKey"]
+	if gen, gerr := a.activeCAGeneration(ctx, platformName); gerr != nil {
+		return nil, gerr
+	} else if gen != nil {
+		paths = caPathsForGeneration(gen)
+		certPath, keyPath = gen.CertPath, gen.KeyPath
+	}
+	adopted, err := ca.Adopt(paths)
 	if err != nil {
 		return nil, err
 	}
 	info := &CAInfo{
 		Platform: string(cfg.Platform), Subject: adopted.Subject, Fingerprint: adopted.Fingerprint,
-		CertPath: cfg.Paths["caCert"], KeyPath: cfg.Paths["caKey"],
+		CertPath: certPath, KeyPath: keyPath,
 		NotBefore: adopted.NotBefore, NotAfter: adopted.NotAfter,
 	}
 	stored, err := a.store.GetCA(ctx, platformName)
@@ -114,7 +122,13 @@ func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, e
 	if dir == "" {
 		return "", fmt.Errorf("app: 需要 --dir 或全局 backup.dir")
 	}
-	adopted, err := ca.Adopt(caPaths(cfg))
+	paths := caPaths(cfg)
+	if gen, gerr := a.activeCAGeneration(ctx, platformName); gerr != nil {
+		return "", gerr
+	} else if gen != nil {
+		paths = caPathsForGeneration(gen)
+	}
+	adopted, err := ca.Adopt(paths)
 	if err != nil {
 		return "", err
 	}
@@ -123,9 +137,9 @@ func (a *App) BackupCA(ctx context.Context, platformName, dir string) (string, e
 		return "", fmt.Errorf("app.ca_backup: %w", err)
 	}
 	files := map[string]string{
-		"caCert": cfg.Paths["caCert"], "caKey": cfg.Paths["caKey"], "caConf": cfg.Paths["caConf"],
-		"indexFile": cfg.Paths["indexFile"], "serialFile": cfg.Paths["serialFile"],
-		"crlNumFile": cfg.Paths["crlNumFile"], "crlFile": cfg.Paths["crlFile"],
+		"caCert": paths.Cert, "caKey": paths.Key, "caConf": paths.Config,
+		"indexFile": paths.Index, "serialFile": paths.Serial,
+		"crlNumFile": paths.CRLNumber, "crlFile": paths.CRL,
 	}
 	manifest := backupManifest{Platform: platformName, CreatedAt: time.Now().UTC().Format(time.RFC3339),
 		Subject: adopted.Subject, Fingerprint: adopted.Fingerprint, Files: map[string]backupFile{}}

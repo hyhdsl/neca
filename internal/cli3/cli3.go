@@ -216,7 +216,7 @@ func validateFlags(rest []string, opt options) error {
 					add("generation", "yes")
 				case "deploy":
 					add("yes", "dry-run", "no-reload")
-				case "trust":
+				case "trust", "clients":
 					add("out")
 				case "crl":
 					add("generation")
@@ -455,6 +455,22 @@ func dispatchCARotate(a *app.App, platformName string, args []string, opt option
 			return 0
 		}
 		fmt.Fprintf(stdout, "DEPLOY\t%s\tbackup=%s\treloaded=%v\n", res.Bundle, res.Backup, res.Reloaded)
+		for _, file := range res.Files {
+			fmt.Fprintf(stdout, "FILE\t%s\n", file)
+		}
+		return 0
+	case "clients":
+		if opt.out == "" {
+			return usage(stderr, i18n.T("cli3.usage.ca_rotate"), opt.json)
+		}
+		res, err := a.ExportCAClients(ctx, platformName, opt.out)
+		if err != nil {
+			return fail(stderr, err, opt.json)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate clients", "data": res})
+		}
+		fmt.Fprintf(stdout, "CLIENTS\t%s\t%d\n", res.Path, res.Clients)
 		for _, file := range res.Files {
 			fmt.Fprintf(stdout, "FILE\t%s\n", file)
 		}

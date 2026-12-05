@@ -2,6 +2,7 @@
 - [English](/en/ ':ignore :target=_self')
 - [🏠 帮助中心](README.md)
 - [🚀 v3 CLI](v3-cli.md)
+- [🔐 CA 操作](v3-ca.md)
 - [📦 归档：v2（已 EOL）](/archive/v2/ ':ignore :target=_self')
 
 ---

@@ -10,11 +10,13 @@ import (
 	"github.com/hyhdsl/neca/internal/credential"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/platform/indexfile"
+	"github.com/hyhdsl/neca/internal/runner"
 )
 
 // Driver 是 strongSwan 的只读驱动。
 type Driver struct {
 	cfg *config.Config
+	run platform.CommandRunner
 }
 
 // New 构造驱动并校验布局。
@@ -27,7 +29,17 @@ func New(cfg *config.Config) (*Driver, error) {
 	default:
 		return nil, fmt.Errorf("ss: 不支持的 layout %q", cfg.Layout)
 	}
-	return &Driver{cfg: cfg}, nil
+	return &Driver{cfg: cfg, run: runner.Runner{}}, nil
+}
+
+// NewWithRunner 使用注入的执行器构造驱动（测试用）。
+func NewWithRunner(cfg *config.Config, run platform.CommandRunner) (*Driver, error) {
+	d, err := New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	d.run = run
+	return d, nil
 }
 
 // Platform 返回平台名。

@@ -165,7 +165,8 @@ neca <platform> <command> [flags]
 
 通用开关：`--config-dir`、`--lang`、`--json`。
 
-- `--lang` 与配置 `language` 直接使用 `internal/i18n/locales/<name>.json` 的文件名（不含 `.json`）；当前为 `en-US`、`zh-CN`、`zh-TW`，不识别 `zh`/`en` 等别名。
+- `--lang` 与配置 `language` 直接使用语言包文件名（不含 `.json`）；内置为 `en-US`、`zh-CN`、`zh-TW`，不识别 `zh`/`en` 等别名。
+- 外部语言目录：`NECA_LOCALE_DIR`（默认 `/opt/neca/locales`）；启动时加载，内置同名语言优先，只补充内置未提供的文件名；需合法 JSON，重启生效。
 
 ### 3.0 平台边界
 

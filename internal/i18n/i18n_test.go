@@ -37,8 +37,15 @@ func TestNormalizeAndSelect(t *testing.T) {
 		}
 	}
 	want := []string{"en-US", "zh-CN", "zh-TW"}
-	if got := Languages(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("Languages() = %v, want %v", got, want)
+	gotLangs := Languages()
+	seen := map[string]bool{}
+	for _, lang := range gotLangs {
+		seen[lang] = true
+	}
+	for _, lang := range want {
+		if !seen[lang] {
+			t.Fatalf("Languages() = %v, missing %s", gotLangs, lang)
+		}
 	}
 }
 

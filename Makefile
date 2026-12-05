@@ -31,27 +31,12 @@ LDFLAGS := -s -w \
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all build build-lite build-tui build-web build-native test vet vuln fmt fmt-check check-ascii check-locales check-i18n check-docs check-fixtures check-permissions test-integration publish-help publish-help-apply dev docker shadow clean e2e-v2 tui-pty-smoke migration-drill update-package
+.PHONY: help all build build-lite build-native test vet vuln fmt fmt-check check-ascii check-locales check-i18n check-docs check-fixtures check-permissions test-integration publish-help publish-help-apply dev clean
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
 all: fmt-check vet check-ascii check-locales check-i18n check-docs check-fixtures test build ## 完整本地校验（等价 CI）
-
-e2e-necap: ## 在 neca-dev 中运行 necap+helper+Web 密码/TOTP E2E
-	docker compose run -T --rm dev bash /src/scripts/necap-e2e.sh
-
-e2e-v2: ## 运行 v2 多用户 Web E2E（能力矩阵/越权/停用/限流/代理启动）
-	docker compose run -T --rm dev bash /src/scripts/v2-e2e.sh
-
-tui-pty-smoke: ## 在临时 PKI 上运行 neca tui 的真实 PTY smoke
-	docker compose run -T --rm dev bash /src/scripts/tui-pty-smoke.sh
-
-update-package: build-lite build-tui ## 生成带 GPG 签名的 TUI 升级包（需 GPG_SIGNER）
-	VERSION="$(VERSION)" GPG_SIGNER="$(GPG_SIGNER)" GPG_HOMEDIR="$(GPG_HOMEDIR)" 		bash scripts/build-update-package.sh
-
-migration-drill: ## v1.7.3→v2 necap 迁移与回滚演练（需 OLD_BIN/NEW_BIN/NECA_BIN）
-	docker compose run -T --rm -e OLD_BIN="$(OLD_BIN)" -e NEW_BIN="$(NEW_BIN)" -e NECA_BIN="$(NECA_BIN)" dev bash /src/scripts/migration-drill.sh
 
 build: build-lite ## 交叉编译 neca CLI（linux/amd64、linux/arm64）到 dist/
 
@@ -113,13 +98,6 @@ publish-help-apply: ## 推送 docs/help 到 neca-help（需已提交）
 
 dev: ## 构建并进入开发容器（docker compose 解析挂载路径，Windows 同样可用）
 	docker compose run --rm dev bash
-
-docker: build ## 构建 lite 与 neca-web 运行镜像（先交叉编译）
-	docker build --target lite -f Dockerfile -t ghcr.io/hyhdsl/neca:dev .
-	docker build --target web -f Dockerfile -t ghcr.io/hyhdsl/neca-web:dev .
-
-shadow: build ## 新旧实现影子对比（需 bash + openssl + python3）
-	NECA_BIN=$(DIST)/neca-linux-amd64 bash scripts/shadow.sh
 
 clean: ## 清理构建产物
 	rm -rf $(DIST)

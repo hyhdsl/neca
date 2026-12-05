@@ -127,10 +127,12 @@
   "cli3.reason_missing": "--reason 缺少值",
   "cli3.dir_missing": "--dir 缺少值",
   "cli3.missing_command": "缺少指令",
-  "cli3.help": "指令: list/show/issue/revoke/renew/import/ca adopt|status|backup/status/reload/clients/connections/pools/crls/backup/help/exit",
+  "cli3.help": "指令: ca create|verify, list/show/issue/revoke/renew/import/ca adopt|status|backup/status/reload/clients/connections/pools/crls/backup/help/exit",
   "cli3.usage.backup": "用法: backup create --out FILE | backup verify --file FILE | backup restore --file FILE --out DIR | --in-place --yes",
   "cli3.out_missing": "--out 缺少值",
   "cli3.file_missing": "--file 缺少值",
   "cli3.usage.import": "用法: import --cert FILE --key FILE [--name NAME] | --p12 FILE --password-file FILE [--name NAME] [--allow-expired] [--dry-run]",
-  "cli3.flag_missing": "%s 缺少值"
+  "cli3.flag_missing": "%s 缺少值",
+  "cli3.usage.ca_create": "用法: ca create --out DIR --cn NAME [--days N] [--key-bits B] --yes",
+  "cli3.usage.ca_verify": "用法: ca verify --dir DIR"
 }

@@ -16,6 +16,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/hyhdsl/neca/internal/app"
+	"github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/version"
@@ -66,9 +67,12 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	var a *app.App
 	var err error
-	if len(rest) >= 2 && rest[0] == "backup" && rest[1] == "restore" {
+	switch {
+	case len(rest) >= 2 && rest[0] == "backup" && rest[1] == "restore":
 		a, err = app.OpenRestore(configDir)
-	} else {
+	case len(rest) >= 2 && rest[0] == "ca" && (rest[1] == "create" || rest[1] == "verify"):
+		a, err = app.OpenCA(configDir)
+	default:
 		a, err = app.Open(configDir)
 	}
 	if err != nil {
@@ -82,6 +86,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
+	if len(rest) >= 2 && rest[0] == "ca" && (rest[1] == "create" || rest[1] == "verify") {
+		return dispatchCA(a, rest[1:], stdout, stderr)
+	}
 	if len(rest) > 0 && rest[0] == "backup" {
 		return dispatchBackup(a, rest[1:], stdout, stderr)
 	}
@@ -104,6 +111,53 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return dispatch(a, platformName, rest[1:], stdout, stderr)
+}
+
+func dispatchCA(a *app.App, args []string, stdout, stderr io.Writer) int {
+	pos, opt, err := parse(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "[ERR]  %v\n", err)
+		return 2
+	}
+	ctx := context.Background()
+	switch pos[0] {
+	case "create":
+		if opt.out == "" {
+			return usage(stderr, i18n.T("cli3.usage.ca_create"))
+		}
+		res, err := a.CreateCA(ctx, ca.CreateRequest{
+			Dir: opt.out, CommonName: opt.cn, Days: opt.days, KeyBits: opt.keyBits,
+			DryRun: opt.dryRun, Yes: opt.yes,
+		})
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca create", "data": res})
+		}
+		if res.DryRun {
+			fmt.Fprintf(stdout, "DRY-RUN\t%s\n", res.Dir)
+			return 0
+		}
+		fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", res.Subject, res.Fingerprint, res.NotAfter.Format(time.RFC3339))
+		fmt.Fprintf(stdout, "DIR\t%s\n", res.Dir)
+		return 0
+	case "verify":
+		if opt.dir == "" {
+			return usage(stderr, i18n.T("cli3.usage.ca_verify"))
+		}
+		c, err := a.VerifyCA(ctx, opt.dir)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca verify", "data": c})
+		}
+		fmt.Fprintf(stdout, "CA\t%s\t%s\t%s\n", c.Subject, c.Fingerprint, c.NotAfter.Format(time.RFC3339))
+		return 0
+	default:
+		return usage(stderr, i18n.T("cli3.usage.ca_create"))
+	}
 }
 
 func dispatchBackup(a *app.App, args []string, stdout, stderr io.Writer) int {
@@ -448,6 +502,8 @@ type options struct {
 	yes          bool
 	dryRun       bool
 	certFile     string
+	cn           string
+	keyBits      int
 	keyFile      string
 	p12File      string
 	passwordFile string
@@ -474,6 +530,22 @@ func parse(args []string) ([]string, options, error) {
 			opt.dryRun = true
 		case "--allow-expired":
 			opt.allowExpired = true
+		case "--cn":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--cn")
+			}
+			opt.cn = args[i+1]
+			i++
+		case "--key-bits":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--key-bits")
+			}
+			bits, err := strconv.Atoi(args[i+1])
+			if err != nil {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--key-bits")
+			}
+			opt.keyBits = bits
+			i++
 		case "--cert":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--cert")

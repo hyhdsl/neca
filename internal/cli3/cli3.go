@@ -190,6 +190,73 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 			fmt.Fprintf(stdout, "%s\t%s\n", kind, path)
 		}
 		return 0
+	case "clients":
+		if opt.sync {
+			if _, err := a.SyncClients(ctx, platformName); err != nil {
+				return fail(stderr, err)
+			}
+		}
+		rows, err := a.Clients(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "clients", "data": rows})
+		}
+		fmt.Fprintln(stdout, "INSTANCE\tCN\tVIRTUAL_IP\tRX\tTX")
+		for _, c := range rows {
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%d\t%d\n", c.InstanceID, c.CN, c.VirtualIP, c.BytesRx, c.BytesTx)
+		}
+		return 0
+	case "connections":
+		if opt.sync {
+			if _, err := a.SyncConnections(ctx, platformName); err != nil {
+				return fail(stderr, err)
+			}
+		}
+		rows, err := a.Connections(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "connections", "data": rows})
+		}
+		fmt.Fprintln(stdout, "INSTANCE\tNAME\tLOCAL_TS\tREMOTE_TS\tPOOL")
+		for _, c := range rows {
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", c.InstanceID, c.Name, c.LocalTS, c.RemoteTS, c.PoolRef)
+		}
+		return 0
+	case "pools":
+		if opt.sync {
+			if _, err := a.SyncPools(ctx, platformName); err != nil {
+				return fail(stderr, err)
+			}
+		}
+		rows, err := a.Pools(ctx, platformName)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "pools", "data": rows})
+		}
+		fmt.Fprintln(stdout, "INSTANCE\tNAME\tCIDR")
+		for _, p := range rows {
+			fmt.Fprintf(stdout, "%s\t%s\t%s\n", p.InstanceID, p.Name, p.CIDR)
+		}
+		return 0
+	case "crls":
+		rows, err := a.CRLs(ctx)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "platform": platformName, "command": "crls", "data": rows})
+		}
+		fmt.Fprintln(stdout, "ISSUER\tPATH\tNEXT_UPDATE")
+		for _, c := range rows {
+			fmt.Fprintf(stdout, "%s\t%s\t%s\n", c.Issuer, c.Path, c.NextUpdate.Format("2006-01-02"))
+		}
+		return 0
 	case "status":
 		st, err := a.Status(ctx, platformName)
 		if err != nil {
@@ -224,6 +291,7 @@ type options struct {
 	days    int
 	reason  string
 	server  bool
+	sync    bool
 }
 
 func parse(args []string) ([]string, options, error) {
@@ -235,6 +303,8 @@ func parse(args []string) ([]string, options, error) {
 			opt.json = true
 		case "--server":
 			opt.server = true
+		case "--sync":
+			opt.sync = true
 		case "--profile":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf("--profile 缺少值")
@@ -283,5 +353,5 @@ func usage(stderr io.Writer, text string) int {
 }
 
 func writeHelp(w io.Writer) {
-	fmt.Fprintln(w, "命令: list/show/issue/revoke/renew/ca adopt/status/reload/help/exit")
+	fmt.Fprintln(w, "命令: list/show/issue/revoke/renew/ca adopt/status/reload/clients/connections/pools/crls/help/exit")
 }

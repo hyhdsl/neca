@@ -189,23 +189,20 @@ func (a *App) Issue(ctx context.Context, platformName string, req platform.Issue
 		return nil, err
 	}
 	res.Credential.CreatedAt = time.Now().UTC()
-	if err := a.store.SaveCredential(ctx, res.Credential); err != nil {
-		return nil, err
-	}
+	arts := make([]credential.Artifact, 0, len(res.Files))
 	for kind, path := range res.Files {
-		art := credential.Artifact{
+		arts = append(arts, credential.Artifact{
 			ID: res.Credential.ID + "/" + kind, CredentialID: res.Credential.ID,
 			InstanceID: res.Credential.InstanceID, Type: kind, Path: path, Mode: "0600",
 			CreatedAt: time.Now().UTC(),
-		}
-		if err := a.store.SaveArtifact(ctx, art); err != nil {
-			return nil, err
-		}
+		})
 	}
+	var peer *store.WGPeer
 	if platformName == "wg" && res.Metadata != nil {
-		if err := a.store.SaveWGPeer(ctx, store.WGPeer{Platform: "wg", Interface: res.Credential.InstanceID, Name: res.Credential.Name, PublicKey: res.Metadata["publicKey"], AllowedIP: res.Metadata["allowedIp"], Status: "active", CreatedAt: res.Credential.CreatedAt}); err != nil {
-			return nil, err
-		}
+		peer = &store.WGPeer{Platform: "wg", Interface: res.Credential.InstanceID, Name: res.Credential.Name, PublicKey: res.Metadata["publicKey"], AllowedIP: res.Metadata["allowedIp"], Status: "active", CreatedAt: res.Credential.CreatedAt}
+	}
+	if err := a.store.SaveIssueBundle(ctx, res.Credential, arts, peer); err != nil {
+		return nil, err
 	}
 	a.log("cert.issue", audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
 	return res, nil
@@ -238,28 +235,19 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 		a.log("cert.revoke", audit.OutcomeFailure, platformName, ref.Name, map[string]string{"error": err.Error()})
 		return err
 	}
-	if creds, err := d.List(ctx); err == nil {
-		for i := range creds {
-			if creds[i].Name == ref.Name {
-				creds[i].Status = credential.StatusRevoked
-				_ = a.store.SaveCredential(ctx, creds[i])
-			}
-		}
+	instance := "pki"
+	if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
+		instance = cfg.Instances[0].ID
 	}
+	now := time.Now().UTC()
+	var peer *store.WGPeer
 	if platformName == "wg" {
-		instance := "wg0"
-		if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil && len(cfg.Instances) > 0 {
-			instance = cfg.Instances[0].ID
-		}
-		if err := a.store.RevokeWGPeer(ctx, "wg", instance, ref.Name, time.Now().UTC()); err != nil {
-			return err
-		}
-		if cred, err := a.store.GetCredential(ctx, credential.NewID("wg", instance, ref.Name)); err == nil {
-			cred.Status = credential.StatusRevoked
-			cred.UpdatedAt = time.Now().UTC()
-			_ = a.store.SaveCredential(ctx, *cred)
-		}
+		peer = &store.WGPeer{Platform: "wg", Interface: instance, Name: ref.Name, Status: "revoked", RevokedAt: now}
 	}
+	if err := a.store.MarkRevoked(ctx, credential.NewID(platformName, instance, ref.Name), now, peer); err != nil {
+		return err
+	}
+	_ = a.syncCRL(ctx, platformName)
 	a.log("cert.revoke", audit.OutcomeSuccess, platformName, ref.Name, nil)
 	return nil
 }

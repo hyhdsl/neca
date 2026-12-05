@@ -6,5 +6,5 @@
 
 ---
 
-- 版本：v3.0.0-preview.1
+- 版本：v3.0.0
 - [项目仓库](https://github.com/hyhdsl/neca)

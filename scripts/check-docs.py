@@ -57,6 +57,9 @@ REQUIRED_ARCHIVE = [
     "en/README.md",
     "en/_sidebar.md",
     "en/index.html",
+    "zh-TW/README.md",
+    "zh-TW/_sidebar.md",
+    "zh-TW/index.html",
 ]
 
 

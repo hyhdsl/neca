@@ -165,6 +165,8 @@ neca <platform> <command> [flags]
 
 通用开关：`--config-dir`、`--lang`、`--json`。
 
+- `--lang` 与配置 `language` 直接使用 `internal/i18n/locales/<name>.json` 的文件名（不含 `.json`）；当前为 `en-US`、`zh-CN`、`zh-TW`，不识别 `zh`/`en` 等别名。
+
 ### 3.0 平台边界
 
 - 平台只来自命令路径：`neca ss|op|wg ...`；不存在 `--platform`。
@@ -266,7 +268,7 @@ neca backup verify --file /secure/neca-backup.tar.gz
 - 不保存真实远端 IP；OpenVPN 快照只保留 CN、虚拟 IP、流量与连接时间。
 - 审计写入失败不会回滚操作；请监控审计文件权限与磁盘。
 - 文件锁在 Unix 生效，Windows 为空实现。
-- CLI 已支持 `--lang`/配置语言；后端错误信息目前仍以中文为主。
+- CLI 已支持 `--lang`/配置语言（精确文件名）；后端错误正在语义化，部分底层技术错误仍可能保留原始文本。
 - `crls` 以 issuer 为主键；共享同一 CA 的多个平台会覆盖同一条 CRL 元数据。
 
 ## 5. 验收建议

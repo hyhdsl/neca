@@ -52,23 +52,16 @@ func init() {
 	current = defaultLanguage
 }
 
-// NormalizeLanguage 把常见写法归一为 zh-CN / zh-TW / en-US。
+// NormalizeLanguage 按 locales/ 文件名精确匹配语言，不做别名或大小写归一。
 func NormalizeLanguage(raw string) (string, error) {
-	raw = strings.TrimSpace(strings.ToLower(raw))
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return defaultLanguage, nil
 	}
-	raw = strings.ReplaceAll(raw, "_", "-")
-	switch {
-	case raw == "zh-tw" || strings.HasPrefix(raw, "zh-hant"):
-		return "zh-TW", nil
-	case raw == "zh" || strings.HasPrefix(raw, "zh-"):
-		return "zh-CN", nil
-	case raw == "en" || strings.HasPrefix(raw, "en-"):
-		return "en-US", nil
-	default:
-		return "", fmt.Errorf("unsupported language: %s", raw)
+	if _, ok := catalogs[raw]; ok {
+		return raw, nil
 	}
+	return "", fmt.Errorf("unsupported language: %s", raw)
 }
 
 // Resolve 按 --lang > NECA_LANG > LC_ALL/LANG > zh-CN 选择语言。

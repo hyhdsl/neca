@@ -4,7 +4,7 @@
   "cli3.platforms": "Configured platforms: %s",
   "cli3.config_dir_missing": "--config-dir requires a directory",
   "cli3.lang_missing": "--lang requires a value",
-  "cli3.error.language": "Unsupported language: %s (use zh-CN / zh-TW / en-US)",
+  "cli3.error.language": "Unsupported language: %s (available: %s)",
   "cli3.platform_missing": "Platform %s is not configured",
   "cli3.need_subcommand": "%s needs a subcommand; one-shot usage: neca %s <command>",
   "cli3.unknown_command": "Unknown command %s",

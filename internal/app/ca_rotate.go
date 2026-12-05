@@ -121,15 +121,10 @@ func (a *App) CARotationStatus(ctx context.Context, platformName string) ([]stor
 	return a.store.ListCAGenerations(ctx, platformName)
 }
 
-// IssueCARotation 使用指定代 CA 签发；不改变平台配置。
-func (a *App) IssueCARotation(ctx context.Context, platformName string, generation int, req platform.IssueRequest) (*platform.IssueResult, error) {
-	gen, err := a.store.GetCAGeneration(ctx, platformName, generation)
-	if err != nil {
-		return nil, fmt.Errorf("app.ca_rotate: generation %d: %w", generation, err)
-	}
-	cfg := a.set.Platforms[config.Platform(platformName)]
+func (a *App) driverForCA(gen *store.CAGeneration) (platform.Driver, error) {
+	cfg := a.set.Platforms[config.Platform(gen.Platform)]
 	if cfg == nil {
-		return nil, fmt.Errorf("app.ca_rotate: 平台 %s 未配置", platformName)
+		return nil, fmt.Errorf("app.ca_rotate: 平台 %s 未配置", gen.Platform)
 	}
 	copyCfg := *cfg
 	copyCfg.Paths = make(map[string]string, len(cfg.Paths))
@@ -145,30 +140,32 @@ func (a *App) IssueCARotation(ctx context.Context, platformName string, generati
 	if gen.CRLFile != "" {
 		copyCfg.Paths["crlFile"] = gen.CRLFile
 	}
-	drv, err := buildDriver(&copyCfg)
+	return buildDriver(&copyCfg)
+}
+
+func (a *App) driverForGeneration(ctx context.Context, platformName, fingerprint string) (platform.Driver, *store.CAGeneration, error) {
+	gen, err := a.store.FindCAGenerationByFingerprint(ctx, platformName, fingerprint)
+	if err != nil {
+		return nil, nil, fmt.Errorf("app.ca_rotate: 找不到 CA 代 %s: %w", fingerprint, err)
+	}
+	drv, err := a.driverForCA(gen)
+	if err != nil {
+		return nil, nil, err
+	}
+	return drv, gen, nil
+}
+
+// IssueCARotation 使用指定代 CA 签发；不改变平台配置。
+func (a *App) IssueCARotation(ctx context.Context, platformName string, generation int, req platform.IssueRequest) (*platform.IssueResult, error) {
+	gen, err := a.store.GetCAGeneration(ctx, platformName, generation)
+	if err != nil {
+		return nil, fmt.Errorf("app.ca_rotate: generation %d: %w", generation, err)
+	}
+	drv, err := a.driverForCA(gen)
 	if err != nil {
 		return nil, err
 	}
-	original, had := a.drivers[platformName]
-	a.drivers[platformName] = drv
-	defer func() {
-		if had {
-			a.drivers[platformName] = original
-		} else {
-			delete(a.drivers, platformName)
-		}
-	}()
-	res, err := a.Issue(ctx, platformName, req)
-	if err != nil {
-		return nil, err
-	}
-	res.Credential.CAFingerprint = gen.Fingerprint
-	if err := a.store.SaveCredential(ctx, res.Credential); err != nil {
-		return nil, err
-	}
-	a.log("ca.rotate.issue", audit.OutcomeSuccess, platformName, res.Credential.Name,
-		map[string]string{"generation": fmt.Sprint(generation), "ca": gen.Fingerprint})
-	return res, nil
+	return a.issueWithDriver(ctx, platformName, drv, req, gen.Fingerprint, "ca.rotate.issue")
 }
 
 // GenerateCARotationCRL 为指定代 CA 生成 CRL；不部署、不覆盖旧 CRL。

@@ -196,7 +196,7 @@ func (a *App) List(ctx context.Context, platformName string) ([]credential.Crede
 			seen[c.Name] = true
 		}
 		for _, c := range stored {
-			if c.Profile == "imported" && !seen[c.Name] {
+			if (c.Profile == "imported" || c.CAFingerprint != "") && !seen[c.Name] {
 				creds = append(creds, c)
 			}
 		}
@@ -258,11 +258,16 @@ func (a *App) Issue(ctx context.Context, platformName string, req platform.Issue
 	if !ok {
 		return nil, fmt.Errorf("app: 平台 %s 未配置", platformName)
 	}
+	return a.issueWithDriver(ctx, platformName, d, req, "", "cert.issue")
+}
+
+func (a *App) issueWithDriver(ctx context.Context, platformName string, d platform.Driver, req platform.IssueRequest, caFingerprint, event string) (*platform.IssueResult, error) {
 	res, err := d.Issue(ctx, req)
 	if err != nil {
-		a.log("cert.issue", audit.OutcomeFailure, platformName, req.Name, map[string]string{"error": err.Error()})
+		a.log(event, audit.OutcomeFailure, platformName, req.Name, map[string]string{"error": err.Error()})
 		return nil, err
 	}
+	res.Credential.CAFingerprint = caFingerprint
 	res.Credential.CreatedAt = time.Now().UTC()
 	arts := make([]credential.Artifact, 0, len(res.Files))
 	for kind, path := range res.Files {
@@ -279,7 +284,7 @@ func (a *App) Issue(ctx context.Context, platformName string, req platform.Issue
 	if err := a.store.SaveIssueBundle(ctx, res.Credential, arts, peer); err != nil {
 		return nil, err
 	}
-	a.log("cert.issue", audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
+	a.log(event, audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
 	return res, nil
 }
 
@@ -289,11 +294,22 @@ func (a *App) Renew(ctx context.Context, platformName, name string, req platform
 	if name == "" {
 		return nil, fmt.Errorf("app.renew: name 为空")
 	}
-	if c, err := a.store.FindCredentialByName(ctx, platformName, name); err == nil && c.Profile == "imported" {
+	old, oldErr := a.store.FindCredentialByName(ctx, platformName, name)
+	if oldErr == nil && old.Profile == "imported" {
 		return nil, fmt.Errorf("app.renew: 导入凭据 %s 不能续期", name)
 	}
 	req.Name = name + "-" + time.Now().UTC().Format("20060102-150405")
-	res, err := a.Issue(ctx, platformName, req)
+	var res *platform.IssueResult
+	var err error
+	if oldErr == nil && old.CAFingerprint != "" {
+		gen, gerr := a.store.FindCAGenerationByFingerprint(ctx, platformName, old.CAFingerprint)
+		if gerr != nil {
+			return nil, fmt.Errorf("app.renew: 旧证书 CA 代不存在: %w", gerr)
+		}
+		res, err = a.IssueCARotation(ctx, platformName, gen.Generation, req)
+	} else {
+		res, err = a.Issue(ctx, platformName, req)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -309,9 +325,30 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 	if !ok {
 		return fmt.Errorf("app: 平台 %s 未配置", platformName)
 	}
-	if c, err := a.store.FindCredentialByName(ctx, platformName, ref.Name); err == nil && c.Profile == "imported" {
+	c, err := a.store.FindCredentialByName(ctx, platformName, ref.Name)
+	if err == nil && c.Profile == "imported" {
 		return fmt.Errorf("app: 导入凭据 %s 不能通过 neca 吊销", ref.Name)
 	}
+	if err == nil && c.CAFingerprint != "" {
+		drv, gen, derr := a.driverForGeneration(ctx, platformName, c.CAFingerprint)
+		if derr != nil {
+			return derr
+		}
+		if rerr := a.revokeWithDriver(ctx, platformName, drv, ref, reason); rerr != nil {
+			return rerr
+		}
+		a.log("ca.rotate.revoke", audit.OutcomeSuccess, platformName, ref.Name,
+			map[string]string{"generation": fmt.Sprint(gen.Generation), "ca": gen.Fingerprint})
+		return nil
+	}
+	if err := a.revokeWithDriver(ctx, platformName, d, ref, reason); err != nil {
+		return err
+	}
+	_ = a.syncCRL(ctx, platformName)
+	return nil
+}
+
+func (a *App) revokeWithDriver(ctx context.Context, platformName string, d platform.Driver, ref platform.CredentialRef, reason string) error {
 	if err := d.Revoke(ctx, ref, reason); err != nil {
 		a.log("cert.revoke", audit.OutcomeFailure, platformName, ref.Name, map[string]string{"error": err.Error()})
 		return err
@@ -328,7 +365,6 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 	if err := a.store.MarkRevoked(ctx, credential.NewID(platformName, instance, ref.Name), now, peer); err != nil {
 		return err
 	}
-	_ = a.syncCRL(ctx, platformName)
 	a.log("cert.revoke", audit.OutcomeSuccess, platformName, ref.Name, nil)
 	return nil
 }

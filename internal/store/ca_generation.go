@@ -77,6 +77,12 @@ func (s *Store) ListCAGenerations(ctx context.Context, platform string) ([]CAGen
 	return out, rows.Err()
 }
 
+// FindCAGenerationByFingerprint 按 CA 指纹查找代。
+func (s *Store) FindCAGenerationByFingerprint(ctx context.Context, platform, fingerprint string) (*CAGeneration, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+caGenerationColumns+` FROM ca_generations WHERE platform=? AND fingerprint=?`, platform, fingerprint)
+	return scanCAGeneration(row)
+}
+
 // NextCAGeneration 返回下一个可用的代数。
 func (s *Store) NextCAGeneration(ctx context.Context, platform string) (int, error) {
 	var max sql.NullInt64

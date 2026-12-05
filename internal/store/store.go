@@ -31,6 +31,12 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("store.open: %w", err)
 	}
 	db.SetMaxOpenConns(1)
+	lock, err := lockfile.Acquire(path + ".migrate.lock")
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store.migrate_lock: %w", err)
+	}
+	defer lock.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for _, pragma := range []string{"PRAGMA busy_timeout=30000", "PRAGMA journal_mode=WAL", "PRAGMA foreign_keys=ON"} {
@@ -43,12 +49,6 @@ func Open(path string) (*Store, error) {
 		_ = os.Chmod(path, 0o600)
 	}
 	s := &Store{db: db}
-	lock, err := lockfile.Acquire(path + ".migrate.lock")
-	if err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("store.migrate_lock: %w", err)
-	}
-	defer lock.Close()
 	if err := s.migrate(ctx); err != nil {
 		_ = db.Close()
 		return nil, err

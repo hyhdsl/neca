@@ -42,7 +42,7 @@ func LoadDir(dir string) (map[Platform]*Config, error) {
 	result := make(map[Platform]*Config)
 	for _, p := range []Platform{PlatformSS, PlatformOP, PlatformWG} {
 		path := filepath.Join(dir, string(p)+".json")
-		cfg, err := LoadFile(path)
+		cfg, err := LoadFileSecure(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

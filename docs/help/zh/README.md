@@ -1,6 +1,8 @@
 # 🏠 neca 帮助中心
 
-> 适用于 **neca v2.2.1**。**Neko's Efficient Certificate Administrator（neca）** 是 strongSwan IKEv2 用户证书管理工具，不是 VPN 服务端本身；它负责签发、吊销、重签证书，生成客户端包，并维护 CRL。
+> **v3 预览**：v2 已 EOL。v3 CLI 文档见 [v3 CLI（预览）](v3-cli.md)；本页其余内容仍为 v2.2.1 历史文档，不代表 v3 行为。
+>
+> **Neko's Efficient Certificate Administrator（neca）** 是面向已部署 VPN 的凭据管理工具；v3 负责 CA 采用、证书/peer 签发与吊销、CRL 与审计。
 
 > **AI 披露**：本项目代码编写、调试、测试、CI/构建/部署脚本、文档与帮助站内容由 AI 完成；人类维护者负责需求、审查、功能验收与生产操作。完整说明见 [AI-DISCLOSURE.md](https://github.com/hyhdsl/neca/blob/main/AI-DISCLOSURE.md)。AI 输出可能有误，请自行审查并在生产前验证。
 

@@ -15,33 +15,53 @@ import (
 	"golang.org/x/term"
 
 	"github.com/hyhdsl/neca/internal/app"
+	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/version"
 )
 
 // Run 是 v3 CLI 入口。
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) == 1 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
-		writeHelp(stdout)
-		return 0
-	}
-	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
-		fmt.Fprintln(stdout, version.Get().StringFor("neca"))
-		return 0
-	}
-	configDir := ""
+	configDir, langFlag := "", ""
 	rest := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--config-dir" {
 			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, "[ERR]  --config-dir 缺少目录")
+				fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.config_dir_missing"))
 				return 2
 			}
 			configDir = args[i+1]
 			i++
 			continue
 		}
+		if args[i] == "--lang" {
+			if i+1 >= len(args) {
+				fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.lang_missing"))
+				return 2
+			}
+			langFlag = args[i+1]
+			i++
+			continue
+		}
 		rest = append(rest, args[i])
+	}
+	if langFlag != "" {
+		lang, err := i18n.Resolve(langFlag)
+		if err != nil {
+			fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.error.language", langFlag))
+			return 2
+		}
+		_ = i18n.SetLanguage(lang)
+	} else if lang, err := i18n.ResolveWithConfig("", ""); err == nil {
+		_ = i18n.SetLanguage(lang)
+	}
+	if len(rest) == 1 && (rest[0] == "help" || rest[0] == "-h" || rest[0] == "--help") {
+		writeHelp(stdout)
+		return 0
+	}
+	if len(rest) == 1 && (rest[0] == "--version" || rest[0] == "version") {
+		fmt.Fprintln(stdout, version.Get().StringFor("neca"))
+		return 0
 	}
 	a, err := app.Open(configDir)
 	if err != nil {
@@ -49,23 +69,28 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 3
 	}
 	defer func() { _ = a.Close() }()
+	if langFlag == "" {
+		if lang, err := i18n.ResolveWithConfig("", a.Language()); err == nil {
+			_ = i18n.SetLanguage(lang)
+		}
+	}
 
 	if len(rest) == 0 {
-		fmt.Fprintln(stdout, "neca v3 —— 平台上下文")
-		fmt.Fprintln(stdout, "用法: neca <platform> [command]")
-		fmt.Fprintf(stdout, "已配置平台: %s\n", strings.Join(a.Platforms(), ", "))
+		fmt.Fprintln(stdout, i18n.T("cli3.banner"))
+		fmt.Fprintln(stdout, i18n.T("cli3.usage"))
+		fmt.Fprintf(stdout, "%s\n", i18n.T("cli3.platforms", strings.Join(a.Platforms(), ", ")))
 		return 0
 	}
 	platformName := rest[0]
 	if _, ok := a.Driver(platformName); !ok {
-		fmt.Fprintf(stderr, "[ERR]  平台 %s 未配置\n", platformName)
+		fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.platform_missing", platformName))
 		return 2
 	}
 	if len(rest) == 1 {
 		if f, ok := stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 			return interactive(a, platformName, stdin, stdout, stderr)
 		}
-		fmt.Fprintf(stderr, "[ERR]  %s 需要子命令；一次性用法: neca %s <command>\n", platformName, platformName)
+		fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.need_subcommand", platformName, platformName))
 		return 2
 	}
 	return dispatch(a, platformName, rest[1:], stdout, stderr)
@@ -122,7 +147,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		return 0
 	case "show":
 		if len(pos) < 2 {
-			return usage(stderr, "show <name>")
+			return usage(stderr, i18n.T("cli3.usage.show"))
 		}
 		c, err := a.Show(ctx, platformName, pos[1])
 		if err != nil {
@@ -135,7 +160,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		return 0
 	case "issue":
 		if len(pos) < 2 {
-			return usage(stderr, "issue <name> [--profile client] [--server] [--days N]")
+			return usage(stderr, i18n.T("cli3.usage.issue"))
 		}
 		res, err := a.Issue(ctx, platformName, platform.IssueRequest{Name: pos[1], Profile: opt.profile, Days: opt.days, Server: opt.server})
 		if err != nil {
@@ -151,7 +176,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		return 0
 	case "revoke":
 		if len(pos) < 2 {
-			return usage(stderr, "revoke <name> [--reason R]")
+			return usage(stderr, i18n.T("cli3.usage.revoke"))
 		}
 		if err := a.Revoke(ctx, platformName, platform.CredentialRef{Name: pos[1]}, opt.reason); err != nil {
 			return fail(stderr, err)
@@ -163,7 +188,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		return 0
 	case "ca":
 		if len(pos) < 2 {
-			return usage(stderr, "ca adopt|status|backup [--dir D]")
+			return usage(stderr, i18n.T("cli3.usage.ca"))
 		}
 		switch pos[1] {
 		case "adopt":
@@ -201,11 +226,11 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 			fmt.Fprintf(stdout, "BACKUP\t%s\n", path)
 			return 0
 		default:
-			return usage(stderr, "ca adopt|status|backup [--dir D]")
+			return usage(stderr, i18n.T("cli3.usage.ca"))
 		}
 	case "renew":
 		if len(pos) < 2 {
-			return usage(stderr, "renew <name> [--profile client] [--server]")
+			return usage(stderr, i18n.T("cli3.usage.renew"))
 		}
 		res, err := a.Renew(ctx, platformName, pos[1], platform.IssueRequest{Profile: opt.profile, Days: opt.days, Server: opt.server})
 		if err != nil {
@@ -309,7 +334,7 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		fmt.Fprintln(stdout, "RELOADED")
 		return 0
 	default:
-		fmt.Fprintf(stderr, "[ERR]  未知命令 %s\n", pos[0])
+		fmt.Fprintf(stderr, "[ERR]  %s\n", i18n.T("cli3.unknown_command", pos[0]))
 		return 2
 	}
 }
@@ -337,29 +362,29 @@ func parse(args []string) ([]string, options, error) {
 			opt.sync = true
 		case "--dir":
 			if i+1 >= len(args) {
-				return nil, opt, fmt.Errorf("--dir 缺少值")
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.dir_missing"))
 			}
 			opt.dir = args[i+1]
 			i++
 		case "--profile":
 			if i+1 >= len(args) {
-				return nil, opt, fmt.Errorf("--profile 缺少值")
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.profile_missing"))
 			}
 			opt.profile = args[i+1]
 			i++
 		case "--days":
 			if i+1 >= len(args) {
-				return nil, opt, fmt.Errorf("--days 缺少值")
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.days_missing"))
 			}
 			days, err := strconv.Atoi(args[i+1])
 			if err != nil {
-				return nil, opt, fmt.Errorf("--days 必须是整数")
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.days_invalid"))
 			}
 			opt.days = days
 			i++
 		case "--reason":
 			if i+1 >= len(args) {
-				return nil, opt, fmt.Errorf("--reason 缺少值")
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.reason_missing"))
 			}
 			opt.reason = args[i+1]
 			i++
@@ -368,7 +393,7 @@ func parse(args []string) ([]string, options, error) {
 		}
 	}
 	if len(pos) == 0 {
-		return nil, opt, fmt.Errorf("缺少命令")
+		return nil, opt, fmt.Errorf("%s", i18n.T("cli3.missing_command"))
 	}
 	return pos, opt, nil
 }
@@ -384,10 +409,10 @@ func fail(stderr io.Writer, err error) int {
 }
 
 func usage(stderr io.Writer, text string) int {
-	fmt.Fprintf(stderr, "[ERR]  用法: %s\n", text)
+	fmt.Fprintf(stderr, "[ERR]  %s\n", text)
 	return 2
 }
 
 func writeHelp(w io.Writer) {
-	fmt.Fprintln(w, "命令: list/show/issue/revoke/renew/ca adopt|status|backup/status/reload/clients/connections/pools/crls/help/exit")
+	fmt.Fprintln(w, i18n.T("cli3.help"))
 }

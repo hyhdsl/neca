@@ -2,6 +2,7 @@
 - [English](/en/ ':ignore :target=_self')
 - [🏠 帮助中心](README.md)
 - [🚀 快速开始](quickstart.md)
+- [🧭 从零部署（按平台）](deploy.md)
 - [📦 安装](install.md)
 - [⚙️ 配置](config.md)
 - [🔑 凭据管理](credentials.md)

@@ -22,7 +22,7 @@
       "id": "wg0",
       "service": "wireguard",
       "reload": {
-        "argv": ["wg", "syncconf", "wg0", "/etc/wireguard/wg0.conf"],
+        "argv": ["/usr/local/sbin/neca-wg-reload"],
         "host": true,
         "timeout": "30s"
       }
@@ -33,7 +33,7 @@
     "timeout": "60s",
     "actions": {
       "reload": {
-        "argv": ["wg", "syncconf", "wg0", "/etc/wireguard/wg0.conf"],
+        "argv": ["/usr/local/sbin/neca-wg-reload"],
         "host": true,
         "timeout": "30s"
       }

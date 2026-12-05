@@ -8,16 +8,21 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/term"
 
 	"github.com/hyhdsl/neca/internal/app"
 	"github.com/hyhdsl/neca/internal/ca"
+	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/i18n"
+	"github.com/hyhdsl/neca/internal/logconvert"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/version"
 )
@@ -76,6 +81,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if err := validateFlags(vpos, vopt); err != nil {
 			return usage(stderr, err.Error(), vopt.json)
 		}
+	}
+	if len(rest) > 0 && rest[0] == "logs" {
+		return dispatchLogs(rest[1:], configDir, stdin, stdout, stderr)
 	}
 	var a *app.App
 	var err error
@@ -138,6 +146,12 @@ func validateFlags(rest []string, opt options) error {
 		return nil
 	}
 	switch rest[0] {
+	case "logs":
+		add("file", "level", "since", "color")
+		if len(rest) < 2 || rest[1] != "convert" {
+			add("follow", "from-start")
+		}
+		delete(allowed, "json")
 	case "backup":
 		if len(rest) < 2 {
 			break
@@ -205,6 +219,94 @@ func validateFlags(rest []string, opt options) error {
 		}
 	}
 	return nil
+}
+
+func dispatchLogs(args []string, configDir string, stdin io.Reader, stdout, stderr io.Writer) int {
+	pos, opt, err := parse(append([]string{"logs"}, args...))
+	if err != nil {
+		return usage(stderr, err.Error(), false)
+	}
+	convert := len(pos) > 1 && pos[1] == "convert"
+	if len(pos) > 1 && !convert {
+		return usage(stderr, i18n.T("cli3.usage.logs"), false)
+	}
+	usageText := i18n.T("cli3.usage.logs")
+	if convert {
+		usageText = i18n.T("cli3.usage.logs_convert")
+	}
+	if len(pos) > 2 {
+		return usage(stderr, usageText, false)
+	}
+	file := opt.file
+	if file == "" {
+		global, err := config.LoadGlobalSecure(filepath.Join(config.ResolveDir(configDir), "neca.json"))
+		if err != nil {
+			return fail(stderr, err, false)
+		}
+		file = global.Audit.File
+	}
+	if file == "" {
+		return fail(stderr, i18n.NewError("cli.logs_no_audit_file"), false)
+	}
+	level, err := logconvert.ParseLevel(opt.level)
+	if err != nil {
+		return usage(stderr, i18n.T("cli3.logs.level_invalid"), false)
+	}
+	var since time.Time
+	if opt.since != "" {
+		since, err = time.Parse(time.RFC3339Nano, opt.since)
+		if err != nil {
+			return usage(stderr, i18n.T("cli3.logs.since_invalid"), false)
+		}
+	}
+	color, err := logColor(opt.color, stdout)
+	if err != nil {
+		return usage(stderr, i18n.T("cli3.logs.color_invalid"), false)
+	}
+	opts := logconvert.Options{MinLevel: level, Since: since, Color: color, FromStart: opt.fromStart}
+	if convert {
+		var reader io.Reader
+		if file == "-" {
+			reader = stdin
+		} else {
+			f, err := os.Open(file)
+			if err != nil {
+				return fail(stderr, i18n.WrapError("cli.logs_open_failed", []any{file}, err), false)
+			}
+			defer f.Close()
+			reader = f
+		}
+		if _, err := logconvert.Render(reader, stdout, stderr, opts); err != nil {
+			return fail(stderr, err, false)
+		}
+		return 0
+	}
+	if file == "-" {
+		return usage(stderr, usageText, false)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := logconvert.Follow(ctx, file, stdout, stderr, opts); err != nil {
+		return fail(stderr, i18n.WrapError("cli.logs_follow_failed", nil, err), false)
+	}
+	return 0
+}
+
+func logColor(mode string, stdout io.Writer) (bool, error) {
+	switch mode {
+	case "", "auto":
+		if os.Getenv("NO_COLOR") != "" {
+			return false, nil
+		}
+		f, ok := stdout.(*os.File)
+		return ok && term.IsTerminal(int(f.Fd())), nil
+	case "always":
+		return true, nil
+	case "never":
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid color: %s", mode)
+	}
 }
 
 func dispatchPlatformCARestore(a *app.App, platformName string, args []string, stdout, stderr io.Writer) int {
@@ -692,6 +794,11 @@ type options struct {
 	newDir       string
 	generation   int
 	caGeneration int
+	follow       bool
+	fromStart    bool
+	level        string
+	since        string
+	color        string
 	seen         map[string]bool
 }
 
@@ -739,6 +846,28 @@ func parse(args []string) ([]string, options, error) {
 				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--generation")
 			}
 			opt.generation = g
+			i++
+		case "--follow":
+			opt.follow = true
+		case "--from-start":
+			opt.fromStart = true
+		case "--level":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--level")
+			}
+			opt.level = args[i+1]
+			i++
+		case "--since":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--since")
+			}
+			opt.since = args[i+1]
+			i++
+		case "--color":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--color")
+			}
+			opt.color = args[i+1]
 			i++
 		case "--ca-generation":
 			if i+1 >= len(args) {

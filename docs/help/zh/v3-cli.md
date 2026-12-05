@@ -162,6 +162,8 @@ neca <platform> <command> [flags]
 | `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
 | `backup restore --file FILE --out DIR` | 安全展开到 DIR（不覆盖现有文件） |
 | `backup restore --file FILE --in-place --yes` | 原地恢复（先做恢复前快照） |
+| `logs` | 持续输出人类可读审计日志 |
+| `logs convert` | 一次性转换审计 JSONL |
 
 通用开关：`--config-dir`、`--lang`、`--json`。
 
@@ -270,6 +272,26 @@ neca backup verify --file /secure/neca-backup.tar.gz
 - **in-place restore**：`--in-place --yes`，先关闭审计/SQLite、做恢复前快照，再原子替换；配置损坏时也可通过恢复入口执行；
 - `--dry-run` 只打印目标路径；in-place 恢复不会自动重启 VPN 服务。
 - 恢复功能自 v3-dev 起提供，尚未进入已发布稳定版。
+
+### 3.6 审计日志阅读
+
+审计文件本身是 JSONL；`logs` 只读转换，不修改审计文件。
+
+~~~bash
+neca logs                          # 默认跟随 audit.file，从文件末尾开始
+neca logs --from-start             # 先输出已有内容，再持续跟随
+neca logs --level WARN             # 只看 WARN/ERROR
+neca logs --since 2026-12-01T00:00:00Z
+neca logs convert --file audit.jsonl
+cat audit.jsonl | neca logs convert --file -
+~~~
+
+- 默认读取配置中的 `audit.file`；`--file` 可覆盖；`logs convert --file -` 从 stdin 读取。
+- `logs` 默认持续跟随，支持轮转/截断检测；`convert` 一次性读取。
+- 级别由 `outcome` 派生：`success -> [INFO]`、`denied -> [WARN]`、`failure -> [ERROR]`、缺失 -> `[WARN]`。
+- `--color auto|always|never`，默认自动判断 TTY；`NO_COLOR` 生效。
+- 非法 JSONL 行跳过并写入 stderr；不会中断转换。
+- CLI 错误仍使用 `[ERR]`，不改为 `[ERROR]`；`[ERROR]` 仅用于审计日志展示。
 
 ## 4. 安全与限制
 

@@ -19,7 +19,7 @@
   "cli3.reason_missing": "--reason 缺少值",
   "cli3.dir_missing": "--dir 缺少值",
   "cli3.missing_command": "缺少指令",
-  "cli3.help": "指令: ca create|verify；<platform> list/show/issue/revoke/renew/import/ca adopt|status|backup|restore|rotate/status/reload/clients/connections/pools/crls；backup/help/exit",
+  "cli3.help": "指令: ca create|verify；<platform> list/show/issue/revoke/renew/import/ca adopt|status|backup|restore|rotate/status/reload/clients/connections/pools/crls；backup/logs/help/exit",
   "cli3.usage.backup": "用法: backup create --out FILE | backup verify --file FILE | backup restore --file FILE --out DIR | --in-place --yes",
   "cli3.out_missing": "--out 缺少值",
   "cli3.file_missing": "--file 缺少值",
@@ -121,5 +121,13 @@
   "error.app.revoke_failed": "吊銷失敗",
   "error.app.reload_failed": "重新載入失敗",
   "error.app.status_failed": "讀取狀態失敗",
-  "error.unknown": "未知錯誤"
+  "error.unknown": "未知錯誤",
+  "cli3.usage.logs": "用法: logs [--file FILE] [--from-start] [--level INFO|WARN|ERROR] [--since RFC3339] [--color auto|always|never]",
+  "cli3.usage.logs_convert": "用法: logs convert [--file FILE|-] [--level INFO|WARN|ERROR] [--since RFC3339] [--color auto|always|never]",
+  "cli3.logs.level_invalid": "--level 必須是 INFO/WARN/ERROR",
+  "cli3.logs.since_invalid": "--since 必須是 RFC3339",
+  "cli3.logs.color_invalid": "--color 必須是 auto/always/never",
+  "error.cli.logs_no_audit_file": "未設定 audit.file；請指定 --file",
+  "error.cli.logs_open_failed": "審計檔案 %s 開啟失敗",
+  "error.cli.logs_follow_failed": "讀取審計日誌失敗"
 }

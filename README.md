@@ -30,7 +30,7 @@
 
 - **平台上下文 CLI**：`neca <platform> <cmd>`，TTY 下可进入 `neca/ss>` 交互 shell。
 - **配置发现**：`--config-dir` > `NECA_CONFIG_DIR` > `/etc/neca`；平台配置为 `ss.json` / `op.json` / `wg.json`。
-- **CA**：`ca adopt` 校验既有 CA（证书/私钥/索引/序列/CRL 配置），`ca status` 查看，`ca backup` 生成带 sha256 manifest 的备份；**不创建/轮换/恢复 CA**。
+- **CA**：`ca adopt` 校验既有 CA，`ca status` 查看，`ca backup` 备份；v3-dev 新增 `ca create/verify`（离线、不自动 adopt）；**不轮换/恢复 CA**。
 - **strongSwan**：list/status、客户端与服务端证书签发、吊销、CRL、部署与 reload。
 - **OpenVPN**：list/status、签发、双实例 `.ovpn`（内联 ca/cert/key/tls-crypt）、吊销、CRL、reload。
 - **WireGuard**：peer 签发/吊销/热加载、IP 池分配、客户端 `.conf`；只管理标记块，块外手工 peer 保留。
@@ -110,6 +110,9 @@ neca ss renew alice --profile client
 neca ss revoke alice --reason keyCompromise
 neca op issue bob --profile client
 neca wg issue carol
+
+neca ca create --out /srv/ca --cn "Example CA" --days 3650 --key-bits 4096 --yes
+neca ca verify --dir /srv/ca
 
 neca ss clients --sync
 neca ss connections --sync

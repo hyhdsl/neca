@@ -110,6 +110,12 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout "$ROOT/ext3.key" -out "$ROOT/e
 chmod 600 "$ROOT/ext3.key"
 $BIN --config-dir "$ROOT" ss import --cert "$ROOT/ext3.crt" --key "$ROOT/ext3.key" --name dryext --dry-run
 if $BIN --config-dir "$ROOT" ss revoke ext >/dev/null 2>&1; then echo "imported revoke should fail"; exit 1; fi
+echo "== ca create/verify =="
+$BIN ca create --out "$ROOT/newca" --cn "Neca New CA" --days 2 --key-bits 2048 --yes
+$BIN ca verify --dir "$ROOT/newca"
+openssl x509 -in "$ROOT/newca/ca.crt" -noout -text | grep -q "CA:TRUE"
+$BIN ca create --out "$ROOT/newca-dry" --cn "Dry CA" --days 2 --key-bits 2048 --dry-run
+test ! -d "$ROOT/newca-dry"
 echo "== ss renew =="
 OUT=$($BIN --config-dir "$ROOT" ss renew alice --profile client)
 echo "$OUT"

@@ -126,6 +126,27 @@ func OpenRestore(dir string) (*App, error) {
 	return &App{set: set, store: st, audit: audit.NewLogger(nil), drivers: map[string]platform.Driver{}}, nil
 }
 
+// OpenCA 为顶层 CA 创建/校验打开最小 App（不依赖平台配置与数据库）。
+func OpenCA(dir string) (*App, error) {
+	dir = config.ResolveDir(dir)
+	global, err := config.LoadGlobalSecure(filepath.Join(dir, "neca.json"))
+	if err != nil {
+		global = config.DefaultGlobal()
+	}
+	var sink Logger = audit.NewLogger(nil)
+	var closer io.Closer
+	if global.Audit.File != "" {
+		if fl, err := audit.OpenFile(global.Audit.File, global.Audit.MaxBytes, global.Audit.Keep); err == nil {
+			sink = fl
+			closer = fl
+		}
+	}
+	return &App{
+		set:   &config.Set{Dir: dir, Global: global, Platforms: map[config.Platform]*config.Config{}},
+		audit: sink, closer: closer, drivers: map[string]platform.Driver{},
+	}, nil
+}
+
 // Language 返回全局配置的语言。
 func (a *App) Language() string {
 	if a.set == nil || a.set.Global == nil {

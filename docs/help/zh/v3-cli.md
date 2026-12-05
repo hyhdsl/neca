@@ -153,6 +153,8 @@ neca <platform> <command> [flags]
 | `pools [--sync]` | strongSwan 地址池 |
 | `import --cert FILE --key FILE [--name NAME]` | 外部 cert/key 导入（v3-dev） |
 | `import --p12 FILE --password-file FILE [--name NAME]` | 外部 p12 导入（v3-dev） |
+| `ca create --out DIR --cn NAME --yes` | 离线创建 CA（v3-dev） |
+| `ca verify --dir DIR` | 校验 CA 目录（v3-dev） |
 | `crls` | CRL 元数据 |
 | `backup create --out FILE` | 完整备份（配置/CA/SQLite/审计） |
 | `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
@@ -172,7 +174,18 @@ neca ss ca backup --dir /secure/neca-backup
 - `ca adopt` 校验 CA 证书 `CA:TRUE`、KeyUsage、有效期与私钥文件权限；CRL 未生成时跳过。
 - `ca status` 展示 subject、fingerprint、有效期、adopted_at 与 CRL 下次更新。
 - `ca backup` 复制证书/私钥/配置/索引/序列/CRL，目录 0700、文件 0600，生成 `manifest.json`（sha256）。
-- **不提供** CA 创建、轮换、恢复；这些属于高风险能力。
+- **不提供** CA 轮换/恢复；v3-dev 已提供 `ca create`/`ca verify`（尚未进入稳定版）。
+
+#### CA 创建与校验（v3-dev）
+
+~~~bash
+neca ca create --out /srv/ca --cn "Example CA" --days 3650 --key-bits 4096 --yes
+neca ca verify --dir /srv/ca
+~~~
+
+- 离线生成，拒绝非空目录；创建后不自动 adopt；
+- key 0600、目录 0700；不写 SQLite，不联网；
+- `--dry-run` 只打印计划；`ca verify` 校验 key/cert/索引/序列/CRL 配置。
 
 ### 3.2 签发与续期
 
@@ -230,7 +243,7 @@ neca backup verify --file /secure/neca-backup.tar.gz
 
 ## 4. 安全与限制
 
-- v3.0 无 TUI/Web；v3-dev 已增加备份恢复与外部导入，尚未进入稳定版；无凭据导出/批量导入。
+- v3.0 无 TUI/Web；v3-dev 已增加备份恢复、外部导入与 CA create/verify，尚未进入稳定版；无 CA 轮换/恢复、无凭据导出/批量导入。
 - 不保存真实远端 IP；OpenVPN 快照只保留 CN、虚拟 IP、流量与连接时间。
 - 审计写入失败不会回滚操作；请监控审计文件权限与磁盘。
 - 文件锁在 Unix 生效，Windows 为空实现。

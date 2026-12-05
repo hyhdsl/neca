@@ -246,9 +246,13 @@ func (a *App) GenerateCARotationCRL(ctx context.Context, platformName string, ge
 		return "", err
 	}
 	run := runner.Runner{}
-	if _, err := run.Run(ctx, runner.Command{Argv: []string{
-		"openssl", "ca", "-config", gen.ConfigPath, "-gencrl", "-out", crlFile,
-	}}); err != nil {
+	args := []string{"openssl", "ca", "-config", gen.ConfigPath, "-gencrl", "-out", crlFile}
+	if cfg := a.set.Platforms[config.Platform(platformName)]; cfg != nil {
+		if path := cfg.Paths["caPassphraseFile"]; path != "" {
+			args = append(args, "-passin", "file:"+path)
+		}
+	}
+	if _, err := run.Run(ctx, runner.Command{Argv: args}); err != nil {
 		return "", i18n.WrapError("app.ca_rotate.crl_failed", nil, err)
 	}
 	if _, err := os.Stat(crlFile); err != nil {

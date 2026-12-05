@@ -87,6 +87,7 @@ func (d *Driver) Issue(ctx context.Context, req platform.IssueRequest) (*platfor
 	if extPath != "" {
 		signArgs = append(signArgs, "-extfile", extPath, "-extensions", "neca_client")
 	}
+	signArgs = append(signArgs, d.passinArgs()...)
 	signCmd := runner.Command{Argv: signArgs}
 	_, signErr := d.run.Run(ctx, signCmd)
 	if extPath != "" {
@@ -136,7 +137,7 @@ func (d *Driver) Revoke(ctx context.Context, ref platform.CredentialRef, reason 
 		}
 		crt = filepath.Join(clientsDir, ref.Name+".crt")
 	}
-	args := []string{"openssl", "ca", "-config", caConf, "-batch", "-revoke", crt}
+	args := append([]string{"openssl", "ca", "-config", caConf, "-batch", "-revoke", crt}, d.passinArgs()...)
 	if strings.TrimSpace(reason) != "" {
 		args = append(args, "-crl_reason", reason)
 	}
@@ -168,9 +169,9 @@ func (d *Driver) genCRL(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := d.run.Run(ctx, runner.Command{Argv: []string{
+	if _, err := d.run.Run(ctx, runner.Command{Argv: append([]string{
 		"openssl", "ca", "-config", caConf, "-gencrl", "-out", crlFile,
-	}}); err != nil {
+	}, d.passinArgs()...)}); err != nil {
 		return "", fmt.Errorf("ss.gencrl: %w", err)
 	}
 	if deployDir := d.cfg.Paths["deployCrlDir"]; deployDir != "" {
@@ -290,6 +291,13 @@ func readCert(path string) (string, time.Time, error) {
 		return "", time.Time{}, fmt.Errorf("ss.cert: %w", err)
 	}
 	return strings.ToUpper(cert.SerialNumber.Text(16)), cert.NotAfter, nil
+}
+
+func (d *Driver) passinArgs() []string {
+	if path := d.cfg.Paths["caPassphraseFile"]; path != "" {
+		return []string{"-passin", "file:" + path}
+	}
+	return nil
 }
 
 func (d *Driver) lock() (*lockfile.Lock, error) {

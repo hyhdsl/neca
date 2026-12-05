@@ -27,11 +27,12 @@ func TestPrepareCARotation(t *testing.T) {
 	}
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "neca.json"), fmt.Sprintf(`{"schemaVersion":1,"storePath":"%s"}`, jesc(filepath.Join(dir, "neca.db"))))
-	ss := fmt.Sprintf(`{"schemaVersion":1,"platform":"ss","name":"ss","layout":"swanctl","paths":{"caCert":"%s","caKey":"%s","caConf":"%s","indexFile":"%s","serialFile":"%s","crlNumFile":"%s","clientsDir":"%s"},"instances":[{"id":"ikev2","service":"strongswan"}],"profiles":{"client":{"days":1,"keyBits":2048}}}`,
+	ss := fmt.Sprintf(`{"schemaVersion":1,"platform":"ss","name":"ss","layout":"swanctl","paths":{"caCert":"%s","caKey":"%s","caConf":"%s","indexFile":"%s","serialFile":"%s","crlNumFile":"%s","clientsDir":"%s","trustBundleFile":"%s","trustCRLDir":"%s"},"instances":[{"id":"ikev2","service":"strongswan"}],"profiles":{"client":{"days":1,"keyBits":2048}}}`,
 		jesc(filepath.Join(oldDir, "ca.crt")), jesc(filepath.Join(oldDir, "ca.key")),
 		jesc(filepath.Join(oldDir, "openssl.cnf")), jesc(filepath.Join(oldDir, "index.txt")),
 		jesc(filepath.Join(oldDir, "serial")), jesc(filepath.Join(oldDir, "crlnumber")),
-		jesc(filepath.Join(dir, "clients")))
+		jesc(filepath.Join(dir, "clients")), jesc(filepath.Join(dir, "server", "ca-bundle.pem")),
+		jesc(filepath.Join(dir, "server", "crls")))
 	writeFile(t, filepath.Join(dir, "ss.json"), ss)
 	a, err := Open(dir)
 	if err != nil {
@@ -87,6 +88,34 @@ func TestPrepareCARotation(t *testing.T) {
 			t.Fatalf("trust %s missing: %v", name, err)
 		}
 	}
+	a.UseDriver(fakeDriver{})
+	deployed, err := a.DeployCATrust(ctx, "ss", true, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !deployed.Reloaded || deployed.Backup == "" {
+		t.Fatalf("deploy = %+v", deployed)
+	}
+	for _, file := range deployed.Files {
+		if _, err := os.Stat(file); err != nil {
+			t.Fatalf("deployed %s missing: %v", file, err)
+		}
+	}
+	before, err := os.ReadFile(filepath.Join(dir, "server", "ca-bundle.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.UseDriver(failingReloadDriver{fakeDriver{}})
+	if _, err := a.DeployCATrust(ctx, "ss", true, false, false); err == nil {
+		t.Fatal("expected reload failure")
+	}
+	after, err := os.ReadFile(filepath.Join(dir, "server", "ca-bundle.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("trust bundle was not rolled back")
+	}
 	retired, err := a.RetireCAGeneration(ctx, "ss", 1, true)
 	if err != nil {
 		t.Fatal(err)
@@ -98,6 +127,10 @@ func TestPrepareCARotation(t *testing.T) {
 		t.Fatal("active generation must not retire")
 	}
 }
+
+type failingReloadDriver struct{ fakeDriver }
+
+func (failingReloadDriver) Reload(context.Context) error { return fmt.Errorf("reload failed") }
 
 func TestListIncludesRotationCredential(t *testing.T) {
 	dir, _ := setup(t)

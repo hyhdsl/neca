@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -422,4 +423,209 @@ func (a *App) ExportCATrustBundle(ctx context.Context, platformName, out string)
 	a.log("ca.rotate.trust", audit.OutcomeSuccess, platformName, "",
 		map[string]string{"generations": fmt.Sprint(len(entries)), "cert_bundle": "ca-bundle.pem"})
 	return &CATrustBundle{Path: out, GeneratedAt: now, Entries: entries}, nil
+}
+
+// CATrustDeployResult 是服务端信任部署结果。
+type CATrustDeployResult struct {
+	Bundle   string   `json:"bundle"`
+	CRLDir   string   `json:"crl_dir"`
+	Backup   string   `json:"backup,omitempty"`
+	Files    []string `json:"files"`
+	Reloaded bool     `json:"reloaded"`
+	DryRun   bool     `json:"dry_run"`
+}
+
+type trustTarget struct {
+	path   string
+	data   []byte
+	backup string
+	exists bool
+}
+
+// DeployCATrust 将非 retired 代的信任包与 CRL 部署到平台配置的路径；备份、原子写、可选 reload，失败回滚。
+func (a *App) DeployCATrust(ctx context.Context, platformName string, yes, dryRun, noReload bool) (*CATrustDeployResult, error) {
+	if !yes && !dryRun {
+		return nil, i18n.NewError("app.ca_rotate.yes_required")
+	}
+	cfg := a.set.Platforms[config.Platform(platformName)]
+	if cfg == nil {
+		return nil, i18n.NewError("app.platform_not_configured", platformName)
+	}
+	bundlePath := cfg.Paths["trustBundleFile"]
+	crlDir := cfg.Paths["trustCRLDir"]
+	if bundlePath == "" || crlDir == "" {
+		return nil, i18n.NewError("app.ca_rotate.deploy_paths_required")
+	}
+	tmp, err := os.MkdirTemp("", "neca-trust-")
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.deploy_failed", nil, err)
+	}
+	defer os.RemoveAll(tmp)
+	bundle, err := a.ExportCATrustBundle(ctx, platformName, tmp)
+	if err != nil {
+		return nil, err
+	}
+	certData, err := os.ReadFile(filepath.Join(tmp, "ca-bundle.pem"))
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.deploy_failed", nil, err)
+	}
+	targets := []trustTarget{{path: bundlePath, data: certData}}
+	for _, entry := range bundle.Entries {
+		if entry.CRLFile == "" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(tmp, entry.CRLFile))
+		if err != nil {
+			return nil, i18n.WrapError("app.ca_rotate.deploy_failed", nil, err)
+		}
+		targets = append(targets, trustTarget{path: filepath.Join(crlDir, entry.CRLFile), data: data})
+	}
+	result := &CATrustDeployResult{Bundle: bundlePath, CRLDir: crlDir, DryRun: dryRun}
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			a.log("ca.rotate.deploy", audit.OutcomeFailure, platformName, "", map[string]string{"stage": "deploy"})
+		}
+	}()
+	for _, target := range targets {
+		result.Files = append(result.Files, target.path)
+	}
+	if dryRun {
+		succeeded = true
+		return result, nil
+	}
+	storePath := a.set.Global.StorePath
+	if storePath == "" {
+		storePath = config.DefaultStorePath
+	}
+	backupRoot := filepath.Join(filepath.Dir(storePath), "ca-trust-backups", time.Now().UTC().Format("20060102T150405.000000000"))
+	if err := os.MkdirAll(backupRoot, 0o700); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.deploy_backup_failed", nil, err)
+	}
+	result.Backup = backupRoot
+	for i := range targets {
+		info, err := os.Lstat(targets[i].path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, i18n.WrapError("app.ca_rotate.deploy_backup_failed", nil, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return nil, i18n.NewError("app.ca_rotate.deploy_target", targets[i].path)
+		}
+		data, err := os.ReadFile(targets[i].path)
+		if err != nil {
+			return nil, i18n.WrapError("app.ca_rotate.deploy_backup_failed", nil, err)
+		}
+		backup := filepath.Join(backupRoot, fmt.Sprintf("%02d-%s", i, filepath.Base(targets[i].path)))
+		if err := os.WriteFile(backup, data, 0o600); err != nil {
+			return nil, i18n.WrapError("app.ca_rotate.deploy_backup_failed", nil, err)
+		}
+		targets[i].backup = backup
+		targets[i].exists = true
+	}
+	if err := os.MkdirAll(crlDir, 0o755); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.deploy_write_failed", nil, err)
+	}
+	for _, target := range targets {
+		if err := writeTrustFile(target.path, target.data); err != nil {
+			_ = rollbackTrustTargets(targets)
+			return nil, i18n.WrapError("app.ca_rotate.deploy_write_failed", nil, err)
+		}
+	}
+	if err := verifyTrustTargets(targets); err != nil {
+		_ = rollbackTrustTargets(targets)
+		return nil, err
+	}
+	if !noReload {
+		if err := a.Reload(ctx, platformName); err != nil {
+			rbErr := rollbackTrustTargets(targets)
+			if rbErr != nil {
+				return nil, i18n.WrapError("app.ca_rotate.deploy_rollback_failed", nil, rbErr)
+			}
+			return nil, i18n.WrapError("app.ca_rotate.deploy_reload_failed", nil, err)
+		}
+		result.Reloaded = true
+	}
+	succeeded = true
+	a.log("ca.rotate.deploy", audit.OutcomeSuccess, platformName, "",
+		map[string]string{"files": fmt.Sprint(len(targets)), "reloaded": fmt.Sprint(result.Reloaded)})
+	return result, nil
+}
+
+func writeTrustFile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".neca-trust-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(0o644); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func rollbackTrustTargets(targets []trustTarget) error {
+	var errs []error
+	for i := len(targets) - 1; i >= 0; i-- {
+		target := targets[i]
+		if !target.exists {
+			if err := os.Remove(target.path); err != nil && !os.IsNotExist(err) {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		data, err := os.ReadFile(target.backup)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := writeTrustFile(target.path, data); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func verifyTrustTargets(targets []trustTarget) error {
+	for _, target := range targets {
+		data, err := os.ReadFile(target.path)
+		if err != nil {
+			return i18n.WrapError("app.ca_rotate.deploy_verify_failed", nil, err)
+		}
+		block, _ := pem.Decode(data)
+		if block == nil {
+			return i18n.NewError("app.ca_rotate.deploy_verify_failed")
+		}
+		switch block.Type {
+		case "CERTIFICATE":
+			if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+				return i18n.WrapError("app.ca_rotate.deploy_verify_failed", nil, err)
+			}
+		case "X509 CRL":
+			if _, err := x509.ParseRevocationList(block.Bytes); err != nil {
+				return i18n.WrapError("app.ca_rotate.deploy_verify_failed", nil, err)
+			}
+		default:
+			return i18n.NewError("app.ca_rotate.deploy_verify_failed")
+		}
+	}
+	return nil
 }

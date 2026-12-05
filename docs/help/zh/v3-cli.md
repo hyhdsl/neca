@@ -76,6 +76,7 @@
 
 - `connections/pools` 仅用于 `--sync`；不配置也能读取数据库中的历史快照。
 - `reload` 必须是可重复执行的动作；v3 不默认重启 strongSwan。
+- 轮换信任部署需额外配置 `paths.trustBundleFile`（CA bundle 目标文件）与 `paths.trustCRLDir`（每代 CRL 目标目录）；未配置时 `ca rotate deploy` 拒绝执行。
 
 ### 2.3 OpenVPN
 
@@ -106,6 +107,7 @@
 
 - 每个配置了 `remote` 的实例生成一份 `.ovpn`，文件名 `<name>-<instance>.ovpn`。
 - tls-crypt 以 `<tls-crypt>` 内联；文件权限 0600。
+- `ca rotate deploy` 对 OpenVPN 只部署 `trustBundleFile` 与 `trustCRLDir`；OpenVPN 本身通常只有一个 `crl-verify`，多代 CRL 如何加载需由部署方确认，neca 不修改 OpenVPN 配置。
 
 ### 2.4 WireGuard
 
@@ -158,7 +160,7 @@ neca <platform> <command> [flags]
 | `ca create --out DIR --cn NAME --yes` | 离线创建 CA（v3-dev） |
 | `ca verify --dir DIR` | 校验 CA 目录（v3-dev） |
 | `ss\|op ca restore --file BACKUP --out DIR` | 从备份 staged 恢复 CA（v3-dev） |
-| `ss\|op ca rotate prepare/status/activate/retire/trust/crl` | 双 CA 轮换状态机与信任包（v3-dev） |
+| `ss\|op ca rotate prepare/status/activate/retire/trust/deploy/crl` | 双 CA 轮换状态机、信任包与服务器信任部署（v3-dev） |
 | `crls` | CRL 元数据 |
 | `backup create --out FILE` | 完整备份（配置/CA/SQLite/审计） |
 | `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
@@ -212,6 +214,8 @@ neca ss ca rotate prepare --new-dir /srv/ca-new --yes
 neca ss ca rotate status
 neca ss ca rotate crl --generation 2
 neca ss ca rotate trust --out /srv/ca-trust
+neca ss ca rotate deploy --dry-run
+neca ss ca rotate deploy --yes
 neca ss ca rotate activate --generation 2 --yes
 neca ss issue alice-new --ca-generation 2
 neca ss ca rotate retire --generation 1 --yes
@@ -223,7 +227,9 @@ neca ss ca rotate retire --generation 1 --yes
 - `ss|op ca restore` 从备份提取该平台 CA 到空目录并校验，不自动 adopt；
 - `ss|op ca rotate`：prepare 登记新旧 CA，crl 按代生成；activate 将 prepared 置 active、旧 active 置 retiring；retire 将非 active 置 retired；不删除私钥，不修改平台配置。
 - `ca rotate trust --out DIR` 导出非 retired 代的 `ca-bundle.pem`、每代 `crl-<N>.pem` 与 `manifest.json`；目录 0700、文件 0600，不部署、不覆盖现有目录。
-- 激活要求新代已有 CRL；退役要求该代没有活动凭据；信任包需由运维手工部署到平台和客户端，再验证后再退役旧 CA。
+- `ca rotate deploy --yes` 将信任包部署到 `paths.trustBundleFile`、各代 CRL 部署到 `paths.trustCRLDir`；先备份现有文件，再原子替换，随后按平台 reload；reload 失败自动回滚。`--dry-run` 只打印目标；`--no-reload` 跳过 reload。
+- 部署只覆盖服务器信任文件，不切换 CA 签发配置，不推送客户端；客户端信任仍需单独更新。
+- 激活要求新代已有 CRL；退役要求该代没有活动凭据；服务端信任可由 `ca rotate deploy` 部署，客户端信任仍需单独更新；验证后再退役旧 CA。
 - 轮换仍为 experimental：激活/退役是显式状态操作，不自动切换平台配置；默认签发仍使用平台配置 CA，使用 `--ca-generation N` 选择代。
 - 轮换签发的证书会出现在 `list`；`revoke`/`renew` 按证书的 CA 指纹选择对应 generation。
 - 平台一律来自命令路径，不再使用 `--platform`；跨平台参数会被拒绝。

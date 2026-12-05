@@ -214,6 +214,8 @@ func validateFlags(rest []string, opt options) error {
 					add("new-dir", "yes")
 				case "activate", "retire":
 					add("generation", "yes")
+				case "deploy":
+					add("yes", "dry-run", "no-reload")
 				case "trust":
 					add("out")
 				case "crl":
@@ -436,6 +438,26 @@ func dispatchCARotate(a *app.App, platformName string, args []string, opt option
 			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate retire", "data": gen})
 		}
 		fmt.Fprintf(stdout, "RETIRED\t%d\t%s\t%s\n", gen.Generation, gen.Fingerprint, gen.Subject)
+		return 0
+	case "deploy":
+		res, err := a.DeployCATrust(ctx, platformName, opt.yes, opt.dryRun, opt.noReload)
+		if err != nil {
+			return fail(stderr, err, opt.json)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate deploy", "data": res})
+		}
+		if res.DryRun {
+			fmt.Fprintf(stdout, "DRY-RUN\t%s\t%s\n", res.Bundle, res.CRLDir)
+			for _, file := range res.Files {
+				fmt.Fprintf(stdout, "FILE\t%s\n", file)
+			}
+			return 0
+		}
+		fmt.Fprintf(stdout, "DEPLOY\t%s\tbackup=%s\treloaded=%v\n", res.Bundle, res.Backup, res.Reloaded)
+		for _, file := range res.Files {
+			fmt.Fprintf(stdout, "FILE\t%s\n", file)
+		}
 		return 0
 	case "trust":
 		if opt.out == "" {
@@ -893,6 +915,7 @@ type options struct {
 	newDir       string
 	generation   int
 	caGeneration int
+	noReload     bool
 	follow       bool
 	fromStart    bool
 	tail         int
@@ -931,6 +954,8 @@ func parse(args []string) ([]string, options, error) {
 			opt.yes = true
 		case "--dry-run":
 			opt.dryRun = true
+		case "--no-reload":
+			opt.noReload = true
 		case "--allow-expired":
 			opt.allowExpired = true
 		case "--new-dir":

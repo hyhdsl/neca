@@ -43,6 +43,12 @@ func TestPrepareCARotation(t *testing.T) {
 	if res.Generations[0].Status != CAGenerationActive || res.Generations[1].Status != CAGenerationPrepared {
 		t.Fatalf("status = %+v", res.Generations)
 	}
+	if res.Generations[0].CRLFile != filepath.Join(oldDir, "crl.pem") {
+		t.Fatalf("old crl = %q", res.Generations[0].CRLFile)
+	}
+	if res.Generations[1].CRLFile != filepath.Join(newDir, "crl.pem") {
+		t.Fatalf("new crl = %q", res.Generations[1].CRLFile)
+	}
 }
 
 func TestListIncludesRotationCredential(t *testing.T) {

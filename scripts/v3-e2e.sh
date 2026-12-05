@@ -121,10 +121,17 @@ $BIN --config-dir "$ROOT" ss ca rotate prepare --new-dir "$ROOT/newca" --yes
 $BIN --config-dir "$ROOT" ss ca rotate status
 $BIN --config-dir "$ROOT" ss issue rotated --profile client --ca-generation 2
 $BIN --config-dir "$ROOT" ss list | grep -q rotated
+openssl verify -CAfile "$ROOT/newca/ca.crt" "$ROOT/clients/rotated.crt"
+if openssl verify -CAfile "$ROOT/ca/ca.crt" "$ROOT/clients/rotated.crt" >/dev/null 2>&1; then echo "new cert verified by old CA"; exit 1; fi
+$BIN --config-dir "$ROOT" ss ca rotate crl --generation 1
+OLD_CRL_HASH=$(sha256sum "$ROOT/ca/ca.crl.pem" | awk '{print $1}')
 $BIN --config-dir "$ROOT" ss ca rotate crl --generation 2
 openssl x509 -in "$ROOT/clients/rotated.crt" -noout -issuer | grep -q "Neca New CA"
 test -f "$ROOT/newca/crl.pem"
 $BIN --config-dir "$ROOT" ss revoke rotated --reason superseded
+SERIAL=$(openssl x509 -in "$ROOT/clients/rotated.crt" -noout -serial | cut -d= -f2)
+openssl crl -in "$ROOT/newca/crl.pem" -noout -text | grep -qi "$SERIAL"
+test "$OLD_CRL_HASH" = "$(sha256sum "$ROOT/ca/ca.crl.pem" | awk '{print $1}')"
 $BIN --config-dir "$ROOT" ss issue rotated2 --profile client --ca-generation 2
 $BIN --config-dir "$ROOT" ss renew rotated2 --profile client
 $BIN --config-dir "$ROOT" ss list | grep -q "rotated2-"

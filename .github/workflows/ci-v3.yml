@@ -51,6 +51,7 @@ jobs:
       - run: make check-docs
       - run: make check-fixtures
       - run: make test
+      - run: make test-integration
       - run: make build
 
       - name: 冒烟测试

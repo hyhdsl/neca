@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "storePath": "/var/lib/neca/neca.db",
+  "audit": {
+    "file": "/var/log/neca/audit.jsonl",
+    "maxBytes": 10485760,
+    "keep": 5,
+    "maxAgeDays": 90,
+    "maxTotalBytes": 104857600
+  },
+  "backup": {
+    "dir": "/var/backups/neca"
+  },
+  "language": "zh-CN"
+}

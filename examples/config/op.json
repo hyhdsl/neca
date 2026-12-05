@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "platform": "op",
+  "name": "OpenVPN",
+  "layout": "easyrsa3",
+  "variables": {
+    "easyrsa": "/etc/openvpn/easy-rsa/pki",
+    "clients": "/etc/openvpn/clients"
+  },
+  "paths": {
+    "caConf": "{easyrsa}/openssl-easyrsa.cnf",
+    "caCert": "{easyrsa}/ca.crt",
+    "caKey": "{easyrsa}/private/ca.key",
+    "indexFile": "{easyrsa}/index.txt",
+    "serialFile": "{easyrsa}/serial",
+    "crlNumFile": "{easyrsa}/crlnumber",
+    "clientsDir": "{clients}",
+    "crlFile": "/etc/openvpn/crl.pem",
+    "tlsCryptKey": "/etc/openvpn/tls-crypt.key",
+    "deployCrlDir": "/etc/openvpn",
+    "trustBundleFile": "{easyrsa}/ca-bundle.pem",
+    "trustCRLDir": "/etc/openvpn/crl.d",
+    "clientCABundleFile": "{clients}/ca-bundle.pem",
+    "caPassphraseFile": "/etc/neca/ca-passphrase"
+  },
+  "instances": [
+    {
+      "id": "tcp",
+      "service": "openvpn-tcp",
+      "proto": "tcp",
+      "port": 443,
+      "remote": "vpn.example",
+      "dev": "tap",
+      "status": {
+        "argv": ["openvpn", "--status", "/run/openvpn/tcp.status"],
+        "host": true,
+        "timeout": "10s"
+      }
+    },
+    {
+      "id": "udp",
+      "service": "openvpn-udp",
+      "proto": "udp",
+      "port": 1194,
+      "remote": "vpn.example",
+      "dev": "tap",
+      "status": {
+        "argv": ["openvpn", "--status", "/run/openvpn/udp.status"],
+        "host": true,
+        "timeout": "10s"
+      }
+    }
+  ],
+  "profiles": {
+    "client": {
+      "days": 825,
+      "keyBits": 2048,
+      "san": ["client.example"],
+      "eku": ["clientAuth"]
+    }
+  },
+  "exec": {
+    "prefix": ["sudo", "-n"],
+    "timeout": "60s",
+    "actions": {
+      "reload": {
+        "argv": ["systemctl", "restart", "openvpn"],
+        "host": true,
+        "timeout": "30s"
+      }
+    }
+  }
+}

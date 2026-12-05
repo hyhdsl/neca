@@ -260,7 +260,7 @@
   },
   "instances": [{ "id": "wg0", "service": "wireguard" }],
   "exec": {
-    "actions": { "reload": { "argv": ["wg", "syncconf", "wg0", "/etc/wireguard/wg0.conf"] } }
+    "actions": { "reload": { "argv": ["/usr/local/sbin/neca-wg-reload"] } }
   }
 }
 ~~~
@@ -279,6 +279,8 @@
 | `paths.clientsDir` | 是 | 客户端 `.conf` 输出目录。 |
 
 WireGuard 块外的手工 peer 不会被删除；neca 只修改标记块。
+
+wg-quick 的 wg0.conf 含 Address 等专用字段，不能直接交给 wg syncconf。请用 wg-quick strip 生成临时文件后再 syncconf；泛例中的 helper 路径就是用于这一步。
 
 ## 8. 配置规则与常见错误
 
@@ -519,7 +521,7 @@ WireGuard 块外的手工 peer 不会被删除；neca 只修改标记块。
       "id": "wg0",
       "service": "wireguard",
       "reload": {
-        "argv": ["wg", "syncconf", "wg0", "/etc/wireguard/wg0.conf"],
+        "argv": ["/usr/local/sbin/neca-wg-reload"],
         "host": true,
         "timeout": "30s"
       }
@@ -530,7 +532,7 @@ WireGuard 块外的手工 peer 不会被删除；neca 只修改标记块。
     "timeout": "60s",
     "actions": {
       "reload": {
-        "argv": ["wg", "syncconf", "wg0", "/etc/wireguard/wg0.conf"],
+        "argv": ["/usr/local/sbin/neca-wg-reload"],
         "host": true,
         "timeout": "30s"
       }

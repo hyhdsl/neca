@@ -3,6 +3,11 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +16,7 @@ import (
 	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/config"
+	"github.com/hyhdsl/neca/internal/credential"
 	"github.com/hyhdsl/neca/internal/i18n"
 	"github.com/hyhdsl/neca/internal/platform"
 	"github.com/hyhdsl/neca/internal/runner"
@@ -20,6 +26,8 @@ import (
 const (
 	CAGenerationActive   = "active"
 	CAGenerationPrepared = "prepared"
+	CAGenerationRetiring = "retiring"
+	CAGenerationRetired  = "retired"
 )
 
 // CARotationResult 是 prepare 的结果。
@@ -205,4 +213,213 @@ func (a *App) GenerateCARotationCRL(ctx context.Context, platformName string, ge
 	a.log("ca.rotate.crl", audit.OutcomeSuccess, platformName, "",
 		map[string]string{"generation": fmt.Sprint(generation), "ca": gen.Fingerprint})
 	return crlFile, nil
+}
+
+// CATrustEntry 是信任包中的一代 CA 条目。
+type CATrustEntry struct {
+	Generation  int    `json:"generation"`
+	Status      string `json:"status"`
+	Subject     string `json:"subject"`
+	Fingerprint string `json:"fingerprint"`
+	CertSHA256  string `json:"cert_sha256"`
+	CRLFile     string `json:"crl_file,omitempty"`
+	CRLSHA256   string `json:"crl_sha256,omitempty"`
+}
+
+// CATrustBundle 是导出结果。
+type CATrustBundle struct {
+	Path        string         `json:"path"`
+	GeneratedAt time.Time      `json:"generated_at"`
+	Entries     []CATrustEntry `json:"entries"`
+}
+
+// ActivateCAGeneration 将 prepared 代置为 active，旧 active 代置为 retiring；不修改平台配置。
+func (a *App) ActivateCAGeneration(ctx context.Context, platformName string, generation int, yes bool) (*store.CAGeneration, error) {
+	if !yes {
+		return nil, i18n.NewError("app.ca_rotate.yes_required")
+	}
+	gen, err := a.store.GetCAGeneration(ctx, platformName, generation)
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.generation_invalid", []any{generation}, err)
+	}
+	if gen.Status != CAGenerationPrepared {
+		return nil, i18n.NewError("app.ca_rotate.activate_status", generation, gen.Status)
+	}
+	if _, err := os.Stat(gen.CertPath); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.cert_missing", []any{generation}, err)
+	}
+	if gen.CRLFile == "" {
+		return nil, i18n.NewError("app.ca_rotate.crl_missing", generation)
+	}
+	crlData, err := os.ReadFile(gen.CRLFile)
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.crl_missing", []any{generation}, err)
+	}
+	block, _ := pem.Decode(crlData)
+	if block == nil || block.Type != "X509 CRL" {
+		return nil, i18n.NewError("app.ca_rotate.crl_invalid", generation)
+	}
+	if _, err := x509.ParseRevocationList(block.Bytes); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.crl_invalid", []any{generation}, err)
+	}
+	if err := a.store.ActivateCAGeneration(ctx, platformName, generation, time.Now().UTC()); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.activate_failed", nil, err)
+	}
+	a.log("ca.rotate.activate", audit.OutcomeSuccess, platformName, "",
+		map[string]string{"generation": fmt.Sprint(generation), "ca": gen.Fingerprint})
+	updated, err := a.store.GetCAGeneration(ctx, platformName, generation)
+	if err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+// RetireCAGeneration 将非 active 代标记为 retired；不删除私钥，不修改平台配置。
+func (a *App) RetireCAGeneration(ctx context.Context, platformName string, generation int, yes bool) (*store.CAGeneration, error) {
+	if !yes {
+		return nil, i18n.NewError("app.ca_rotate.yes_required")
+	}
+	gen, err := a.store.GetCAGeneration(ctx, platformName, generation)
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.generation_invalid", []any{generation}, err)
+	}
+	if gen.Status == CAGenerationActive {
+		return nil, i18n.NewError("app.ca_rotate.retire_status", generation, gen.Status)
+	}
+	if gen.Status != CAGenerationPrepared && gen.Status != CAGenerationRetiring {
+		return nil, i18n.NewError("app.ca_rotate.retire_status", generation, gen.Status)
+	}
+	creds, err := a.store.ListCredentials(ctx, platformName)
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.retire_failed", nil, err)
+	}
+	active := 0
+	for _, cred := range creds {
+		if cred.CAFingerprint == gen.Fingerprint && cred.Status == credential.StatusActive {
+			active++
+		}
+	}
+	if active > 0 {
+		return nil, i18n.NewError("app.ca_rotate.retire_active_credentials", generation, active)
+	}
+	if err := a.store.RetireCAGeneration(ctx, platformName, generation, time.Now().UTC()); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.retire_failed", nil, err)
+	}
+	a.log("ca.rotate.retire", audit.OutcomeSuccess, platformName, "",
+		map[string]string{"generation": fmt.Sprint(generation), "ca": gen.Fingerprint})
+	updated, err := a.store.GetCAGeneration(ctx, platformName, generation)
+	if err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+// ExportCATrustBundle 导出非 retired 代的 CA 证书、各代 CRL 与 manifest；不部署、不修改平台配置。
+func (a *App) ExportCATrustBundle(ctx context.Context, platformName, out string) (*CATrustBundle, error) {
+	if out == "" {
+		return nil, i18n.NewError("app.ca_rotate.trust_out_required")
+	}
+	if info, err := os.Lstat(out); err == nil {
+		if !info.IsDir() {
+			return nil, i18n.NewError("app.ca_rotate.trust_out_not_dir", out)
+		}
+		entries, err := os.ReadDir(out)
+		if err != nil {
+			return nil, i18n.WrapError("app.ca_rotate.trust_write_failed", nil, err)
+		}
+		if len(entries) > 0 {
+			return nil, i18n.NewError("app.ca_rotate.trust_out_not_empty", out)
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, i18n.WrapError("app.ca_rotate.trust_write_failed", nil, err)
+	}
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.trust_write_failed", nil, err)
+	}
+	gens, err := a.store.ListCAGenerations(ctx, platformName)
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.trust_failed", nil, err)
+	}
+	now := time.Now().UTC()
+	var certBundle []byte
+	entries := make([]CATrustEntry, 0, len(gens))
+	activeCount := 0
+	for _, gen := range gens {
+		if gen.Status == CAGenerationRetired {
+			continue
+		}
+		if gen.Status == CAGenerationActive {
+			activeCount++
+		}
+		certData, err := os.ReadFile(gen.CertPath)
+		if err != nil {
+			return nil, i18n.WrapError("app.ca_rotate.trust_cert", []any{gen.Generation}, err)
+		}
+		block, _ := pem.Decode(certData)
+		if block == nil || block.Type != "CERTIFICATE" {
+			return nil, i18n.NewError("app.ca_rotate.trust_cert_invalid", gen.Generation)
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, i18n.WrapError("app.ca_rotate.trust_cert_invalid", []any{gen.Generation}, err)
+		}
+		sum := sha256.Sum256(cert.Raw)
+		fingerprint := hex.EncodeToString(sum[:])
+		if gen.Fingerprint != "" && gen.Fingerprint != fingerprint {
+			return nil, i18n.NewError("app.ca_rotate.trust_fingerprint", gen.Generation)
+		}
+		certBundle = append(certBundle, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})...)
+		entry := CATrustEntry{
+			Generation: gen.Generation, Status: gen.Status, Subject: gen.Subject,
+			Fingerprint: fingerprint, CertSHA256: fingerprint,
+		}
+		if gen.CRLFile != "" {
+			crlData, err := os.ReadFile(gen.CRLFile)
+			if err == nil {
+				block, _ := pem.Decode(crlData)
+				if block == nil || block.Type != "X509 CRL" {
+					return nil, i18n.NewError("app.ca_rotate.trust_crl_invalid", gen.Generation)
+				}
+				if _, err := x509.ParseRevocationList(block.Bytes); err != nil {
+					return nil, i18n.WrapError("app.ca_rotate.trust_crl_invalid", []any{gen.Generation}, err)
+				}
+				crlName := fmt.Sprintf("crl-%d.pem", gen.Generation)
+				if err := os.WriteFile(filepath.Join(out, crlName), crlData, 0o600); err != nil {
+					return nil, i18n.WrapError("app.ca_rotate.trust_write_failed", nil, err)
+				}
+				crlSum := sha256.Sum256(crlData)
+				entry.CRLFile = crlName
+				entry.CRLSHA256 = hex.EncodeToString(crlSum[:])
+			} else if gen.Status == CAGenerationActive || gen.Status == CAGenerationRetiring {
+				return nil, i18n.WrapError("app.ca_rotate.trust_crl_missing", []any{gen.Generation}, err)
+			}
+		} else if gen.Status == CAGenerationActive || gen.Status == CAGenerationRetiring {
+			return nil, i18n.NewError("app.ca_rotate.trust_crl_missing", gen.Generation)
+		}
+		entries = append(entries, entry)
+	}
+	if activeCount == 0 {
+		return nil, i18n.NewError("app.ca_rotate.trust_no_active")
+	}
+	if len(certBundle) == 0 {
+		return nil, i18n.NewError("app.ca_rotate.trust_no_active")
+	}
+	if err := os.WriteFile(filepath.Join(out, "ca-bundle.pem"), certBundle, 0o600); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.trust_write_failed", nil, err)
+	}
+	manifest := map[string]any{
+		"version": 1, "platform": platformName, "generated_at": now.Format(time.RFC3339),
+		"cert_bundle": "ca-bundle.pem", "entries": entries,
+	}
+	body, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.trust_write_failed", nil, err)
+	}
+	body = append(body, 0x0a)
+	if err := os.WriteFile(filepath.Join(out, "manifest.json"), body, 0o600); err != nil {
+		return nil, i18n.WrapError("app.ca_rotate.trust_write_failed", nil, err)
+	}
+	a.log("ca.rotate.trust", audit.OutcomeSuccess, platformName, "",
+		map[string]string{"generations": fmt.Sprint(len(entries)), "cert_bundle": "ca-bundle.pem"})
+	return &CATrustBundle{Path: out, GeneratedAt: now, Entries: entries}, nil
 }

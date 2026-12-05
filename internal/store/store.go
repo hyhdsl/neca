@@ -121,6 +121,27 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("store.migrate: %w", err)
 		}
 	}
+	if version < 5 {
+		if has, err := s.hasTable(ctx, "ca_generations"); err != nil {
+			return fmt.Errorf("store.migrate: %w", err)
+		} else if has {
+			for _, column := range []string{"activated_at", "retired_at"} {
+				hasCol, err := s.hasColumn(ctx, "ca_generations", column)
+				if err != nil {
+					return fmt.Errorf("store.migrate: %w", err)
+				}
+				if !hasCol {
+					if _, err := s.db.ExecContext(ctx, "ALTER TABLE ca_generations ADD COLUMN "+column+" TEXT"); err != nil {
+						return fmt.Errorf("store.migrate: %w", err)
+					}
+				}
+			}
+		}
+		if _, err := s.db.ExecContext(ctx,
+			`INSERT INTO schema_migrations(version, applied_at) VALUES(5, ?)`, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			return fmt.Errorf("store.migrate: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -171,6 +192,8 @@ var schemaV4 = []string{
 		not_after TEXT,
 		status TEXT NOT NULL,
 		created_at TEXT NOT NULL,
+		activated_at TEXT,
+		retired_at TEXT,
 		PRIMARY KEY(platform, generation),
 		UNIQUE(platform, fingerprint)
 	)`,

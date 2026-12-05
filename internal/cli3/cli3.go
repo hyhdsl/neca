@@ -212,6 +212,10 @@ func validateFlags(rest []string, opt options) error {
 				switch rest[3] {
 				case "prepare":
 					add("new-dir", "yes")
+				case "activate", "retire":
+					add("generation", "yes")
+				case "trust":
+					add("out")
 				case "crl":
 					add("generation")
 				}
@@ -405,6 +409,48 @@ func dispatchCARotate(a *app.App, platformName string, args []string, opt option
 		}
 		for _, g := range res.Generations {
 			fmt.Fprintf(stdout, "GEN\t%d\t%s\t%s\t%s\n", g.Generation, g.Status, g.Fingerprint, g.Subject)
+		}
+		return 0
+	case "activate":
+		if opt.generation == 0 {
+			return usage(stderr, i18n.T("cli3.usage.ca_rotate"), opt.json)
+		}
+		gen, err := a.ActivateCAGeneration(ctx, platformName, opt.generation, opt.yes)
+		if err != nil {
+			return fail(stderr, err, opt.json)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate activate", "data": gen})
+		}
+		fmt.Fprintf(stdout, "ACTIVATED\t%d\t%s\t%s\n", gen.Generation, gen.Fingerprint, gen.Subject)
+		return 0
+	case "retire":
+		if opt.generation == 0 {
+			return usage(stderr, i18n.T("cli3.usage.ca_rotate"), opt.json)
+		}
+		gen, err := a.RetireCAGeneration(ctx, platformName, opt.generation, opt.yes)
+		if err != nil {
+			return fail(stderr, err, opt.json)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate retire", "data": gen})
+		}
+		fmt.Fprintf(stdout, "RETIRED\t%d\t%s\t%s\n", gen.Generation, gen.Fingerprint, gen.Subject)
+		return 0
+	case "trust":
+		if opt.out == "" {
+			return usage(stderr, i18n.T("cli3.usage.ca_rotate"), opt.json)
+		}
+		bundle, err := a.ExportCATrustBundle(ctx, platformName, opt.out)
+		if err != nil {
+			return fail(stderr, err, opt.json)
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "ca rotate trust", "data": bundle})
+		}
+		fmt.Fprintf(stdout, "TRUST\t%s\t%d\n", bundle.Path, len(bundle.Entries))
+		for _, entry := range bundle.Entries {
+			fmt.Fprintf(stdout, "GEN\t%d\t%s\t%s\n", entry.Generation, entry.Status, entry.Fingerprint)
 		}
 		return 0
 	case "status":

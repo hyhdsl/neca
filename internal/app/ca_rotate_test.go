@@ -4,6 +4,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -12,6 +14,9 @@ import (
 )
 
 func TestPrepareCARotation(t *testing.T) {
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("openssl not installed")
+	}
 	oldDir := filepath.Join(t.TempDir(), "oldca")
 	newDir := filepath.Join(t.TempDir(), "newca")
 	if _, err := capkg.Create(capkg.CreateRequest{Dir: oldDir, CommonName: "Old CA", Days: 30, KeyBits: 2048, Yes: true, AllowNonRoot: true}); err != nil {
@@ -48,6 +53,49 @@ func TestPrepareCARotation(t *testing.T) {
 	}
 	if res.Generations[1].CRLFile != filepath.Join(newDir, "crl.pem") {
 		t.Fatalf("new crl = %q", res.Generations[1].CRLFile)
+	}
+	ctx := context.Background()
+	for _, gen := range []int{1, 2} {
+		if _, err := a.GenerateCARotationCRL(ctx, "ss", gen); err != nil {
+			t.Fatalf("generate crl %d: %v", gen, err)
+		}
+	}
+	activated, err := a.ActivateCAGeneration(ctx, "ss", 2, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if activated.Status != CAGenerationActive || activated.ActivatedAt.IsZero() {
+		t.Fatalf("activated = %+v", activated)
+	}
+	all, err := a.CARotationStatus(ctx, "ss")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all[0].Status != CAGenerationRetiring || all[1].Status != CAGenerationActive {
+		t.Fatalf("status after activate = %+v", all)
+	}
+	trustDir := filepath.Join(t.TempDir(), "trust")
+	bundle, err := a.ExportCATrustBundle(ctx, "ss", trustDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle.Entries) != 2 {
+		t.Fatalf("trust entries = %+v", bundle.Entries)
+	}
+	for _, name := range []string{"ca-bundle.pem", "crl-1.pem", "crl-2.pem", "manifest.json"} {
+		if _, err := os.Stat(filepath.Join(trustDir, name)); err != nil {
+			t.Fatalf("trust %s missing: %v", name, err)
+		}
+	}
+	retired, err := a.RetireCAGeneration(ctx, "ss", 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retired.Status != CAGenerationRetired || retired.RetiredAt.IsZero() {
+		t.Fatalf("retired = %+v", retired)
+	}
+	if _, err := a.RetireCAGeneration(ctx, "ss", 2, true); err == nil {
+		t.Fatal("active generation must not retire")
 	}
 }
 

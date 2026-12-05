@@ -158,7 +158,7 @@ neca <platform> <command> [flags]
 | `ca create --out DIR --cn NAME --yes` | 离线创建 CA（v3-dev） |
 | `ca verify --dir DIR` | 校验 CA 目录（v3-dev） |
 | `ss\|op ca restore --file BACKUP --out DIR` | 从备份 staged 恢复 CA（v3-dev） |
-| `ss\|op ca rotate prepare/status/crl` | 双 CA 轮换原型（v3-dev） |
+| `ss\|op ca rotate prepare/status/activate/retire/trust/crl` | 双 CA 轮换状态机与信任包（v3-dev） |
 | `crls` | CRL 元数据 |
 | `backup create --out FILE` | 完整备份（配置/CA/SQLite/审计） |
 | `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
@@ -199,7 +199,7 @@ neca ss ca backup --dir /secure/neca-backup
 - `ca adopt` 校验 CA 证书 `CA:TRUE`、KeyUsage、有效期与私钥文件权限；CRL 未生成时跳过。
 - `ca status` 展示 subject、fingerprint、有效期、adopted_at 与 CRL 下次更新。
 - `ca backup` 复制证书/私钥/配置/索引/序列/CRL，目录 0700、文件 0600，生成 `manifest.json`（sha256）。
-- **不提供**自动轮换/退役；v3-dev 已提供 `ca create`/`ca verify`/`ca restore` 与双 CA 原型（尚未进入稳定版）。
+- v3-dev 提供 `ca create`/`ca verify`/`ca restore` 与双 CA 轮换状态机；激活/退役只改 DB 状态，不自动修改平台配置或部署信任。
 
 #### CA 创建与校验（v3-dev）
 
@@ -210,15 +210,21 @@ neca ss ca restore --file /secure/neca-backup.tar.gz --out /srv/ca-restored
 
 neca ss ca rotate prepare --new-dir /srv/ca-new --yes
 neca ss ca rotate status
-neca ss issue alice-new --ca-generation 2
 neca ss ca rotate crl --generation 2
+neca ss ca rotate trust --out /srv/ca-trust
+neca ss ca rotate activate --generation 2 --yes
+neca ss issue alice-new --ca-generation 2
+neca ss ca rotate retire --generation 1 --yes
 ~~~
 
 - 离线生成，拒绝非空目录；创建后不自动 adopt；
 - key 0600、目录 0700；不写 SQLite，不联网；
 - `--dry-run` 只打印计划；`ca verify` 校验 key/cert/索引/序列/CRL 配置；
 - `ss|op ca restore` 从备份提取该平台 CA 到空目录并校验，不自动 adopt；
-- `ss|op ca rotate` 原型：prepare 登记新旧 CA，crl 按代生成；用 `ss|op issue --ca-generation N` 选择 CA 签发；不改平台配置、不自动切换/退役。
+- `ss|op ca rotate`：prepare 登记新旧 CA，crl 按代生成；activate 将 prepared 置 active、旧 active 置 retiring；retire 将非 active 置 retired；不删除私钥，不修改平台配置。
+- `ca rotate trust --out DIR` 导出非 retired 代的 `ca-bundle.pem`、每代 `crl-<N>.pem` 与 `manifest.json`；目录 0700、文件 0600，不部署、不覆盖现有目录。
+- 激活要求新代已有 CRL；退役要求该代没有活动凭据；信任包需由运维手工部署到平台和客户端，再验证后再退役旧 CA。
+- 轮换仍为 experimental：激活/退役是显式状态操作，不自动切换平台配置；默认签发仍使用平台配置 CA，使用 `--ca-generation N` 选择代。
 - 轮换签发的证书会出现在 `list`；`revoke`/`renew` 按证书的 CA 指纹选择对应 generation。
 - 平台一律来自命令路径，不再使用 `--platform`；跨平台参数会被拒绝。
 
@@ -304,7 +310,7 @@ neca logs export --file audit.jsonl --out audit.log
 
 ## 4. 安全与限制
 
-- v3.0 无 TUI/Web；v3-dev 已增加备份恢复、外部导入与 CA create/verify，尚未进入稳定版；无 CA 轮换/恢复、无凭据导出/批量导入。
+- v3.0 无 TUI/Web；v3-dev 已增加备份恢复、外部导入、CA create/verify/restore 与双 CA 激活/退役/信任包，尚未进入稳定版；无凭据导出/批量导入。
 - 不保存真实远端 IP；OpenVPN 快照只保留 CN、虚拟 IP、流量与连接时间。
 - 审计写入失败不会回滚操作；请监控审计文件权限与磁盘。
 - 文件锁在 Unix 生效，Windows 为空实现。

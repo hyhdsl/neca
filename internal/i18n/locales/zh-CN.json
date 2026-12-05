@@ -6,6 +6,8 @@
   "cli3.lang_missing": "--lang 缺少值",
   "cli3.error.language": "不支持的语言：%s（可选：%s）",
   "cli3.platform_missing": "平台 %s 未配置",
+  "cli3.composite_invalid": "多平台组合无效: %s",
+  "cli3.composite_readonly": "多平台联合命令仅支持 list/status（只读）",
   "cli3.need_subcommand": "%s 需要子命令；一次性用法: neca %s <command>",
   "cli3.unknown_command": "未知命令 %s",
   "cli3.usage.show": "用法: show <name>",

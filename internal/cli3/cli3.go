@@ -125,6 +125,21 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 	platformName := rest[0]
+	if strings.Contains(platformName, "+") {
+		parts, perr := splitCompositePlatforms(platformName)
+		if perr != nil {
+			return usage(stderr, perr.Error(), vopt.json)
+		}
+		for _, p := range parts {
+			if _, ok := a.Driver(p); !ok {
+				return usage(stderr, i18n.T("cli3.platform_missing", p), vopt.json)
+			}
+		}
+		if len(rest) < 2 {
+			return usage(stderr, i18n.T("cli3.need_subcommand", platformName, platformName), vopt.json)
+		}
+		return dispatchComposite(a, parts, rest[1:], stdout, stderr)
+	}
 	if _, ok := a.Driver(platformName); !ok {
 		return usage(stderr, i18n.T("cli3.platform_missing", platformName), vopt.json)
 	}
@@ -135,6 +150,92 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return usage(stderr, i18n.T("cli3.need_subcommand", platformName, platformName), vopt.json)
 	}
 	return dispatch(a, platformName, rest[1:], stdout, stderr)
+}
+
+type compositeCredential struct {
+	Platform string `json:"platform"`
+	Name     string `json:"name"`
+	Status   string `json:"status"`
+	Serial   string `json:"serial"`
+	Expires  string `json:"expires"`
+}
+
+type compositeStatus struct {
+	Platform string   `json:"platform"`
+	Layout   string   `json:"layout"`
+	Healthy  bool     `json:"healthy"`
+	Details  []string `json:"details,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+func splitCompositePlatforms(name string) ([]string, error) {
+	parts := strings.Split(name, "+")
+	if len(parts) < 2 {
+		return nil, fmt.Errorf(i18n.T("cli3.composite_invalid"), name)
+	}
+	seen := make(map[string]bool, len(parts))
+	for _, p := range parts {
+		if p == "" || seen[p] {
+			return nil, fmt.Errorf(i18n.T("cli3.composite_invalid"), name)
+		}
+		seen[p] = true
+	}
+	return parts, nil
+}
+
+func dispatchComposite(a *app.App, platforms []string, args []string, stdout, stderr io.Writer) int {
+	pos, opt, err := parse(args)
+	if err != nil {
+		return usage(stderr, err.Error(), opt.json)
+	}
+	if len(pos) == 0 {
+		return usage(stderr, i18n.T("cli3.composite_readonly"), opt.json)
+	}
+	ctx := context.Background()
+	switch pos[0] {
+	case "list":
+		rows := make([]compositeCredential, 0)
+		for _, p := range platforms {
+			creds, err := a.List(ctx, p)
+			if err != nil {
+				return fail(stderr, err, opt.json)
+			}
+			for _, c := range creds {
+				expires := ""
+				if !c.NotAfter.IsZero() {
+					expires = c.NotAfter.Format("2006-01-02")
+				}
+				rows = append(rows, compositeCredential{Platform: p, Name: c.Name, Status: string(c.Status), Serial: c.Serial, Expires: expires})
+			}
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "list", "platforms": platforms, "data": rows})
+		}
+		fmt.Fprintln(stdout, "PLATFORM\tNAME\tSTATUS\tSERIAL\tEXPIRES")
+		for _, row := range rows {
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", row.Platform, row.Name, row.Status, row.Serial, row.Expires)
+		}
+		return 0
+	case "status":
+		rows := make([]compositeStatus, 0, len(platforms))
+		for _, p := range platforms {
+			st, err := a.Status(ctx, p)
+			if err != nil {
+				return fail(stderr, err, opt.json)
+			}
+			rows = append(rows, compositeStatus{Platform: st.Platform, Layout: st.Layout, Healthy: st.Healthy, Details: st.Details, Warnings: st.Warnings})
+		}
+		if opt.json {
+			return emitJSON(stdout, map[string]any{"ok": true, "command": "status", "platforms": platforms, "data": rows})
+		}
+		fmt.Fprintln(stdout, "PLATFORM\tLAYOUT\tHEALTHY")
+		for _, row := range rows {
+			fmt.Fprintf(stdout, "%s\t%s\t%v\n", row.Platform, row.Layout, row.Healthy)
+		}
+		return 0
+	default:
+		return usage(stderr, i18n.T("cli3.composite_readonly"), opt.json)
+	}
 }
 
 func validateFlags(rest []string, opt options) error {

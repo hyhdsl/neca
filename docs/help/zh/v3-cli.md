@@ -161,6 +161,7 @@ neca <platform> <command> [flags]
 | `ca verify --dir DIR` | 校验 CA 目录（v3-dev） |
 | `ss\|op ca restore --file BACKUP --out DIR` | 从备份 staged 恢复 CA（v3-dev） |
 | `ss\|op ca rotate prepare/status/activate/retire/trust/deploy/crl` | 双 CA 轮换状态机、信任包与服务器信任部署（v3-dev） |
+| `ss+op list` / `ss+op+wg status` | 多平台只读聚合（带 platform 字段） |
 | `crls` | CRL 元数据 |
 | `backup create --out FILE` | 完整备份（配置/CA/SQLite/审计） |
 | `backup verify --file FILE` | 校验备份 manifest 与 sha256 |
@@ -184,6 +185,8 @@ JSON 模式：
 - 外部语言校验：`python3 scripts/check-external-locales.py /opt/neca/locales`；默认缺 key 仅警告，`--strict` 视为错误。
 
 ### 3.0 平台边界
+
+多平台只读聚合使用 `+`，例如 `neca ss+op list`、`neca ss+op+wg status`；只支持 `list`/`status`，输出带 `platform` 字段/列，不允许 `&` 后台或写操作。
 
 - 平台只来自命令路径：`neca ss|op|wg ...`；不存在 `--platform`。
 - 顶层 `ca` 仅 `create`/`verify`；`ca restore`/`ca rotate` 必须在平台路径下。

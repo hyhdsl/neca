@@ -27,7 +27,7 @@
 
 - 所有变更经 Pull Request 合并；禁止直接 push `main` 或 `v3-dev`。
 - 新功能/修复 PR base 为 `v3-dev`；squash merge；合并后删除 head 分支。
-- 必需检查：`build-and-test` 与 `docker-smoke`（ci-v3）。
+- 必需检查：`构建与测试 / build-and-test` 与 `Docker 冒烟 / docker-smoke`（ci-v3）。
 - PR 标题 `type(scope): 中文 / English`；正文写明范围、验证、风险与回滚、未做项。
 - 本地预检：`go build ./...`、`go vet ./...`、`go test ./...`、`python3 scripts/check-commit-policy.py --message-file .git/NECA_COMMIT_MSG`。
 - 不在 PR、日志、测试数据或文档中提交生产主机、端口、凭据、内部哈希、密码路径或真实证书材料。
@@ -35,9 +35,11 @@
 ## 版本与 tag
 
 - 稳定版：`vMAJOR.MINOR.PATCH`；RC：`-rc.N`；预览：`-preview.N`。
-- 稳定 tag 只能从 `main` 创建；prerelease 可从 `v3-dev` 创建。
+- 稳定 tag 只能从 `main` 创建；preview/RC 可从 `v3-dev` 创建。
 - tag 使用 GPG 签名的 annotated tag；发布后不可移动、不可复用、不可强推。
-- 发布顺序：`v3-dev` CI 绿 → 合入 `main` → main CI 绿 → 签名 tag → draft Release → 校验 → 发布。
+- **Preview**：`v3-dev` CI 绿 → 签名 tag → draft **prerelease** Release（仅 neca 资产）→ 核对双语说明 → 发布；不推送 Docker 镜像。
+- **Stable**：`v3-dev` CI 绿 → 合入 `main` → main CI 绿 → 签名 tag → draft Release → 核对双语说明 → 发布。
+- preview Release 必须由用户明确批准后发布；默认保持 draft。
 
 ## 支持范围
 
@@ -46,5 +48,5 @@
 ## 工作流边界
 
 - `ci-v3.yml`：main / v3-dev / feat / fix / chore / docs / refactor；只构建与测试 neca。
-- `ci-v2.yml`：v2-dev / release/** 历史工作流，保守保留。
-- `release.yml` / `release-policy.yml` / `docker.yml`：v3 发布资产与分支规则在 P8.2 更新。
+- `release.yml`：v3 tag；preview 允许 `v3-dev`，stable 允许 `main` / `release/x.y`；创建 draft（preview 为 prerelease），仅发布 neca linux amd64/arm64 + checksums/签名/公钥。
+- v2 工作流已退役：`ci-v2.yml`、`docker.yml`、`release-policy.yml` 已删除；需要 Docker 时另行恢复并评审。

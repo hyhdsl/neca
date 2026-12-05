@@ -149,7 +149,7 @@ func validateFlags(rest []string, opt options) error {
 	case "logs":
 		add("file", "level", "since", "color")
 		if len(rest) < 2 || rest[1] != "convert" {
-			add("follow", "from-start")
+			add("follow", "from-start", "tail")
 		}
 		delete(allowed, "json")
 	case "backup":
@@ -263,7 +263,7 @@ func dispatchLogs(args []string, configDir string, stdin io.Reader, stdout, stde
 	if err != nil {
 		return usage(stderr, i18n.T("cli3.logs.color_invalid"), false)
 	}
-	opts := logconvert.Options{MinLevel: level, Since: since, Color: color, FromStart: opt.fromStart}
+	opts := logconvert.Options{MinLevel: level, Since: since, Color: color, FromStart: opt.fromStart, Tail: opt.tail}
 	if convert {
 		var reader io.Reader
 		if file == "-" {
@@ -796,6 +796,7 @@ type options struct {
 	caGeneration int
 	follow       bool
 	fromStart    bool
+	tail         int
 	level        string
 	since        string
 	color        string
@@ -805,6 +806,7 @@ type options struct {
 func parse(args []string) ([]string, options, error) {
 	var opt options
 	opt.seen = map[string]bool{}
+	opt.tail = 50
 	pos := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		if strings.HasPrefix(args[i], "-") {
@@ -851,6 +853,16 @@ func parse(args []string) ([]string, options, error) {
 			opt.follow = true
 		case "--from-start":
 			opt.fromStart = true
+		case "--tail":
+			if i+1 >= len(args) {
+				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--tail")
+			}
+			n, err := strconv.Atoi(args[i+1])
+			if err != nil || n < 0 {
+				return nil, opt, fmt.Errorf("%s", i18n.T("cli3.logs.tail_invalid"))
+			}
+			opt.tail = n
+			i++
 		case "--level":
 			if i+1 >= len(args) {
 				return nil, opt, fmt.Errorf(i18n.T("cli3.flag_missing"), "--level")

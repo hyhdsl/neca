@@ -55,6 +55,37 @@ func TestRenderFilterAndMalformed(t *testing.T) {
 	}
 }
 
+func TestTailOffset(t *testing.T) {
+	path := t.TempDir() + "/audit.jsonl"
+	content := "a\nb\nc\nd\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for _, tc := range []struct {
+		n    int
+		want int64
+	}{
+		{1, 6},
+		{2, 4},
+		{3, 2},
+		{9, 0},
+		{0, 8},
+	} {
+		got, err := tailOffset(f, int64(len(content)), tc.n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Fatalf("tailOffset(%d)=%d want %d", tc.n, got, tc.want)
+		}
+	}
+}
+
 func TestFollowFromStart(t *testing.T) {
 	path := t.TempDir() + "/audit.jsonl"
 	if err := os.WriteFile(path, []byte(`{"ts":"2026-12-05T18:00:00Z","event":"a","outcome":"success"}`+"\n"), 0o600); err != nil {

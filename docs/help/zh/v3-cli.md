@@ -278,8 +278,9 @@ neca backup verify --file /secure/neca-backup.tar.gz
 审计文件本身是 JSONL；`logs` 只读转换，不修改审计文件。
 
 ~~~bash
-neca logs                          # 默认跟随 audit.file，从文件末尾开始
-neca logs --from-start             # 先输出已有内容，再持续跟随
+neca logs                          # 默认回放最近 50 条，再持续跟随
+neca logs --tail 100               # 回放最近 100 条
+neca logs --from-start             # 回放全部已有内容，再持续跟随
 neca logs --level WARN             # 只看 WARN/ERROR
 neca logs --since 2026-12-01T00:00:00Z
 neca logs convert --file audit.jsonl
@@ -287,7 +288,7 @@ cat audit.jsonl | neca logs convert --file -
 ~~~
 
 - 默认读取配置中的 `audit.file`；`--file` 可覆盖；`logs convert --file -` 从 stdin 读取。
-- `logs` 默认持续跟随，支持轮转/截断检测；`convert` 一次性读取。
+- `logs` 默认回放最近 50 条后持续跟随，支持轮转/截断检测；`--tail N` 调整回放条数，`--tail 0` 只跟随新记录；`--from-start` 回放全部；`convert` 一次性读取全部。
 - 级别由 `outcome` 派生：`success -> [INFO]`、`denied -> [WARN]`、`failure -> [ERROR]`、缺失 -> `[WARN]`。
 - `--color auto|always|never`，默认自动判断 TTY；`NO_COLOR` 生效。
 - 非法 JSONL 行跳过并写入 stderr；不会中断转换。

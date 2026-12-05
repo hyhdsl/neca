@@ -65,6 +65,7 @@ type Options struct {
 	Since     time.Time
 	Color     bool
 	FromStart bool
+	Tail      int
 }
 
 // Stats 是一次转换的统计。
@@ -216,6 +217,43 @@ func matches(event audit.Event, opts Options) bool {
 	return !ts.Before(opts.Since)
 }
 
+// tailOffset 返回最后 n 条完整记录之前的字节偏移；不足 n 条时返回 0。
+func tailOffset(f *os.File, size int64, n int) (int64, error) {
+	if size <= 0 || n <= 0 {
+		return size, nil
+	}
+	end := size
+	last := make([]byte, 1)
+	if _, err := f.ReadAt(last, size-1); err != nil {
+		return 0, err
+	}
+	if last[0] == '\n' {
+		end--
+	}
+	const chunk = 32 * 1024
+	count := 0
+	for pos := end; pos > 0; {
+		start := pos - chunk
+		if start < 0 {
+			start = 0
+		}
+		buf := make([]byte, pos-start)
+		if _, err := f.ReadAt(buf, start); err != nil {
+			return 0, err
+		}
+		for i := len(buf) - 1; i >= 0; i-- {
+			if buf[i] == '\n' {
+				count++
+				if count == n {
+					return start + int64(i) + 1, nil
+				}
+			}
+		}
+		pos = start
+	}
+	return 0, nil
+}
+
 // Follow 持续读取审计文件，处理截断与轮转；ctx 取消后返回 nil。
 func Follow(ctx context.Context, path string, w, errw io.Writer, opts Options) error {
 	var file *os.File
@@ -238,7 +276,15 @@ func Follow(ctx context.Context, path string, w, errw io.Writer, opts Options) e
 		current = info
 		offset = 0
 		if !fromStart {
-			offset = info.Size()
+			if opts.Tail > 0 {
+				offset, err = tailOffset(f, info.Size(), opts.Tail)
+				if err != nil {
+					_ = f.Close()
+					return err
+				}
+			} else {
+				offset = info.Size()
+			}
 			_, err = f.Seek(offset, io.SeekStart)
 			if err != nil {
 				return err

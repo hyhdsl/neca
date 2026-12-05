@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# 本脚本在测试机用临时 CA 验证 v3 CLI 的 ss/op 签发、吊销、CRL、.ovpn、store 与 audit。
+# 用法: BIN=/tmp/neca-v3 bash scripts/v3-e2e.sh
+set -euo pipefail
+BIN=${BIN:-/tmp/neca-v3}
+ROOT=$(mktemp -d /tmp/neca-e2e.XXXXXX)
+trap 'rm -rf "$ROOT"' EXIT
+cd "$ROOT"
+mkdir -p ca/newcerts clients opclients deploy opdeploy
+: > ca/index.txt
+printf '1000\n' > ca/serial
+printf '1000\n' > ca/crlnumber
+chmod 600 ca/index.txt ca/serial ca/crlnumber
+cat > ca/openssl.cnf <<'CONF'
+[ ca ]
+default_ca = CA_default
+
+[ CA_default ]
+dir = __ROOT__/ca
+database = $dir/index.txt
+new_certs_dir = $dir/newcerts
+certificate = $dir/ca.crt
+private_key = $dir/ca.key
+serial = $dir/serial
+crlnumber = $dir/crlnumber
+default_md = sha256
+default_days = 365
+default_crl_days = 30
+policy = policy_any
+x509_extensions = usr_cert
+
+[ policy_any ]
+commonName = supplied
+
+[ usr_cert ]
+basicConstraints = CA:FALSE
+keyUsage = digitalSignature,keyEncipherment
+extendedKeyUsage = clientAuth
+CONF
+sed -i "s|__ROOT__|$ROOT|g" ca/openssl.cnf
+openssl req -x509 -newkey rsa:2048 -nodes -keyout ca/ca.key -out ca/ca.crt -days 2 -subj "/CN=Neca E2E CA"
+chmod 600 ca/ca.key ca/openssl.cnf
+printf 'TLS-CRYPT-E2E\n' > tls-crypt.key
+chmod 600 tls-crypt.key
+cat > neca.json <<JSON
+{"schemaVersion":1,"storePath":"$ROOT/neca.db","audit":{"file":"$ROOT/audit.jsonl"},"language":"zh-CN"}
+JSON
+cat > ss.json <<JSON
+{"schemaVersion":1,"platform":"ss","name":"e2e-ss","layout":"swanctl","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","caKey":"$ROOT/ca/ca.key","indexFile":"$ROOT/ca/index.txt","clientsDir":"$ROOT/clients","crlFile":"$ROOT/ca/ca.crl.pem","deployCrlDir":"$ROOT/deploy"},"instances":[{"id":"ikev2","service":"strongswan"}],"profiles":{"client":{"days":1,"keyBits":2048}},"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
+JSON
+cat > op.json <<JSON
+{"schemaVersion":1,"platform":"op","name":"e2e-op","layout":"easyrsa3","paths":{"caConf":"$ROOT/ca/openssl.cnf","caCert":"$ROOT/ca/ca.crt","indexFile":"$ROOT/ca/index.txt","clientsDir":"$ROOT/opclients","crlFile":"$ROOT/ca/op.crl.pem","deployCrlDir":"$ROOT/opdeploy","tlsCryptKey":"$ROOT/tls-crypt.key"},"instances":[{"id":"tcp","service":"openvpn-tcp","proto":"tcp","port":443,"remote":"127.0.0.1","dev":"tap"},{"id":"udp","service":"openvpn-udp","proto":"udp","port":1194,"remote":"127.0.0.1","dev":"tap"}],"profiles":{"client":{"days":1,"keyBits":2048}},"exec":{"actions":{"reload":{"argv":["true"],"host":true}}}}
+JSON
+chmod 600 neca.json ss.json op.json
+
+echo "== ss list (empty) =="
+$BIN --config-dir "$ROOT" ss list
+echo "== ss issue =="
+$BIN --config-dir "$ROOT" ss issue alice --profile client --days 1
+echo "== ss list/show =="
+$BIN --config-dir "$ROOT" ss list
+$BIN --config-dir "$ROOT" ss show alice
+echo "== ss status =="
+$BIN --config-dir "$ROOT" ss status
+echo "== ss revoke/reload =="
+$BIN --config-dir "$ROOT" ss revoke alice --reason keyCompromise
+$BIN --config-dir "$ROOT" ss reload
+test -f "$ROOT/ca/ca.crl.pem"
+test -f "$ROOT/deploy/ca.crl.pem"
+
+echo "== op issue/list =="
+$BIN --config-dir "$ROOT" op issue bob --profile client --days 1
+$BIN --config-dir "$ROOT" op list
+ls -1 "$ROOT/opclients"
+grep -q '<tls-crypt>' "$ROOT/opclients/bob-tcp.ovpn"
+grep -q 'proto tcp' "$ROOT/opclients/bob-tcp.ovpn"
+grep -q 'proto udp' "$ROOT/opclients/bob-udp.ovpn"
+echo "== op revoke =="
+$BIN --config-dir "$ROOT" op revoke bob --reason keyCompromise
+test -f "$ROOT/ca/op.crl.pem"
+test -f "$ROOT/opdeploy/crl.pem"
+
+python3 - "$ROOT" <<'PY'
+import sqlite3, sys, os
+root=sys.argv[1]
+con=sqlite3.connect(os.path.join(root,"neca.db"))
+print("credentials:", con.execute("select name,status from credentials order by name").fetchall())
+print("artifacts:", con.execute("select type from artifacts order by type").fetchall())
+print("events:", con.execute("select count(*) from reload_events").fetchone()[0])
+PY
+echo "audit-lines: $(wc -l < "$ROOT/audit.jsonl")"
+echo "PASS"

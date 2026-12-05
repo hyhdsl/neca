@@ -73,8 +73,8 @@ func (d *Driver) List(context.Context) ([]credential.Credential, error) {
 	out := make([]credential.Credential, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, credential.Credential{
-			ID: credential.NewID(d.Platform(), "pki", e.CN), Platform: d.Platform(),
-			InstanceID: "pki", Name: e.CN, Kind: credential.KindX509,
+			ID: credential.NewID(d.Platform(), d.instanceID(), e.CN), Platform: d.Platform(),
+			InstanceID: d.instanceID(), Name: e.CN, Kind: credential.KindX509,
 			Serial: e.Serial, Status: mapStatus(e.Status), NotAfter: e.NotAfter,
 		})
 	}

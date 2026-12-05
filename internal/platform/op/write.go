@@ -300,6 +300,9 @@ func (d *Driver) lock() (*lockfile.Lock, error) {
 	} else {
 		path += ".neca.lock"
 	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("op.lock: %w", err)
+	}
 	return lockfile.Acquire(path)
 }
 

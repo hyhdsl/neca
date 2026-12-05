@@ -51,6 +51,18 @@ neca ss ca backup --dir /secure/neca-ca-backup
 - `ca status` 使用 active 代。
 - `ca backup` 备份 active 代；目录 0700、文件 0600、manifest sha256。
 
+## CRL 刷新
+
+~~~bash
+neca ss ca crl refresh
+neca op ca crl refresh
+~~~
+
+- 使用 active CA 代重新生成并部署 CRL；
+- 自动 reload；
+- 生成失败/加载失败返回错误并审计；
+- 不依赖吊销操作才刷新 CRL。
+
 ## 恢复
 
 ~~~bash

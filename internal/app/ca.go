@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/ca"
 	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/i18n"
@@ -108,6 +109,39 @@ type backupManifest struct {
 	Subject     string
 	Fingerprint string
 	Files       map[string]backupFile
+}
+
+type crlRefresher interface {
+	GenCRL(context.Context) (string, error)
+}
+
+// RefreshCRL 重新生成并部署当前平台/active CA 的 CRL，然后 reload。
+func (a *App) RefreshCRL(ctx context.Context, platformName string) (string, error) {
+	d, ok := a.drivers[platformName]
+	if !ok {
+		return "", i18n.NewError("app.platform_not_configured", platformName)
+	}
+	if gen, err := a.activeCAGeneration(ctx, platformName); err != nil {
+		return "", err
+	} else if gen != nil {
+		var derr error
+		d, derr = a.driverForCA(gen)
+		if derr != nil {
+			return "", derr
+		}
+	}
+	refresher, ok := d.(crlRefresher)
+	if !ok {
+		return "", i18n.NewError("app.crl_refresh_unsupported", platformName)
+	}
+	path, err := refresher.GenCRL(ctx)
+	if err != nil {
+		a.log("ca.crl.refresh", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
+		return "", platformError("app.crl_refresh_failed", err)
+	}
+	a.log("ca.crl.refresh", audit.OutcomeSuccess, platformName, "", map[string]string{"path": path})
+	_ = a.syncCRLPath(ctx, platformName, path)
+	return path, nil
 }
 
 // BackupCA 将 CA 相关文件复制到带时间戳的目录；不包含恢复操作。

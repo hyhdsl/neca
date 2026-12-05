@@ -76,6 +76,8 @@
   "error.app.import_p12_failed": "Failed to parse p12",
   "error.app.store_read_failed": "Failed to read database",
   "error.app.store_write_failed": "Failed to write database",
+  "error.app.crl_refresh_unsupported": "Platform %s does not support CRL refresh",
+  "error.app.crl_refresh_failed": "Failed to refresh CRL",
   "error.app.backup_invalid_archive": "Invalid archive path %q",
   "error.app.backup_duplicate_entry": "Duplicate archive path %q",
   "error.app.backup_missing_manifest": "Backup is missing manifest.json",

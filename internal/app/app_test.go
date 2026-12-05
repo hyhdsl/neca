@@ -82,7 +82,8 @@ func (fakeDriver) Status(context.Context) (*platform.Status, error) {
 func (fakeDriver) Revoke(context.Context, platform.CredentialRef, string) error {
 	return nil
 }
-func (fakeDriver) Reload(context.Context) error { return nil }
+func (fakeDriver) Reload(context.Context) error           { return nil }
+func (fakeDriver) GenCRL(context.Context) (string, error) { return "/tmp/test.crl.pem", nil }
 func (fakeDriver) Issue(context.Context, platform.IssueRequest) (*platform.IssueResult, error) {
 	return &platform.IssueResult{
 		Credential: credential.Credential{ID: "ss/ikev2/alice", Platform: "ss", InstanceID: "ikev2", Name: "alice", Kind: credential.KindX509, Status: credential.StatusActive},
@@ -121,6 +122,23 @@ func TestIssueSurvivesAuditFailure(t *testing.T) {
 	}
 	if _, err := a.store.GetCredential(context.Background(), res.Credential.ID); err != nil {
 		t.Fatalf("credential not saved: %v", err)
+	}
+}
+
+func TestRefreshCRL(t *testing.T) {
+	dir, _ := setup(t)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.UseDriver(fakeDriver{})
+	path, err := a.RefreshCRL(context.Background(), "ss")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path == "" {
+		t.Fatal("empty CRL path")
 	}
 }
 

@@ -76,6 +76,8 @@
   "error.app.import_p12_failed": "解析 p12 失敗",
   "error.app.store_read_failed": "讀取資料庫失敗",
   "error.app.store_write_failed": "寫入資料庫失敗",
+  "error.app.crl_refresh_unsupported": "平台 %s 不支援 CRL 刷新",
+  "error.app.crl_refresh_failed": "刷新 CRL 失敗",
   "error.app.backup_invalid_archive": "非法封存路徑 %q",
   "error.app.backup_duplicate_entry": "重複封存路徑 %q",
   "error.app.backup_missing_manifest": "備份缺少 manifest.json",

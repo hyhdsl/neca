@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -363,10 +364,14 @@ func (a *App) Renew(ctx context.Context, platformName, name string, req platform
 	var err error
 	if oldErr == nil && old.CAFingerprint != "" {
 		gen, gerr := a.store.FindCAGenerationByFingerprint(ctx, platformName, old.CAFingerprint)
-		if gerr != nil {
+		if gerr == nil {
+			res, err = a.IssueCARotation(ctx, platformName, gen.Generation, req)
+		} else if errors.Is(gerr, sql.ErrNoRows) {
+			// 初始改用的 CA 可能没有 generation 行；按普通证书续期处理。
+			res, err = a.Issue(ctx, platformName, req)
+		} else {
 			return nil, i18n.WrapError("app.renew_generation_missing", nil, gerr)
 		}
-		res, err = a.IssueCARotation(ctx, platformName, gen.Generation, req)
 	} else {
 		res, err = a.Issue(ctx, platformName, req)
 	}
@@ -390,16 +395,23 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 		return errf("revoke_imported", ref.Name)
 	}
 	if err == nil && c.CAFingerprint != "" {
-		drv, gen, derr := a.driverForGeneration(ctx, platformName, c.CAFingerprint)
-		if derr != nil {
-			return derr
+		gen, gerr := a.store.FindCAGenerationByFingerprint(ctx, platformName, c.CAFingerprint)
+		if gerr == nil {
+			drv, derr := a.driverForCA(gen)
+			if derr != nil {
+				return derr
+			}
+			if rerr := a.revokeWithDriver(ctx, platformName, drv, ref, reason); rerr != nil {
+				return rerr
+			}
+			a.log("ca.rotate.revoke", audit.OutcomeSuccess, platformName, ref.Name,
+				map[string]string{"generation": fmt.Sprint(gen.Generation), "ca": gen.Fingerprint})
+			return nil
 		}
-		if rerr := a.revokeWithDriver(ctx, platformName, drv, ref, reason); rerr != nil {
-			return rerr
+		if !errors.Is(gerr, sql.ErrNoRows) {
+			return i18n.WrapError("app.ca_rotate.generation_missing", nil, gerr)
 		}
-		a.log("ca.rotate.revoke", audit.OutcomeSuccess, platformName, ref.Name,
-			map[string]string{"generation": fmt.Sprint(gen.Generation), "ca": gen.Fingerprint})
-		return nil
+		// 没有 generation 行时使用当前平台驱动吊销（例如初始 adopt 的 CA）。
 	}
 	if err := a.revokeWithDriver(ctx, platformName, d, ref, reason); err != nil {
 		return err

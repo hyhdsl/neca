@@ -13,6 +13,21 @@ let aggregatePlatforms = new Set(["ss", "op"]);
 let importSource = "cert";
 let p12PasswordPath = "";
 
+function byteText(value) {
+  const n = Number(value || 0);
+  if (!n) return "-";
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+  return (n / (1024 * 1024 * 1024)).toFixed(1) + " GB";
+}
+
+function dateText(value) {
+  if (!value) return "-";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "-" : d.toISOString().slice(0, 10);
+}
+
 function mono(value) { return h("span", { class: "mono" }, value); }
 function muted(value) { return h("span", { class: "muted" }, value); }
 function toneFor(status) {
@@ -206,7 +221,10 @@ function backupPage(ctx) {
     notice(t("backup.confirm"), "danger"),
     button(t("common.restore"), async () => { if (await ctx.confirm("confirm.title", "confirm.body", t("backup.confirm"), true)) toast(t("toast.action")); }, "danger")
   ]), "RESTORE");
-  return h("div", { class: "page-body" }, [h("div", { class: "page-grid-3" }, [create, verify, restore])]);
+  const archives = card(t("backup.archives"), t("backup.readOnly"), backupArchives.length ? table([t("common.name"), t("common.size"), t("common.modified")], backupArchives.map((a) => [mono(a.name || "-"), byteText(a.bytes), dateText(a.modified)])) : emptyState("BK", "common.noData", "backup.archiveEmpty"), "ARCHIVES");
+  const rootRows = roots.map((r) => [mono(r.key || r.id || "-"), mono(r.path || "-"), r.readOnly ? t("backup.readOnly") : t("backup.readWrite")]);
+  const rootList = card(t("backup.roots"), t("backup.rootsSub"), roots.length ? table([t("common.name"), t("backup.rootPath"), t("backup.access")], rootRows) : emptyState("RT", "common.noData", "backup.rootsEmpty"), "ROOTS");
+  return h("div", { class: "page-body" }, [h("div", { class: "page-grid-3" }, [create, verify, restore]), h("div", { class: "page-grid-2" }, [archives, rootList])]);
 }
 
 function securityCard(ctx) {

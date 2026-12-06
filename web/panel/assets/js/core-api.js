@@ -32,3 +32,7 @@ export function audit() {
 export function backups() {
   return get("/api/core/backups");
 }
+
+export function roots() {
+  return get("/api/core/roots");
+}

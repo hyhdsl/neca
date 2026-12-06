@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/hyhdsl/neca/internal/webauth"
 )
 
 func (s *server) corePlatformsAPI(w http.ResponseWriter, r *http.Request) {
@@ -56,6 +58,22 @@ func (s *server) coreBackupsAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.coreCall(w, r, "backup.list", map[string]any{"limit": 100})
+}
+
+func (s *server) coreRootsAPI(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
+		return
+	}
+	if _, ok := s.sessionOnly(w, r); !ok {
+		return
+	}
+	cfg, err := webauth.LoadRootPaths(s.cfg.RootPathFile)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "roots_unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"roots": cfg.Roots})
 }
 
 func (s *server) coreRuntimeAPI(w http.ResponseWriter, r *http.Request) {

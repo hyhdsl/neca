@@ -2,7 +2,7 @@
 import { initI18n, t } from "./i18n.js";
 import { applyTheme } from "./theme.js";
 import { getPlatform, setPlatform, platformMeta, navFor, secondaryNav } from "./platform.js";
-import { mockApi, credentials as coreCredentialRows, caByPlatform, runtimeByPlatform, auditEvents as mockAuditEvents, logs as mockLogs, backupArchives as mockBackups } from "./mock-data.js";
+import { mockApi, credentials as coreCredentialRows, caByPlatform, runtimeByPlatform, auditEvents as mockAuditEvents, logs as mockLogs, backupArchives as mockBackups, roots as mockRoots } from "./mock-data.js";
 import * as coreApi from "./core-api.js";
 import { h, clear } from "./components.js";
 import { pageMeta } from "./page-meta.js";
@@ -96,7 +96,14 @@ function applyCoreAudit(payload) {
 function applyCoreBackups(payload) {
   const entries = payload && payload.entries;
   if (!Array.isArray(entries)) return false;
-  mockBackups.splice(0, mockBackups.length, ...entries.map((e) => ({ name: e.name, meta: (e.name || "-") + " · " + coreBytes(e.bytes) + " · " + coreDate(e.modified) })));
+  mockBackups.splice(0, mockBackups.length, ...entries.map((e) => ({ name: e.name, bytes: e.bytes, modified: e.modified, meta: (e.name || "-") + " · " + coreBytes(e.bytes) + " · " + coreDate(e.modified) })));
+  return true;
+}
+
+function applyCoreRoots(payload) {
+  const entries = payload && payload.roots;
+  if (!Array.isArray(entries)) return false;
+  mockRoots.splice(0, mockRoots.length, ...entries.map((r) => ({ key: r.id, label: r.id, path: r.path, readOnly: !!r.readOnly, entries: [] })));
   return true;
 }
 
@@ -171,13 +178,14 @@ async function hydrateCore() {
   if (coreHydratedFor === target || coreHydratingFor === target) return;
   coreHydratingFor = target;
   try {
-    const [credResult, caResult, statusResult, runtimeResult, auditResult, backupResult] = await Promise.allSettled([
+    const [credResult, caResult, statusResult, runtimeResult, auditResult, backupResult, rootsResult] = await Promise.allSettled([
       coreApi.credentials(target),
       coreApi.ca(target),
       coreApi.status(target),
       coreApi.runtime(target),
       coreApi.audit(),
-      coreApi.backups()
+      coreApi.backups(),
+      coreApi.roots()
     ]);
     if (platform !== target) return;
     let applied = false;
@@ -197,6 +205,9 @@ async function hydrateCore() {
     }
     if (backupResult.status === "fulfilled") {
       applied = applyCoreBackups(backupResult.value) || applied;
+    }
+    if (rootsResult.status === "fulfilled") {
+      applied = applyCoreRoots(rootsResult.value) || applied;
     }
     coreHydratedFor = target;
     if (applied) render();

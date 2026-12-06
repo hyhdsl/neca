@@ -128,6 +128,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/core/runtime", s.coreRuntimeAPI)
 	mux.HandleFunc("/api/core/audit", s.coreAuditAPI)
 	mux.HandleFunc("/api/core/backups", s.coreBackupsAPI)
+	mux.HandleFunc("/api/core/roots", s.coreRootsAPI)
 	mux.HandleFunc("/assets/", staticAsset)
 	mux.HandleFunc("/locales/", staticAsset)
 	mux.HandleFunc("/", s.app)

@@ -49,7 +49,7 @@ func (a *App) Import(ctx context.Context, platformName string, req ImportRequest
 	if cfg == nil {
 		return nil, errf("platform_not_configured", platformName)
 	}
-	if cfg.Platform != config.PlatformSS && cfg.Platform != config.PlatformOP {
+	if cfg.Platform != config.PlatformSS {
 		return nil, errf("import_platform_unsupported", platformName)
 	}
 	var cert *x509.Certificate

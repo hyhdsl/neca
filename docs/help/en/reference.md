@@ -31,7 +31,7 @@ Platforms: ss (strongSwan), op (OpenVPN), wg (WireGuard).
 | <platform> issue NAME | Issue a credential | Writes CA/client files/database |
 | <platform> revoke NAME | Revoke a credential | Writes CA/CRL/database |
 | <platform> renew NAME | Issue a new certificate then revoke the old one | Writes CA/client files/database |
-| <platform> import | Import external cert/key or p12 | Writes database, no issuance |
+| ss import | Import external cert/key or p12 (strongSwan only) | Writes database, no issuance |
 | <platform> status | Platform health/status | Read-only |
 | <platform> reload | Run the configured reload action | Runs an external command |
 

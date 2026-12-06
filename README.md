@@ -19,7 +19,7 @@
 ## ✨ 能力
 
 - 平台上下文 CLI：`neca <ss|op|wg> <cmd>`；TTY 下可进入交互 shell。
-- 凭据：list/show/issue/revoke/renew、外部 cert/key 与 p12 导入。
+- 凭据：list/show/issue/revoke/renew；外部 cert/key 与 p12 导入仅支持 strongSwan。
 - CA：adopt/status/backup/restore、create/verify、双代轮换、信任部署、OpenVPN 双 CA 客户端制品。
 - 运行态：clients/connections/pools/crls，`--sync` 刷新快照。
 - 多平台只读聚合：`ss+op`、`ss+op+wg` 的 `list/status`。

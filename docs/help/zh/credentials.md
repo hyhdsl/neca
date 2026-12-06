@@ -48,7 +48,7 @@ neca ss renew alice --profile client
 
 `renew` 先签发新证书，成功后再吊销旧证书；旧证书吊销失败会返回错误，不会静默成功。
 
-## 外部导入
+## 外部导入（仅 strongSwan）
 
 ~~~bash
 neca ss import --cert ext.crt --key ext.key --name ext
@@ -58,6 +58,8 @@ neca ss import --p12 ext.p12 --password-file pass.txt --name extp12
 - 私钥文件要求 0600；
 - p12 口令文件 0600；
 - 导入凭据不能通过 neca 续期/吊销，需原平台处理。
+- Web 面板不提供证书导入；请使用 CLI。
+- 除非必须保留外部生命周期，否则更推荐吊销旧凭据后由 nEca 重新签发，以便续期、吊销和审计统一由 nEca 管理。
 
 ## 运行态
 

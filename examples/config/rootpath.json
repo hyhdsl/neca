@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "roots": [
+    {
+      "id": "certificates",
+      "path": "/var/lib/neca",
+      "readOnly": true
+    }
+  ]
+}

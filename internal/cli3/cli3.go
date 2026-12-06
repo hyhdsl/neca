@@ -72,6 +72,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, version.Get().StringFor("neca"))
 		return 0
 	}
+	if len(rest) > 0 && rest[0] == "web" {
+		return dispatchWeb(rest[1:], configDir, stdin, stdout, stderr)
+	}
 	var vopt options
 	if len(rest) > 0 {
 		var vpos []string

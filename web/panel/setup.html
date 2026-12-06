@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- 本文件在 web.json 或认证库缺失时显示，禁止进入业务页面。 -->
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>neca · setup required</title>
+  <link rel="stylesheet" href="/assets/css/tokens.css">
+  <link rel="stylesheet" href="/assets/css/base.css">
+  <link rel="stylesheet" href="/assets/css/login.css">
+</head>
+<body class="auth-page">
+  <main class="setup-shell">
+    <div class="auth-kicker">NECA / SETUP REQUIRED</div>
+    <h1>缺少配置文件</h1>
+    <p class="auth-muted">Web 只显示缺失项，不展示业务数据，也不提供默认密码。</p>
+    <div class="setup-files">
+      <span>web.json</span><span>necah.json</span><span>rootpath.json</span><span>web.db</span><span>web-session.key</span>
+    </div>
+    <p>复制仓库泛例配置，然后在主机上运行：</p>
+    <pre><code>neca web password set</code></pre>
+    <p class="auth-muted">配置完整并设置管理员密码后，才显示登录页。</p>
+  </main>
+</body>
+</html>

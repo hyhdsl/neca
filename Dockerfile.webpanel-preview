@@ -1,0 +1,7 @@
+# 本文件用已构建的 Linux 面板二进制创建即时预览镜像。
+# 源码可复现构建仍保留在 Dockerfile.webpanel。
+FROM scratch
+COPY dist/neca-webpanel-linux-amd64 /webpanel
+ENV NECA_WEB_ADDR=:8088
+EXPOSE 8088
+ENTRYPOINT ["/webpanel"]

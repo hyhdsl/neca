@@ -14,6 +14,7 @@ services:
       context: .
       dockerfile: Dockerfile.dev
     image: neca-dev
+    pull_policy: build
     working_dir: /src
     tty: true
     stdin_open: true
@@ -22,6 +23,24 @@ services:
       - ./:/src
       - neca-gomod:/go/pkg/mod
       - neca-gocache:/root/.cache/go-build
+
+  webpanel:
+    profiles: ["web-preview"]
+    build:
+      context: .
+      dockerfile: Dockerfile.webpanel-preview
+    image: neca-webpanel
+    pull_policy: build
+    environment:
+      NECA_WEB_ADDR: ":8088"
+      NECA_WEB_CONFIG: "/data/web.json"
+    volumes:
+      # State lives outside the repository; make sets NECA_WEB_PREVIEW_DIR to ~/.dsh/neca-web-preview.
+      - "${NECA_WEB_PREVIEW_DIR:-../neca-web-preview}:/data"
+    ports:
+      # Docker requires an IP for host binding; browser access and WebAuthn origin are http://localhost:8088.
+      - "${NECA_WEB_BIND:-127.0.0.1}:${NECA_WEB_PORT:-8088}:8088"
+    restart: "no"
 
 volumes:
   neca-gomod:

@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- 本文件是 neca Web 的强制登录入口。 -->
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="referrer" content="no-referrer">
+  <title>neca · secure access</title>
+  <link rel="stylesheet" href="/assets/css/tokens.css">
+  <link rel="stylesheet" href="/assets/css/base.css">
+  <link rel="stylesheet" href="/assets/css/login.css">
+</head>
+<body class="auth-page">
+  <main class="auth-shell">
+    <section class="auth-brand" aria-label="neca">
+      <div class="auth-brand-top">
+        <div class="auth-logo" aria-hidden="true">n</div>
+        <div>
+          <div class="auth-wordmark">neca</div>
+          <div class="auth-kicker">CONTROL PLANE</div>
+        </div>
+      </div>
+      <div class="auth-brand-copy">
+        <div class="auth-kicker">NECA / SECURE ACCESS</div>
+        <h1 data-i18n="auth.heading">进入控制面。</h1>
+        <p data-i18n="auth.lead">使用管理员凭据建立本机会话。</p>
+      </div>
+      <div class="auth-brand-bottom">
+        <div class="auth-kicker">LOCAL / LOOPBACK</div>
+        <p data-i18n="auth.local">服务只接受本机回环连接。</p>
+        <p class="auth-muted" data-i18n="auth.localNote">凭据只用于本机认证；不发送到第三方。</p>
+      </div>
+      <div class="auth-version">neca control plane · PASSWORD / PASSKEY</div>
+    </section>
+    <section class="auth-side">
+      <div class="auth-card">
+        <div class="auth-card-head">
+          <div>
+            <div class="auth-kicker">SECURE ACCESS</div>
+            <h2 id="auth-title" data-i18n="auth.title">密码登录</h2>
+            <p class="auth-muted" id="auth-sub" data-i18n="auth.sub">单管理员 · 强制登录</p>
+          </div>
+          <span id="auth-mode-badge" class="auth-badge" data-i18n="auth.passwordOnly">仅密码</span>
+        </div>
+        <form id="login-form" novalidate>
+          <label for="password" data-i18n="auth.passwordLabel">管理员密码</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required
+                 data-i18n-placeholder="auth.passwordPlaceholder" placeholder="输入管理员密码">
+          <button id="login-submit" type="submit" class="auth-primary" data-i18n="auth.signIn">登录</button>
+        </form>
+        <p id="login-error" class="auth-error" role="alert" hidden></p>
+        <div id="passkey-panel" hidden>
+          <div class="auth-divider"></div>
+          <p id="passkey-hint" class="auth-muted" data-i18n="auth.passkeyHint" hidden>密码已通过，请继续使用 Passkey。</p>
+          <p class="auth-note" data-i18n="auth.passkeySub">由本机认证器选择已注册的 Passkey。</p>
+          <button id="passkey-login" type="button" class="auth-primary" data-i18n="auth.passkeySignIn">使用 Passkey 登录</button>
+        </div>
+        <div class="auth-divider"></div>
+        <p class="auth-note" data-i18n="auth.note">登录页不会列出已注册的 Passkey。认证失败只显示通用错误。</p>
+        <p class="auth-foot" data-i18n="auth.foot">没有本机凭据？请由 root 在本机设置。</p>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/assets/js/login.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "listen": "127.0.0.1:8088",
+  "baseURL": "http://localhost:8088",
+  "helperSocket": "/run/neca/necah.sock",
+  "helperTimeout": "5s",
+  "authDB": "/var/lib/neca/web/web.db",
+  "rootPathFile": "/etc/neca/rootpath.json",
+  "sessionTTL": "12h",
+  "trustedOrigins": ["http://localhost:8088"]
+}

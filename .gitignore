@@ -1,6 +1,9 @@
 # 构建产物（Makefile 输出目录）
 /dist/
 
+# 旧版仓库内 Web 预览状态（已迁移到 $HOME/.dsh/neca-web-preview；仅作防误提交）
+/.neca-preview/
+
 # 本机构建得到的二进制
 /neca
 /neca.exe

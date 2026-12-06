@@ -1,0 +1,17 @@
+# Gitleaks 配置：保留默认规则，只豁免本地生成物与刻意用于脱敏测试的假 PEM。
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "local build/preview artifacts are ignored by Git"
+paths = [
+  '''^dist/.*'''
+]
+
+[[allowlists]]
+description = "test-only fake PEM fixtures used to verify parsing/redaction"
+paths = [
+  '''^internal/runner/runner_test\.go$''',
+  '''^internal/core/import_certkey_test\.go$''',
+  '''^internal/core/import_test\.go$'''
+]

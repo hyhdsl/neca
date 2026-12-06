@@ -50,7 +50,8 @@ build-lite: ## 交叉编译 lite CLI（linux/amd64、linux/arm64）
 build-webpanel: ## 构建 Phase 1 静态 Web 面板 Linux 二进制到 dist/
 	@mkdir -p $(DIST)
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "-s -w" -o $(DIST)/neca-webpanel-linux-amd64 ./cmd/webpanel
-	@echo "[OK]   Web panel: $(DIST)/neca-webpanel-linux-amd64"
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "-s -w" -o $(DIST)/neca-webpanel-linux-arm64 ./cmd/webpanel
+	@echo "[OK]   Web panel: $(DIST)/neca-webpanel-linux-amd64, $(DIST)/neca-webpanel-linux-arm64"
 
 webpanel-preview-setup: ## 初始化仓库外 Web 预览状态与管理员密码
 	@mkdir -p "$(NECA_WEB_PREVIEW_DIR)"

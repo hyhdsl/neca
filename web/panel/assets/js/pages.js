@@ -105,6 +105,10 @@ function overview(ctx) {
   ]);
 }
 
+function credentialsPage(ctx) {
+  const query = credQuery.toLowerCase();
+  const rows = credentials.filter((c) => c.code === ctx.platform && (!query || c.name.toLowerCase().includes(query) || c.serial.toLowerCase().includes(query)));
+  const selected = rows.find((c) => c.name === selectedCredential) || rows[0];
   const writeName = input({ value: selected ? selected.name : "", placeholder: t("write.name") });
   const writeProfile = input({ value: "client", placeholder: t("write.profile") });
   const writeDays = input({ value: "30", type: "number", placeholder: t("write.days") });
@@ -134,10 +138,7 @@ function overview(ctx) {
       button(t("write.revoke"), () => runWrite("revoke"), "danger")
     ])
   ]), "PHASE 2B");
-function credentialsPage(ctx) {
-  const query = credQuery.toLowerCase();
-  const rows = credentials.filter((c) => c.code === ctx.platform && (!query || c.name.toLowerCase().includes(query) || c.serial.toLowerCase().includes(query)));
-  const selected = rows.find((c) => c.name === selectedCredential) || rows[0];
+
   const search = h("input", { class: "input", placeholder: t("credentials.search"), value: credQuery, oninput: (event) => { credQuery = event.target.value; appRerender(); } });
   const filters = ctx.platform === "ss" ? button(t("common.import"), () => ctx.navigate("import"), "ghost") : null;
   const rowsEl = table(

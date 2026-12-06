@@ -117,8 +117,10 @@ func helperStatusCode(err error) int {
 	var he *helperError
 	if errors.As(err, &he) {
 		switch he.Code {
-		case "invalid_params":
+		case "invalid_params", "confirm_required":
 			return http.StatusBadRequest
+		case "write_disabled":
+			return http.StatusForbidden
 		case "not_found":
 			return http.StatusNotFound
 		case "helper_unavailable":

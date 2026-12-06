@@ -9,6 +9,12 @@ import (
 	"testing"
 )
 
+func TestWriteDisabledStatus(t *testing.T) {
+	if got := helperStatusCode(&helperError{Code: "write_disabled"}); got != http.StatusForbidden {
+		t.Fatalf("status = %d", got)
+	}
+}
+
 func TestHelperClientUnixSocket(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "necah.sock")
 	ln, err := net.Listen("unix", socket)

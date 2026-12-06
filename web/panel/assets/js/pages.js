@@ -4,6 +4,7 @@ import { getTheme, setTheme } from "./theme.js";
 import { h, button, badge, card, field, input, select, table, toast, emptyState, confirmAction, clear } from "./components.js";
 import { createCredential, credentialJSON, supported } from "./passkey-client.js";
 import { credentials, caByPlatform, runtimeByPlatform, auditEvents, logs, backupArchives, roots } from "./mock-data.js";
+import { issueCredential, revokeCredential, renewCredential } from "./core-api.js";
 
 let credQuery = "";
 let selectedCredential = "alice@edge-01";
@@ -104,6 +105,33 @@ function overview(ctx) {
   ]);
 }
 
+  const writeName = input({ value: selected ? selected.name : "", placeholder: t("write.name") });
+  const writeProfile = input({ value: "client", placeholder: t("write.profile") });
+  const writeDays = input({ value: "30", type: "number", placeholder: t("write.days") });
+  const runWrite = async (kind) => {
+    const name = String(writeName.value || "").trim();
+    if (!name) { toast(t("write.nameRequired")); return; }
+    if (!(await ctx.confirm("confirm.title", "confirm.body", t("write.confirm"), kind === "revoke"))) return;
+    const payload = { platform: ctx.platform, name, profile: String(writeProfile.value || "").trim(), days: Number(writeDays.value) || 0, confirm: true };
+    try {
+      if (kind === "issue") await issueCredential(payload);
+      else if (kind === "renew") await renewCredential(payload);
+      else await revokeCredential(payload);
+      toast(t("write.accepted"));
+    } catch (err) {
+      toast(err && (err.code === "write_disabled" || err.status === 403) ? t("write.disabled") : t("write.failed"));
+    }
+  };
+  const writeCard = card(t("write.title"), t("write.sub"), h("div", { class: "form-grid" }, [
+    field(t("write.name"), writeName),
+    field(t("write.profile"), writeProfile),
+    field(t("write.days"), writeDays),
+    h("div", { class: "button-row" }, [
+      button(t("write.issue"), () => runWrite("issue"), "primary"),
+      button(t("write.renew"), () => runWrite("renew"), "ghost"),
+      button(t("write.revoke"), () => runWrite("revoke"), "danger")
+    ])
+  ]), "PHASE 2B");
 function credentialsPage(ctx) {
   const query = credQuery.toLowerCase();
   const rows = credentials.filter((c) => c.code === ctx.platform && (!query || c.name.toLowerCase().includes(query) || c.serial.toLowerCase().includes(query)));
@@ -138,7 +166,8 @@ function credentialsPage(ctx) {
         kv([[t("common.platform"), selected.platform], [t("common.generation"), selected.gen], [t("common.serial"), selected.serial], [t("common.expires"), selected.expires], [t("common.fingerprint"), selected.fingerprint]]),
         h("div", { class: "button-row" }, [button(t("common.copyFingerprint"), async () => { try { await navigator.clipboard.writeText(selected.fingerprint); } catch (err) {} toast(t("toast.copied")); }, "ghost"), button(t("common.viewCertificate"), () => toast(t("toast.action")), "primary")])
       ]) : emptyState("CR", "common.noData", "credentials.meta"))
-    ])
+    ]),
+    h("div", { class: "page-grid-1" }, [writeCard])
   ]);
 }
 

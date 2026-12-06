@@ -4,7 +4,12 @@
   "coreConfigDir": "/etc/neca",
   "allowedUID": 0,
   "allowedGID": 0,
-  "writeMode": false,
+  "writeMode": true,
+  "allowedWriteOperations": [
+    "credential.issue",
+    "credential.revoke",
+    "credential.renew"
+  ],
   "allowedOperations": [
     "health",
     "platforms.list",

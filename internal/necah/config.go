@@ -25,7 +25,7 @@ type Config struct {
 	Timeout                string   `json:"timeout"`
 }
 
-// WriteOperations 是 Phase 2B 预留的写方法；当前 writeMode=false 时必须被稳定拒绝。
+// WriteOperations 是受控写方法；未在 allowedWriteOperations 中或 writeMode=false 时必须被稳定拒绝。
 var WriteOperations = []string{
 	"credential.issue",
 	"credential.revoke",

@@ -50,6 +50,10 @@ chmod 0755 /usr/local/sbin/neca-wg-reload
 
 样例 wg.json 的 reload 指向该 helper。
 
+## 写模式
+
+`necah.json` 样板已按发布决定启用 `writeMode`，并只允许 `credential.issue`、`credential.revoke`、`credential.renew`。启用前必须确认 `allowedWriteOperations` 与部署策略一致；不要为了省事放开不存在的操作。helper 仍只接受 root/受信 peer，并继续校验 confirm、Origin/CSRF（Web）和共享写锁。
+
 ## 重要
 
 neca **不会**在首次启动时自动生成这些文件。复制、修改、校验路径后再运行：

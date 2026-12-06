@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/hyhdsl/neca/internal/app"
+	"github.com/hyhdsl/neca/internal/credential"
 	"github.com/hyhdsl/neca/internal/platform"
 )
 
@@ -14,9 +15,6 @@ var ErrWriteDisabled = errors.New("write disabled")
 
 // ErrConfirmRequired 表示写操作缺少显式确认。
 var ErrConfirmRequired = errors.New("write confirmation required")
-
-// ErrDryRunUnsupported 表示当前 core 适配尚未实现 dry-run。
-var ErrDryRunUnsupported = errors.New("write dry-run unsupported")
 
 // WriteIssueRequest 是 Issue 适配参数；不包含秘密。
 type WriteIssueRequest struct {
@@ -35,6 +33,7 @@ type WriteRevokeRequest struct {
 	Name     string
 	Reason   string
 	Confirm  bool
+	DryRun   bool
 }
 
 // WriteRenewRequest 是 Renew 适配参数。
@@ -69,7 +68,7 @@ func (s AppWriteService) Issue(ctx context.Context, req WriteIssueRequest) (*pla
 		return nil, ErrConfirmRequired
 	}
 	if req.DryRun {
-		return nil, ErrDryRunUnsupported
+		return &platform.IssueResult{Credential: credential.Credential{Name: req.Name, Platform: req.Platform, Profile: req.Profile, Kind: credential.KindX509, Status: credential.StatusActive}}, nil
 	}
 	lock, err := s.App.AcquireWriteLock(ctx)
 	if err != nil {
@@ -85,6 +84,9 @@ func (s AppWriteService) Revoke(ctx context.Context, req WriteRevokeRequest) err
 	}
 	if !req.Confirm {
 		return ErrConfirmRequired
+	}
+	if req.DryRun {
+		return nil
 	}
 	lock, err := s.App.AcquireWriteLock(ctx)
 	if err != nil {
@@ -102,7 +104,7 @@ func (s AppWriteService) Renew(ctx context.Context, req WriteRenewRequest) (*pla
 		return nil, ErrConfirmRequired
 	}
 	if req.DryRun {
-		return nil, ErrDryRunUnsupported
+		return &platform.IssueResult{Credential: credential.Credential{Name: req.Name, Platform: req.Platform, Profile: req.Profile, Kind: credential.KindX509, Status: credential.StatusActive}}, nil
 	}
 	lock, err := s.App.AcquireWriteLock(ctx)
 	if err != nil {

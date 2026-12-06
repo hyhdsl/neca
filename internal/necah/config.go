@@ -13,15 +13,16 @@ import (
 
 // Config 是 necah.json 的运行时视图。
 type Config struct {
-	SchemaVersion     int      `json:"schemaVersion"`
-	Socket            string   `json:"socket"`
-	CoreConfigDir     string   `json:"coreConfigDir"`
-	AllowedUID        int      `json:"allowedUID"`
-	AllowedGID        int      `json:"allowedGID"`
-	WriteMode         bool     `json:"writeMode"`
-	AllowedOperations []string `json:"allowedOperations"`
-	MaxRequestBytes   int64    `json:"maxRequestBytes"`
-	Timeout           string   `json:"timeout"`
+	SchemaVersion          int      `json:"schemaVersion"`
+	Socket                 string   `json:"socket"`
+	CoreConfigDir          string   `json:"coreConfigDir"`
+	AllowedUID             int      `json:"allowedUID"`
+	AllowedGID             int      `json:"allowedGID"`
+	WriteMode              bool     `json:"writeMode"`
+	AllowedOperations      []string `json:"allowedOperations"`
+	AllowedWriteOperations []string `json:"allowedWriteOperations"`
+	MaxRequestBytes        int64    `json:"maxRequestBytes"`
+	Timeout                string   `json:"timeout"`
 }
 
 // WriteOperations 是 Phase 2B 预留的写方法；当前 writeMode=false 时必须被稳定拒绝。
@@ -112,7 +113,14 @@ func (c Config) Validate() error {
 		return errors.New("necah allowedUID/allowedGID must be non-negative")
 	}
 	if c.WriteMode {
-		return errors.New("necah writeMode must remain false until Phase 2B is implemented")
+		if len(c.AllowedWriteOperations) == 0 {
+			return errors.New("necah writeMode requires allowedWriteOperations")
+		}
+		for _, op := range c.AllowedWriteOperations {
+			if !IsWriteOperation(op) {
+				return fmt.Errorf("necah write operation %q is not allowed", op)
+			}
+		}
 	}
 	if _, err := time.ParseDuration(c.Timeout); err != nil {
 		return fmt.Errorf("necah timeout: %w", err)
@@ -129,6 +137,19 @@ func (c Config) Validate() error {
 		return errors.New("necah allowedOperations is empty")
 	}
 	return nil
+}
+
+// AllowsWrite 判断写操作是否被显式允许。
+func (c Config) AllowsWrite(op string) bool {
+	if !c.WriteMode {
+		return false
+	}
+	for _, allowed := range c.AllowedWriteOperations {
+		if allowed == op {
+			return true
+		}
+	}
+	return false
 }
 
 // Allows 判断操作是否在只读白名单内。

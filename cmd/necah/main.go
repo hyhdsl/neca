@@ -34,7 +34,7 @@ func main() {
 	defer core.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := necah.NewServer(cfg, necah.AppService{App: core}).Serve(ctx); err != nil {
+	if err := necah.NewServerWithWrite(cfg, necah.AppService{App: core}, necah.AppWriteService{App: core, Enabled: cfg.WriteMode}).Serve(ctx); err != nil {
 		log.Printf("necah: %v", err)
 		os.Exit(1)
 	}

@@ -28,14 +28,20 @@ type peerStateKey struct{}
 
 // Server 是 necah 的 Unix socket 服务。
 type Server struct {
-	cfg Config
-	svc Service
-	hs  *http.Server
+	cfg      Config
+	svc      Service
+	writeSvc WriteService
+	hs       *http.Server
 }
 
-// NewServer 创建 necah 服务。
+// NewServer 创建只读 necah 服务；写服务需要 NewServerWithWrite。
 func NewServer(cfg Config, svc Service) *Server {
-	s := &Server{cfg: cfg, svc: svc}
+	return NewServerWithWrite(cfg, svc, nil)
+}
+
+// NewServerWithWrite 创建可选写服务的 necah 服务。
+func NewServerWithWrite(cfg Config, svc Service, writeSvc WriteService) *Server {
+	s := &Server{cfg: cfg, svc: svc, writeSvc: writeSvc}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/call", s.handleCall)
 	s.hs = &http.Server{
@@ -132,8 +138,14 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if IsWriteOperation(req.Operation) {
-		log.Printf("necah operation=%s request_id=%s outcome=write_disabled", req.Operation, req.RequestID)
-		writeWireError(w, http.StatusForbidden, req.RequestID, "write_disabled", "write mode is disabled")
+		var p Params
+		if len(req.Params) > 0 {
+			if err := json.Unmarshal(req.Params, &p); err != nil {
+				writeWireError(w, http.StatusBadRequest, req.RequestID, "invalid_params", "invalid params")
+				return
+			}
+		}
+		s.handleWriteCall(w, r, req, p)
 		return
 	}
 	if !s.cfg.Allows(req.Operation) {
@@ -160,6 +172,69 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, Response{SchemaVersion: SchemaVersion, RequestID: req.RequestID, OK: true, Data: data})
+}
+
+func (s *Server) handleWriteCall(w http.ResponseWriter, r *http.Request, req Request, p Params) {
+	if !s.cfg.AllowsWrite(req.Operation) {
+		log.Printf("necah operation=%s request_id=%s outcome=write_disabled", req.Operation, req.RequestID)
+		writeWireError(w, http.StatusForbidden, req.RequestID, "write_disabled", "write mode is disabled")
+		return
+	}
+	if s.writeSvc == nil {
+		writeWireError(w, http.StatusServiceUnavailable, req.RequestID, "write_unavailable", "write service unavailable")
+		return
+	}
+	if !p.Confirm {
+		writeWireError(w, http.StatusBadRequest, req.RequestID, "confirm_required", "explicit confirmation required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfgTimeout())
+	defer cancel()
+	var data any
+	var err error
+	switch req.Operation {
+	case "credential.issue":
+		res, ierr := s.writeSvc.Issue(ctx, WriteIssueRequest{Platform: p.Platform, Name: p.Name, Profile: p.Profile, Days: p.Days, Server: p.Server, Confirm: p.Confirm, DryRun: p.DryRun})
+		err = ierr
+		if res != nil {
+			data = map[string]any{"credential": res.Credential}
+		} else {
+			data = map[string]any{}
+		}
+	case "credential.revoke":
+		err = s.writeSvc.Revoke(ctx, WriteRevokeRequest{Platform: p.Platform, Name: p.Name, Reason: p.Reason, Confirm: p.Confirm})
+		data = map[string]any{"revoked": p.Name}
+	case "credential.renew":
+		res, ierr := s.writeSvc.Renew(ctx, WriteRenewRequest{Platform: p.Platform, Name: p.Name, Profile: p.Profile, Days: p.Days, Server: p.Server, Confirm: p.Confirm, DryRun: p.DryRun})
+		err = ierr
+		if res != nil {
+			data = map[string]any{"credential": res.Credential}
+		} else {
+			data = map[string]any{}
+		}
+	default:
+		writeWireError(w, http.StatusBadRequest, req.RequestID, "unknown_operation", "operation not allowed")
+		return
+	}
+	if err != nil {
+		status, code, message := writeError(err)
+		log.Printf("necah operation=%s request_id=%s outcome=%s", req.Operation, req.RequestID, code)
+		writeWireError(w, status, req.RequestID, code, message)
+		return
+	}
+	log.Printf("necah operation=%s request_id=%s outcome=ok", req.Operation, req.RequestID)
+	writeJSON(w, http.StatusOK, Response{SchemaVersion: SchemaVersion, RequestID: req.RequestID, OK: true, Data: data})
+}
+
+func writeError(err error) (int, string, string) {
+	switch {
+	case errors.Is(err, ErrWriteDisabled):
+		return http.StatusForbidden, "write_disabled", "write mode is disabled"
+	case errors.Is(err, ErrConfirmRequired):
+		return http.StatusBadRequest, "confirm_required", "explicit confirmation required"
+	default:
+		return http.StatusInternalServerError, "write_failed", "write failed"
+	}
 }
 
 func (s *Server) cfgTimeout() time.Duration {

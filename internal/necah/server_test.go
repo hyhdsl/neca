@@ -74,6 +74,48 @@ func TestReadOnlyOperations(t *testing.T) {
 	}
 }
 
+type fakeWriteService struct{ calls []string }
+
+func (f *fakeWriteService) Issue(context.Context, WriteIssueRequest) (*platform.IssueResult, error) {
+	f.calls = append(f.calls, "issue")
+	return &platform.IssueResult{Credential: credential.Credential{Name: "issued", Status: credential.StatusActive}}, nil
+}
+func (f *fakeWriteService) Revoke(context.Context, WriteRevokeRequest) error {
+	f.calls = append(f.calls, "revoke")
+	return nil
+}
+func (f *fakeWriteService) Renew(context.Context, WriteRenewRequest) (*platform.IssueResult, error) {
+	f.calls = append(f.calls, "renew")
+	return &platform.IssueResult{Credential: credential.Credential{Name: "renewed", Status: credential.StatusActive}}, nil
+}
+
+func TestWriteModeRequiresAllowlist(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{SchemaVersion: 1, Socket: filepath.Join(dir, "necah.sock"), CoreConfigDir: dir, AllowedUID: 0, AllowedGID: 0, WriteMode: true, MaxRequestBytes: 1024, Timeout: "1s", AllowedOperations: DefaultOperations}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("writeMode without allowlist must fail")
+	}
+	cfg.AllowedWriteOperations = []string{"credential.issue"}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("writeMode with allowlist: %v", err)
+	}
+}
+
+func TestWriteDispatchRequiresConfirmAndCallsService(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{SchemaVersion: 1, Socket: filepath.Join(dir, "necah.sock"), CoreConfigDir: dir, AllowedUID: 0, AllowedGID: 0, WriteMode: true, AllowedWriteOperations: []string{"credential.issue"}, MaxRequestBytes: 1 << 20, Timeout: "1s", AllowedOperations: DefaultOperations}
+	writer := &fakeWriteService{}
+	s := NewServerWithWrite(cfg, fakeService{}, writer)
+	res := call(t, s, `{"schemaVersion":1,"requestId":"w1","operation":"credential.issue","params":{"platform":"ss","name":"test","confirm":false}}`)
+	if res.OK || res.Error == nil || res.Error.Code != "confirm_required" {
+		t.Fatalf("confirm: %+v", res)
+	}
+	res = call(t, s, `{"schemaVersion":1,"requestId":"w2","operation":"credential.issue","params":{"platform":"ss","name":"test","confirm":true}}`)
+	if !res.OK || len(writer.calls) != 1 {
+		t.Fatalf("issue: %+v calls=%v", res, writer.calls)
+	}
+}
+
 func TestWriteOperationsAreDisabled(t *testing.T) {
 	s := testServer(t)
 	for _, op := range WriteOperations {
@@ -81,13 +123,6 @@ func TestWriteOperationsAreDisabled(t *testing.T) {
 		if res.OK || res.Error == nil || res.Error.Code != "write_disabled" {
 			t.Fatalf("%s must be disabled: %+v", op, res)
 		}
-	}
-}
-
-func TestWriteModeCannotBeEnabledYet(t *testing.T) {
-	cfg := Config{SchemaVersion: 1, Socket: "/tmp/necah.sock", CoreConfigDir: "/tmp/neca", AllowedUID: 0, AllowedGID: 0, WriteMode: true, MaxRequestBytes: 1024, Timeout: "1s", AllowedOperations: DefaultOperations}
-	if err := cfg.Validate(); err == nil {
-		t.Fatal("writeMode must remain disabled")
 	}
 }
 

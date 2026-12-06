@@ -38,4 +38,5 @@ type Params struct {
 	Server   bool   `json:"server,omitempty"`
 	DryRun   bool   `json:"dryRun,omitempty"`
 	Confirm  bool   `json:"confirm,omitempty"`
+	Reason   string `json:"reason,omitempty"`
 }

@@ -74,6 +74,23 @@ func TestReadOnlyOperations(t *testing.T) {
 	}
 }
 
+func TestWriteOperationsAreDisabled(t *testing.T) {
+	s := testServer(t)
+	for _, op := range WriteOperations {
+		res := call(t, s, `{"schemaVersion":1,"requestId":"write","operation":"`+op+`","params":{"platform":"ss","name":"test","profile":"client","days":30,"dryRun":true,"confirm":true}}`)
+		if res.OK || res.Error == nil || res.Error.Code != "write_disabled" {
+			t.Fatalf("%s must be disabled: %+v", op, res)
+		}
+	}
+}
+
+func TestWriteModeCannotBeEnabledYet(t *testing.T) {
+	cfg := Config{SchemaVersion: 1, Socket: "/tmp/necah.sock", CoreConfigDir: "/tmp/neca", AllowedUID: 0, AllowedGID: 0, WriteMode: true, MaxRequestBytes: 1024, Timeout: "1s", AllowedOperations: DefaultOperations}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("writeMode must remain disabled")
+	}
+}
+
 func TestRuntimeSnapshot(t *testing.T) {
 	s := testServer(t)
 	res := call(t, s, `{"schemaVersion":1,"requestId":"r9","operation":"runtime.snapshot","params":{"platform":"ss"}}`)

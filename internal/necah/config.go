@@ -24,6 +24,23 @@ type Config struct {
 	Timeout           string   `json:"timeout"`
 }
 
+// WriteOperations 是 Phase 2B 预留的写方法；当前 writeMode=false 时必须被稳定拒绝。
+var WriteOperations = []string{
+	"credential.issue",
+	"credential.revoke",
+	"credential.renew",
+}
+
+// IsWriteOperation 判断是否为 Phase 2B 写方法。
+func IsWriteOperation(op string) bool {
+	for _, write := range WriteOperations {
+		if op == write {
+			return true
+		}
+	}
+	return false
+}
+
 // DefaultOperations 是 Phase 2A 的只读方法白名单。
 var DefaultOperations = []string{
 	"health",
@@ -95,7 +112,7 @@ func (c Config) Validate() error {
 		return errors.New("necah allowedUID/allowedGID must be non-negative")
 	}
 	if c.WriteMode {
-		return errors.New("necah writeMode must be false in Phase 2A")
+		return errors.New("necah writeMode must remain false until Phase 2B is implemented")
 	}
 	if _, err := time.ParseDuration(c.Timeout); err != nil {
 		return fmt.Errorf("necah timeout: %w", err)

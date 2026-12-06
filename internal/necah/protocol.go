@@ -33,4 +33,9 @@ type Params struct {
 	Platform string `json:"platform,omitempty"`
 	Name     string `json:"name,omitempty"`
 	Limit    int    `json:"limit,omitempty"`
+	Profile  string `json:"profile,omitempty"`
+	Days     int    `json:"days,omitempty"`
+	Server   bool   `json:"server,omitempty"`
+	DryRun   bool   `json:"dryRun,omitempty"`
+	Confirm  bool   `json:"confirm,omitempty"`
 }

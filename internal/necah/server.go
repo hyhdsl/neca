@@ -131,6 +131,11 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
 		writeWireError(w, http.StatusBadRequest, req.RequestID, "invalid_request", "operation required")
 		return
 	}
+	if IsWriteOperation(req.Operation) {
+		log.Printf("necah operation=%s request_id=%s outcome=write_disabled", req.Operation, req.RequestID)
+		writeWireError(w, http.StatusForbidden, req.RequestID, "write_disabled", "write mode is disabled")
+		return
+	}
 	if !s.cfg.Allows(req.Operation) {
 		writeWireError(w, http.StatusBadRequest, req.RequestID, "unknown_operation", "operation not allowed")
 		return

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hyhdsl/neca/internal/audit"
 	"github.com/hyhdsl/neca/internal/credential"
 )
 
@@ -190,6 +191,7 @@ func (s *Server) handleWriteCall(w http.ResponseWriter, r *http.Request, req Req
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfgTimeout())
 	defer cancel()
+	ctx = audit.WithSource(ctx, "web", req.RequestID)
 	var data any
 	var err error
 	switch req.Operation {

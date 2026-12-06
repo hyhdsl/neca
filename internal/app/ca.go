@@ -136,10 +136,10 @@ func (a *App) RefreshCRL(ctx context.Context, platformName string) (string, erro
 	}
 	path, err := refresher.GenCRL(ctx)
 	if err != nil {
-		a.log("ca.crl.refresh", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
+		a.logContext(ctx, "ca.crl.refresh", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
 		return "", platformError("app.crl_refresh_failed", err)
 	}
-	a.log("ca.crl.refresh", audit.OutcomeSuccess, platformName, "", map[string]string{"path": path})
+	a.logContext(ctx, "ca.crl.refresh", audit.OutcomeSuccess, platformName, "", map[string]string{"path": path})
 	_ = a.syncCRLPath(ctx, platformName, path)
 	return path, nil
 }

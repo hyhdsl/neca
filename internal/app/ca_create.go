@@ -14,11 +14,11 @@ func (a *App) CreateCA(ctx context.Context, req ca.CreateRequest) (*ca.CreateRes
 	_ = ctx
 	res, err := ca.Create(req)
 	if err != nil {
-		a.log("ca.create", audit.OutcomeFailure, "", "", map[string]string{"error": err.Error()})
+		a.logContext(ctx, "ca.create", audit.OutcomeFailure, "", "", map[string]string{"error": err.Error()})
 		return nil, err
 	}
 	if !res.DryRun {
-		a.log("ca.create", audit.OutcomeSuccess, "", "", map[string]string{
+		a.logContext(ctx, "ca.create", audit.OutcomeSuccess, "", "", map[string]string{
 			"subject": res.Subject, "fingerprint": res.Fingerprint,
 			"notAfter": res.NotAfter.UTC().Format(time.RFC3339),
 		})

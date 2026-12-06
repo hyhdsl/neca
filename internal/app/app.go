@@ -255,7 +255,7 @@ func (a *App) AdoptCA(ctx context.Context, platformName string) (*ca.CA, error) 
 	}
 	adopted, err := ca.Adopt(paths)
 	if err != nil {
-		a.log("ca.adopt", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
+		a.logContext(ctx, "ca.adopt", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
 		return nil, err
 	}
 	if err := a.store.SaveCA(ctx, store.CA{
@@ -263,10 +263,10 @@ func (a *App) AdoptCA(ctx context.Context, platformName string) (*ca.CA, error) 
 		Subject: adopted.Subject, Fingerprint: adopted.Fingerprint, NotBefore: adopted.NotBefore,
 		NotAfter: adopted.NotAfter, AdoptedAt: time.Now().UTC(),
 	}); err != nil {
-		a.log("ca.adopt", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
+		a.logContext(ctx, "ca.adopt", audit.OutcomeFailure, platformName, "", map[string]string{"error": err.Error()})
 		return nil, err
 	}
-	a.log("ca.adopt", audit.OutcomeSuccess, platformName, "", map[string]string{"subject": adopted.Subject})
+	a.logContext(ctx, "ca.adopt", audit.OutcomeSuccess, platformName, "", map[string]string{"subject": adopted.Subject})
 	return adopted, nil
 }
 
@@ -325,7 +325,7 @@ func (a *App) caFingerprintForIssue(ctx context.Context, platformName string) (s
 func (a *App) issueWithDriver(ctx context.Context, platformName string, d platform.Driver, req platform.IssueRequest, caFingerprint, event string) (*platform.IssueResult, error) {
 	res, err := d.Issue(ctx, req)
 	if err != nil {
-		a.log(event, audit.OutcomeFailure, platformName, req.Name, map[string]string{"error": err.Error()})
+		a.logContext(ctx, event, audit.OutcomeFailure, platformName, req.Name, map[string]string{"error": err.Error()})
 		return nil, platformError("app.issue_failed", err)
 	}
 	res.Credential.CAFingerprint = caFingerprint
@@ -345,7 +345,7 @@ func (a *App) issueWithDriver(ctx context.Context, platformName string, d platfo
 	if err := a.store.SaveIssueBundle(ctx, res.Credential, arts, peer); err != nil {
 		return nil, i18n.WrapError("app.store_write_failed", nil, err)
 	}
-	a.log(event, audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
+	a.logContext(ctx, event, audit.OutcomeSuccess, platformName, res.Credential.Name, nil)
 	return res, nil
 }
 
@@ -408,7 +408,7 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 			if rerr := a.revokeWithDriver(ctx, platformName, drv, ref, reason); rerr != nil {
 				return rerr
 			}
-			a.log("ca.rotate.revoke", audit.OutcomeSuccess, platformName, ref.Name,
+			a.logContext(ctx, "ca.rotate.revoke", audit.OutcomeSuccess, platformName, ref.Name,
 				map[string]string{"generation": fmt.Sprint(gen.Generation), "ca": gen.Fingerprint})
 			return nil
 		}
@@ -426,7 +426,7 @@ func (a *App) Revoke(ctx context.Context, platformName string, ref platform.Cred
 
 func (a *App) revokeWithDriver(ctx context.Context, platformName string, d platform.Driver, ref platform.CredentialRef, reason string) error {
 	if err := d.Revoke(ctx, ref, reason); err != nil {
-		a.log("cert.revoke", audit.OutcomeFailure, platformName, ref.Name, map[string]string{"error": err.Error()})
+		a.logContext(ctx, "cert.revoke", audit.OutcomeFailure, platformName, ref.Name, map[string]string{"error": err.Error()})
 		return platformError("app.revoke_failed", err)
 	}
 	instance := "pki"
@@ -441,7 +441,7 @@ func (a *App) revokeWithDriver(ctx context.Context, platformName string, d platf
 	if err := a.store.MarkRevoked(ctx, credential.NewID(platformName, instance, ref.Name), now, peer); err != nil {
 		return i18n.WrapError("app.store_write_failed", nil, err)
 	}
-	a.log("cert.revoke", audit.OutcomeSuccess, platformName, ref.Name, nil)
+	a.logContext(ctx, "cert.revoke", audit.OutcomeSuccess, platformName, ref.Name, nil)
 	return nil
 }
 
@@ -478,8 +478,17 @@ func (a *App) Status(ctx context.Context, platformName string) (*platform.Status
 }
 
 func (a *App) log(event string, outcome audit.Outcome, platformName, cred string, detail map[string]string) {
+	a.logContext(context.Background(), event, outcome, platformName, cred, detail)
+}
+
+func (a *App) logContext(ctx context.Context, event string, outcome audit.Outcome, platformName, cred string, detail map[string]string) {
+	source := audit.Source{Origin: "cli"}
+	if value, ok := audit.SourceFromContext(ctx); ok {
+		source.Origin = value.Origin
+		source.RequestID = value.RequestID
+	}
 	_ = a.audit.Log(audit.Event{
 		Service: "neca", Event: event, Outcome: outcome, Platform: platformName,
-		Credential: cred, Source: audit.Source{Origin: "cli"}, Detail: audit.SanitizeDetail(detail),
+		Credential: cred, Source: source, Detail: audit.SanitizeDetail(detail),
 	})
 }

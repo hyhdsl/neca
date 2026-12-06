@@ -1,4 +1,4 @@
-// 本文件提供 Web 到 necah 的只读代理端点。
+// 本文件提供 Web 到 necah 的只读代理与受控写端点。
 package webpanel
 
 import (
@@ -77,6 +77,7 @@ func (s *server) coreWriteAPI(w http.ResponseWriter, r *http.Request, operation 
 		Server   bool   `json:"server"`
 		DryRun   bool   `json:"dryRun"`
 		Confirm  bool   `json:"confirm"`
+		Reason   string `json:"reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
@@ -92,7 +93,7 @@ func (s *server) coreWriteAPI(w http.ResponseWriter, r *http.Request, operation 
 	}
 	data, err := s.helper.Call(r.Context(), operation, map[string]any{
 		"platform": body.Platform, "name": body.Name, "profile": body.Profile,
-		"days": body.Days, "server": body.Server, "dryRun": body.DryRun, "confirm": body.Confirm,
+		"days": body.Days, "server": body.Server, "dryRun": body.DryRun, "confirm": body.Confirm, "reason": body.Reason,
 	})
 	if err != nil {
 		writeJSON(w, helperStatusCode(err), map[string]any{"error": helperErrorCode(err)})

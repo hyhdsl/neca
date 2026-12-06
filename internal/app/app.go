@@ -386,6 +386,10 @@ func (a *App) Renew(ctx context.Context, platformName, name string, req platform
 
 // Revoke 吊销凭据并更新 store/审计。
 func (a *App) Revoke(ctx context.Context, platformName string, ref platform.CredentialRef, reason string) error {
+	if err := validateRevokeReason(reason); err != nil {
+		a.log("cert.revoke", audit.OutcomeFailure, platformName, ref.Name, map[string]string{"error": "invalid_reason"})
+		return err
+	}
 	d, ok := a.drivers[platformName]
 	if !ok {
 		return i18n.NewError("app.platform_not_configured", platformName)

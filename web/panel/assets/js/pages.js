@@ -108,11 +108,12 @@ function overview(ctx) {
   const writeName = input({ value: selected ? selected.name : "", placeholder: t("write.name") });
   const writeProfile = input({ value: "client", placeholder: t("write.profile") });
   const writeDays = input({ value: "30", type: "number", placeholder: t("write.days") });
+  const writeReason = input({ value: "superseded", placeholder: t("write.reason") });
   const runWrite = async (kind) => {
     const name = String(writeName.value || "").trim();
     if (!name) { toast(t("write.nameRequired")); return; }
     if (!(await ctx.confirm("confirm.title", "confirm.body", t("write.confirm"), kind === "revoke"))) return;
-    const payload = { platform: ctx.platform, name, profile: String(writeProfile.value || "").trim(), days: Number(writeDays.value) || 0, confirm: true };
+    const payload = { platform: ctx.platform, name, profile: String(writeProfile.value || "").trim(), days: Number(writeDays.value) || 0, reason: String(writeReason.value || "").trim(), confirm: true };
     try {
       if (kind === "issue") await issueCredential(payload);
       else if (kind === "renew") await renewCredential(payload);
@@ -126,6 +127,7 @@ function overview(ctx) {
     field(t("write.name"), writeName),
     field(t("write.profile"), writeProfile),
     field(t("write.days"), writeDays),
+    field(t("write.reason"), writeReason),
     h("div", { class: "button-row" }, [
       button(t("write.issue"), () => runWrite("issue"), "primary"),
       button(t("write.renew"), () => runWrite("renew"), "ghost"),

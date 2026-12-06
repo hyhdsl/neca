@@ -297,6 +297,7 @@
   "write.title": "写操作（禁用）",
   "write.sub": "Phase 2B 尚未启用；所有写请求会被拒绝。",
   "write.name": "名称",
+  "write.reason": "吊销原因",
   "write.profile": "Profile",
   "write.days": "有效天数",
   "write.issue": "签发",

@@ -297,6 +297,7 @@
   "write.title": "Write actions (disabled)",
   "write.sub": "Phase 2B is not enabled; all write requests are rejected.",
   "write.name": "Name",
+  "write.reason": "Revocation reason",
   "write.profile": "Profile",
   "write.days": "Valid days",
   "write.issue": "Issue",

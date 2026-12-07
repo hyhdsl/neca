@@ -43,7 +43,7 @@ func TestInvalidCommand(t *testing.T) {
 }
 
 func TestErrorRedactsSecrets(t *testing.T) {
-	e := &Error{Code: "runner.exit", Command: "openssl", Stderr: "-----BEGIN " + "PRIVATE " + "KEY-----\nabc\n-----END " + "PRIVATE " + "KEY-----"}
+	e := &Error{Code: "runner.exit", Command: "openssl", Stderr: "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"}
 	if strings.Contains(e.Error(), "abc") {
 		t.Fatalf("private key leaked: %s", e.Error())
 	}

@@ -31,7 +31,7 @@ neca [全局参数] <平台> <子命令> [参数]
 | `<platform> issue NAME` | 签发凭据 | 写 CA/客户端文件/数据库 |
 | `<platform> revoke NAME` | 吊销凭据 | 写 CA/CRL/数据库 |
 | `<platform> renew NAME` | 先签新证书再吊销旧证书 | 写 CA/客户端文件/数据库 |
-| `ss import` | 导入外部 cert/key 或 p12（仅 strongSwan） | 写数据库，不签发 |
+| `<platform> import` | 导入外部 cert/key 或 p12 | 写数据库，不签发 |
 | `<platform> status` | 平台健康/状态 | 只读 |
 | `<platform> reload` | 执行配置的 reload 动作 | 执行外部命令 |
 

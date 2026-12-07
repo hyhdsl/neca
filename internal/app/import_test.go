@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hyhdsl/neca/internal/config"
 	"github.com/hyhdsl/neca/internal/platform"
 )
 
@@ -50,21 +49,6 @@ func writeExternalCertKey(t *testing.T, dir, cn string) (string, string) {
 		t.Fatal(err)
 	}
 	return certPath, keyPath
-}
-
-func TestImportRejectsNonStrongSwan(t *testing.T) {
-	dir, _ := setup(t)
-	a, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
-	for _, platform := range []config.Platform{config.PlatformOP, config.PlatformWG} {
-		a.set.Platforms[platform] = &config.Config{Platform: platform}
-		if _, err := a.Import(context.Background(), string(platform), ImportRequest{}); err == nil {
-			t.Fatalf("expected %s import rejection", platform)
-		}
-	}
 }
 
 func TestImportCertKey(t *testing.T) {

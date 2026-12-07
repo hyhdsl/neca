@@ -324,9 +324,6 @@ func (d *Driver) lock() (*lockfile.Lock, error) {
 }
 
 func copyFile(src, dst string) error {
-	if filepath.Clean(src) == filepath.Clean(dst) {
-		return nil
-	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err

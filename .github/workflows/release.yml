@@ -95,13 +95,12 @@ jobs:
           cache: true
 
       - name: 构建 linux 二进制 / Build linux binaries
-        run: make build build-webpanel
+        run: make build
 
       - name: 生成校验和 / Checksums
         run: |
           cd dist
-          sha256sum neca-linux-amd64 neca-linux-arm64 \
-            neca-webpanel-linux-amd64 neca-webpanel-linux-arm64 > checksums.txt
+          sha256sum neca-linux-amd64 neca-linux-arm64 > checksums.txt
 
       - name: 签名校验和 / Sign checksums
         env:
@@ -131,8 +130,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             dist/neca-linux-amd64 \
             dist/neca-linux-arm64 \
-            dist/neca-webpanel-linux-amd64 \
-            dist/neca-webpanel-linux-arm64 \
             dist/checksums.txt \
             dist/checksums.txt.asc \
             dist/neca-gpg-key.asc \

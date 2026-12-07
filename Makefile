@@ -12,7 +12,6 @@
 SHELL := /bin/bash
 
 GO      ?= go
-NECA_WEB_PREVIEW_DIR ?= $(HOME)/.dsh/neca-web-preview
 GOVULNCHECK_VERSION ?= v1.10.0
 MODULE  := github.com/hyhdsl/neca
 DIST    := dist
@@ -32,7 +31,7 @@ LDFLAGS := -s -w \
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all build build-lite build-webpanel webpanel-preview build-native test vet vuln fmt fmt-check check-ascii check-locales check-i18n check-docs check-fixtures check-permissions test-integration publish-help publish-help-apply dev clean
+.PHONY: help all build build-lite build-native test vet vuln fmt fmt-check check-ascii check-locales check-i18n check-docs check-fixtures check-permissions test-integration publish-help publish-help-apply dev clean
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -47,23 +46,6 @@ build-lite: ## 交叉编译 lite CLI（linux/amd64、linux/arm64）
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca-linux-arm64 ./cmd/neca
 	@echo "[OK]   构建完成：$(DIST)/neca-linux-amd64，$(DIST)/neca-linux-arm64"
 
-build-webpanel: ## 构建 Phase 1 静态 Web 面板 Linux 二进制到 dist/
-	@mkdir -p $(DIST)
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "-s -w" -o $(DIST)/neca-webpanel-linux-amd64 ./cmd/webpanel
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "-s -w" -o $(DIST)/neca-webpanel-linux-arm64 ./cmd/webpanel
-	@echo "[OK]   Web panel: $(DIST)/neca-webpanel-linux-amd64, $(DIST)/neca-webpanel-linux-arm64"
-
-webpanel-preview-setup: ## 初始化仓库外 Web 预览状态与管理员密码
-	@mkdir -p "$(NECA_WEB_PREVIEW_DIR)"
-	@test -f "$(NECA_WEB_PREVIEW_DIR)/web.json" || cp examples/preview/web.json "$(NECA_WEB_PREVIEW_DIR)/web.json"
-	@if [ ! -f "$(NECA_WEB_PREVIEW_DIR)/web.db" ]; then \
-		$(GO) run ./cmd/neca --config-dir "$(NECA_WEB_PREVIEW_DIR)" web password set; \
-	fi
-
-webpanel-preview: webpanel-preview-setup ## 构建并启动可选 web-preview 面板（浏览器 localhost:8088）
-	docker compose run -T --rm dev make build-webpanel
-	NECA_WEB_PREVIEW_DIR="$(NECA_WEB_PREVIEW_DIR)" docker compose --profile web-preview up --build webpanel
-
 build-native: ## 构建当前平台的 CLI/necad 调试二进制到 dist/
 	@mkdir -p $(DIST)
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/neca ./cmd/neca
@@ -76,9 +58,6 @@ test-integration: ## 运行需要 openssl 的集成测试
 
 vet: ## go vet 静态检查
 	$(GO) vet ./...
-
-gitleaks: ## 扫描 Git 历史中的凭据泄漏（固定镜像 digest）
-	docker run --rm -v "$(CURDIR):/repo" $(GITLEAKS_IMAGE) git /repo --config=/repo/.gitleaks.toml --redact --verbose
 
 vuln: ## 依赖漏洞扫描（govulncheck，固定工具版本）
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...

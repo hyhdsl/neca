@@ -2,7 +2,6 @@
 # 运行镜像只 COPY dist/ 下的二进制，其余文件无需进入上下文。
 .git
 .github
-.neca-preview
 dist/*
 !dist/neca-linux-amd64
 !dist/neca-linux-arm64
@@ -12,7 +11,6 @@ dist/*
 !dist/neca-web-helper-linux-arm64
 !dist/necap-linux-amd64
 !dist/necap-linux-arm64
-!dist/neca-webpanel-linux-amd64
 legacy
 templates
 testdata/golden

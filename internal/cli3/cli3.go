@@ -72,9 +72,6 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, version.Get().StringFor("neca"))
 		return 0
 	}
-	if len(rest) > 0 && rest[0] == "web" {
-		return dispatchWeb(rest[1:], configDir, stdin, stdout, stderr)
-	}
 	var vopt options
 	if len(rest) > 0 {
 		var vpos []string
@@ -827,13 +824,9 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		if len(pos) < 2 {
 			return usage(stderr, i18n.T("cli3.usage.issue"), opt.json)
 		}
-		lock, err := a.AcquireWriteLock(ctx)
-		if err != nil {
-			return fail(stderr, err, opt.json)
-		}
-		defer lock.Close()
 		req := platform.IssueRequest{Name: pos[1], Profile: opt.profile, Days: opt.days, Server: opt.server}
 		var res *platform.IssueResult
+		var err error
 		if opt.caGeneration > 0 {
 			res, err = a.IssueCARotation(ctx, platformName, opt.caGeneration, req)
 		} else {
@@ -854,11 +847,6 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		if len(pos) < 2 {
 			return usage(stderr, i18n.T("cli3.usage.revoke"), opt.json)
 		}
-		lock, err := a.AcquireWriteLock(ctx)
-		if err != nil {
-			return fail(stderr, err, opt.json)
-		}
-		defer lock.Close()
 		if err := a.Revoke(ctx, platformName, platform.CredentialRef{Name: pos[1]}, opt.reason); err != nil {
 			return fail(stderr, err, opt.json)
 		}
@@ -954,11 +942,6 @@ func dispatch(a *app.App, platformName string, args []string, stdout, stderr io.
 		if len(pos) < 2 {
 			return usage(stderr, i18n.T("cli3.usage.renew"), opt.json)
 		}
-		lock, err := a.AcquireWriteLock(ctx)
-		if err != nil {
-			return fail(stderr, err, opt.json)
-		}
-		defer lock.Close()
 		res, err := a.Renew(ctx, platformName, pos[1], platform.IssueRequest{Profile: opt.profile, Days: opt.days, Server: opt.server})
 		if err != nil {
 			return fail(stderr, err, opt.json)

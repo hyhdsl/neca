@@ -48,7 +48,7 @@ neca ss renew alice --profile client
 
 `renew` issues a new certificate first and revokes the old certificate only after that succeeds; if revoking the old certificate fails, it returns an error instead of silently succeeding.
 
-## External Import (strongSwan only)
+## External Import
 
 ~~~bash
 neca ss import --cert ext.crt --key ext.key --name ext
@@ -58,8 +58,6 @@ neca ss import --p12 ext.p12 --password-file pass.txt --name extp12
 - private key files must be 0600;
 - the p12 passphrase file must be 0600;
 - imported credentials cannot be renewed/revoked through neca and must be handled on the source platform.
-- The Web panel does not provide certificate import; use the CLI.
-- Unless the external lifecycle must be preserved, prefer revoking the old credential and reissuing it in nEca so renewal, revocation and audit stay under nEca.
 
 ## Runtime State
 
